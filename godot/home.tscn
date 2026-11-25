@@ -1,0 +1,565 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/home.gd" id="script"]
+
+[ext_resource type="Texture2D" path="res://assets/camp-illustration.png" id="art"]
+
+[ext_resource type="FontFile" path="res://assets/NotoSansSC.ttf" id="font"]
+
+[sub_resource type="FontVariation" id="body"]
+base_font = ExtResource("font")
+variation_opentype = {2003265652: 400}
+
+[sub_resource type="FontVariation" id="bold"]
+base_font = ExtResource("font")
+variation_opentype = {2003265652: 760}
+
+[sub_resource type="FontVariation" id="title"]
+base_font = ExtResource("font")
+variation_opentype = {2003265652: 900}
+
+[sub_resource type="StyleBoxFlat" id="plain"]
+bg_color = Color(0.2000, 0.1373, 0.1059, 0.9373)
+border_color = Color(0.4902, 0.3412, 0.2510, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="hover"]
+bg_color = Color(0.3137, 0.2039, 0.1529, 1.0000)
+border_color = Color(0.7333, 0.5059, 0.3176, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="pressed"]
+bg_color = Color(0.4392, 0.2667, 0.1765, 1.0000)
+border_color = Color(0.8902, 0.6471, 0.4000, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="focus"]
+bg_color = Color(0.0000, 0.0000, 0.0000, 0.0000)
+border_color = Color(0.9490, 0.7804, 0.4706, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = false
+
+[sub_resource type="StyleBoxFlat" id="gold"]
+bg_color = Color(0.9176, 0.7059, 0.4196, 1.0000)
+border_color = Color(0.9725, 0.8392, 0.5922, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="gold_hover"]
+bg_color = Color(0.9569, 0.7725, 0.5020, 1.0000)
+border_color = Color(1.0000, 0.8863, 0.6667, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="gold_down"]
+bg_color = Color(0.8078, 0.5961, 0.3529, 1.0000)
+border_color = Color(0.9412, 0.7412, 0.4863, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 16.0
+content_margin_right = 16.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="track"]
+bg_color = Color(0.3647, 0.2745, 0.2196, 1.0000)
+border_color = Color(0.5569, 0.3961, 0.2863, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 0.0
+content_margin_right = 0.0
+draw_center = true
+
+[sub_resource type="StyleBoxFlat" id="fill"]
+bg_color = Color(0.8275, 0.6000, 0.3451, 1.0000)
+border_color = Color(0.8275, 0.6000, 0.3451, 1.0000)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+content_margin_left = 0.0
+content_margin_right = 0.0
+draw_center = true
+
+[sub_resource type="Gradient" id="scrim"]
+offsets = PackedFloat32Array(0, 0.28, 0.49, 0.69)
+colors = PackedColorArray(0.086, 0.049, 0.038, 0.8, 0.086, 0.049, 0.038, 0.72, 0.086, 0.049, 0.038, 0.2, 0.086, 0.049, 0.038, 0)
+
+[sub_resource type="GradientTexture2D" id="shade"]
+gradient = SubResource("scrim")
+width = 512
+height = 1
+fill_to = Vector2(1, 0)
+
+[sub_resource type="ButtonGroup" id="display_group"]
+allow_unpress = false
+
+[sub_resource type="Theme" id="home_theme"]
+default_font = SubResource("body")
+default_font_size = 18
+Button/fonts/font = SubResource("bold")
+HomePrimary/base_type = &"Button"
+HomePrimary/font_sizes/font_size = 22
+HSlider/styles/slider = SubResource("track")
+HSlider/styles/grabber_area = SubResource("fill")
+HSlider/styles/grabber_area_highlight = SubResource("fill")
+Button/colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+HomePrimary/colors/font_color = Color(0.1961, 0.1216, 0.0863, 1.0000)
+Button/colors/font_hover_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+HomePrimary/colors/font_hover_color = Color(0.1961, 0.1216, 0.0863, 1.0000)
+Button/colors/font_focus_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+HomePrimary/colors/font_focus_color = Color(0.1961, 0.1216, 0.0863, 1.0000)
+Button/colors/font_pressed_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+HomePrimary/colors/font_pressed_color = Color(0.1961, 0.1216, 0.0863, 1.0000)
+Button/styles/normal = SubResource("plain")
+Button/styles/hover = SubResource("hover")
+Button/styles/pressed = SubResource("pressed")
+Button/styles/focus = SubResource("focus")
+HomePrimary/styles/normal = SubResource("gold")
+HomePrimary/styles/hover = SubResource("gold_hover")
+HomePrimary/styles/pressed = SubResource("gold_down")
+
+[node name="Home" type="Control"]
+theme = SubResource("home_theme")
+script = ExtResource("script")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CampArt" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("art")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Contrast" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("shade")
+expand_mode = 1
+
+[node name="Menu" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = 78.0
+offset_right = 444.0
+offset_top = 38.0
+offset_bottom = -38.0
+alignment = 1
+visible = true
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Menu"]
+layout_mode = 2
+text = "洪荒猎场"
+theme_override_fonts/font = SubResource("title")
+theme_override_font_sizes/font_size = 73
+theme_override_colors/font_color = Color(1.0000, 0.8980, 0.7020, 1.0000)
+theme_override_colors/font_shadow_color = Color(0.0902, 0.0510, 0.0392, 0.7529)
+theme_override_constants/shadow_offset_x = 3
+theme_override_constants/shadow_offset_y = 4
+
+[node name="Description" type="Label" parent="Menu"]
+layout_mode = 2
+text = "拾起投索，挺过荒原兽潮。"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.8745, 0.7451, 0.5725, 1.0000)
+
+[node name="Space10" type="Control" parent="Menu"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 10)
+mouse_filter = 2
+
+[node name="Continue" type="Button" parent="Menu"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "继续狩猎"
+custom_minimum_size = Vector2(286, 58)
+size_flags_horizontal = 0
+theme_type_variation = &"HomePrimary"
+alignment = 0
+focus_neighbor_bottom = NodePath("../Start")
+focus_neighbor_top = NodePath("../Quit")
+
+[node name="Start" type="Button" parent="Menu"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "开始狩猎"
+custom_minimum_size = Vector2(286, 58)
+size_flags_horizontal = 0
+theme_type_variation = &"HomePrimary"
+alignment = 0
+focus_neighbor_bottom = NodePath("../OpenGuide")
+focus_neighbor_top = NodePath("../Quit")
+
+[node name="OpenGuide" type="Button" parent="Menu"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "玩法说明"
+custom_minimum_size = Vector2(286, 46)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 0
+focus_neighbor_bottom = NodePath("../OpenSettings")
+focus_neighbor_top = NodePath("../Start")
+
+[node name="OpenSettings" type="Button" parent="Menu"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "设置"
+custom_minimum_size = Vector2(286, 46)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 0
+focus_neighbor_bottom = NodePath("../Quit")
+focus_neighbor_top = NodePath("../OpenGuide")
+
+[node name="Quit" type="Button" parent="Menu"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "退出游戏"
+custom_minimum_size = Vector2(286, 46)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 0
+focus_neighbor_bottom = NodePath("../Start")
+focus_neighbor_top = NodePath("../OpenSettings")
+
+[node name="Space13" type="Control" parent="Menu"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 13)
+mouse_filter = 2
+
+[node name="CampBest" type="Label" parent="Menu"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "最高击倒  0"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.9059, 0.7373, 0.5216, 1.0000)
+
+[node name="Navigation" type="Label" parent="Menu"]
+layout_mode = 2
+text = "↑ ↓  选择     Enter  确认"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.7961, 0.6627, 0.5176, 1.0000)
+
+[node name="RunStatus" type="Label" parent="Menu"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+autowrap_mode = 3
+theme_override_colors/font_color = Color(1, 0.75, 0.54, 1)
+
+[node name="Settings" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = 78.0
+offset_right = 444.0
+offset_top = 38.0
+offset_bottom = -38.0
+alignment = 1
+visible = false
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="Settings"]
+layout_mode = 2
+text = "设置"
+theme_override_fonts/font = SubResource("title")
+theme_override_font_sizes/font_size = 50
+theme_override_colors/font_color = Color(1.0000, 0.8980, 0.7020, 1.0000)
+
+[node name="Space12" type="Control" parent="Settings"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 12)
+mouse_filter = 2
+
+[node name="VolumeHeader" type="HBoxContainer" parent="Settings"]
+layout_mode = 2
+
+[node name="VolumeLabel" type="Label" parent="Settings/VolumeHeader"]
+layout_mode = 2
+text = "音效音量"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+size_flags_horizontal = 3
+
+[node name="VolumeValue" type="Label" parent="Settings/VolumeHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "100%"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.9059, 0.7373, 0.5216, 1.0000)
+
+[node name="Volume" type="HSlider" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 34)
+max_value = 100.0
+step = 5.0
+value = 100.0
+accessibility_name = "音效音量"
+
+[node name="Space14" type="Control" parent="Settings"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 14)
+mouse_filter = 2
+
+[node name="DisplayLabel" type="Label" parent="Settings"]
+layout_mode = 2
+text = "显示模式"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+
+[node name="DisplayModes" type="HBoxContainer" parent="Settings"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Windowed" type="Button" parent="Settings/DisplayModes"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "窗口"
+custom_minimum_size = Vector2(110, 44)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 1
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("display_group")
+
+[node name="Fullscreen" type="Button" parent="Settings/DisplayModes"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "全屏"
+custom_minimum_size = Vector2(110, 44)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 1
+toggle_mode = true
+button_pressed = false
+button_group = SubResource("display_group")
+
+[node name="Space15" type="Control" parent="Settings"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 15)
+mouse_filter = 2
+
+[node name="SettingsBack" type="Button" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "返回主页"
+custom_minimum_size = Vector2(150, 46)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 0
+
+[node name="SettingsKeys" type="Label" parent="Settings"]
+layout_mode = 2
+text = "Esc  返回"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.7961, 0.6627, 0.5176, 1.0000)
+
+[node name="Guide" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = 78.0
+offset_right = 444.0
+offset_top = 38.0
+offset_bottom = -38.0
+alignment = 1
+visible = false
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="Guide"]
+layout_mode = 2
+text = "玩法说明"
+theme_override_fonts/font = SubResource("title")
+theme_override_font_sizes/font_size = 50
+theme_override_colors/font_color = Color(1.0000, 0.8980, 0.7020, 1.0000)
+
+[node name="Space12" type="Control" parent="Guide"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 12)
+mouse_filter = 2
+
+[node name="Rule1" type="VBoxContainer" parent="Guide"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Guide/Rule1"]
+layout_mode = 2
+text = "移动"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
+
+[node name="Detail" type="Label" parent="Guide/Rule1"]
+layout_mode = 2
+text = "WASD 或方向键移动，绕开兽群。"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+
+[node name="Rule2" type="VBoxContainer" parent="Guide"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Guide/Rule2"]
+layout_mode = 2
+text = "攻击"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
+
+[node name="Detail" type="Label" parent="Guide/Rule2"]
+layout_mode = 2
+text = "野兽进入射程时，武器会自动出手。"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+
+[node name="Rule3" type="VBoxContainer" parent="Guide"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Guide/Rule3"]
+layout_mode = 2
+text = "营地"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
+
+[node name="Detail" type="Label" parent="Guide/Rule3"]
+layout_mode = 2
+text = "击倒野兽会掉落材料。可在波间购买武器和补给。"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+
+[node name="Rule4" type="VBoxContainer" parent="Guide"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Guide/Rule4"]
+layout_mode = 2
+text = "暂停"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
+
+[node name="Detail" type="Label" parent="Guide/Rule4"]
+layout_mode = 2
+text = "按 Esc 或 P 暂停战斗。"
+theme_override_fonts/font = SubResource("body")
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+
+[node name="Space18" type="Control" parent="Guide"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 18)
+mouse_filter = 2
+
+[node name="GuideBack" type="Button" parent="Guide"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "返回主页"
+custom_minimum_size = Vector2(150, 46)
+size_flags_horizontal = 0
+theme_type_variation = &""
+alignment = 0

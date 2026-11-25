@@ -1,0 +1,403 @@
+extends Control
+
+const Combat = preload("res://scripts/combat.gd")
+const Catalog = preload("res://scripts/hunt_catalog.gd")
+const HEIGHT := 620.0
+const OUTLINE := Color("38251c")
+const SHADOW := Color("794f3583")
+const BONE := Color("fce5b2")
+const BEAST_COLORS := [
+	Color("a94f34"), Color("747e45"), Color("b78047"), Color("947752"),
+	Color("b4472d"), Color("bc934f"), Color("cf5035"),
+]
+const SWING_LIFETIME := 0.24
+
+
+class Spark:
+	var position: Vector2
+	var velocity: Vector2
+	var life: float
+	var left: float
+	var color: Color
+
+	func _init(at: Vector2, impulse: Vector2, duration: float, ink: Color) -> void:
+		position = at
+		velocity = impulse
+		life = duration
+		left = duration
+		color = ink
+
+
+class Swing:
+	var position: Vector2
+	var angle: float
+	var radius: float
+	var arc: float
+	var kind: String
+	var left := SWING_LIFETIME
+
+	func _init(at: Vector2, facing: float, reach: float, spread: float, mode: String) -> void:
+		position = at
+		angle = facing
+		radius = reach
+		arc = spread
+		kind = mode
+
+
+var game: Combat
+var _sparks: Array[Spark] = []
+var _swings: Array[Swing] = []
+var _rng := RandomNumberGenerator.new()
+var _scale := 1.0
+var _sprite := Transform2D.IDENTITY
+
+
+func attach(round: Combat) -> void:
+	game = round
+	game.impact.connect(_on_impact)
+	game.melee_swing.connect(_on_swing)
+	game.phase_changed.connect(queue_redraw)
+	resized.connect(_sync_size)
+	_sync_size()
+
+
+func reset_effects() -> void:
+	_sparks.clear()
+	_swings.clear()
+
+
+func tick(delta: float) -> void:
+	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
+		return
+	for index in range(_sparks.size() - 1, -1, -1):
+		var spark := _sparks[index]
+		spark.left -= delta
+		spark.position += spark.velocity * delta
+		if spark.left <= 0.0:
+			_sparks.remove_at(index)
+	for index in range(_swings.size() - 1, -1, -1):
+		_swings[index].left -= delta
+		if _swings[index].left <= 0.0:
+			_swings.remove_at(index)
+	queue_redraw()
+
+
+func _sync_size() -> void:
+	if size.y < 1.0:
+		return
+	_scale = size.y / HEIGHT
+	game.set_size(Vector2(size.x / _scale, HEIGHT))
+	queue_redraw()
+
+
+func _on_impact(at: Vector2, kind: int, burst: bool) -> void:
+	var color := BONE
+	if kind >= 0 and kind < BEAST_COLORS.size() and burst:
+		color = BEAST_COLORS[kind]
+	for i in range(12 if burst else 4):
+		var impulse := Vector2.from_angle(_rng.randf_range(0.0, TAU)) * _rng.randf_range(42.0, 148.0)
+		_sparks.append(Spark.new(at, impulse, _rng.randf_range(0.17, 0.36), color))
+
+
+func _on_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String) -> void:
+	_swings.append(Swing.new(at, angle, radius, arc, kind))
+
+
+func _draw() -> void:
+	if game == null:
+		return
+
+	for zone in game.zones:
+		_place(zone.position)
+		draw_circle(Vector2.ZERO, zone.radius, Color("65713f46"), true, -1.0, true)
+		draw_arc(Vector2.ZERO, zone.radius, 0.0, TAU, 44, Color("596434c8"), 2.0, true)
+		for index in range(10):
+			var direction := Vector2.from_angle(index * TAU / 10.0)
+			var thorn := direction * zone.radius * 0.7
+			draw_line(thorn, thorn + Vector2(2.0, -6.0), Color("596434c8"), 1.0, true)
+	for drop in game.drops:
+		_draw_material(drop.position, drop.amount)
+	for marker in game.spawns:
+		var radius: float = float(Catalog.ENEMIES[marker.kind]["radius"]) + 7.0 + marker.left * 13.0
+		_draw_dust(marker.position, radius, 0.62 - marker.left * 0.49)
+	for enemy in game.enemies:
+		if enemy.attack_progress > 0.0:
+			_draw_warning(enemy)
+	for enemy in game.enemies:
+		_draw_beast(enemy.position, enemy.kind, Vector2.from_angle(enemy.angle).x, 1.0, enemy.hit > 0.0)
+		if enemy.vulnerable:
+			_place(enemy.position)
+			draw_arc(Vector2.ZERO, enemy.radius + 11.0, 0.0, TAU, 44, Color("fff1b8"), 3.0, true)
+	for projectile in game.projectiles:
+		_draw_pebble(projectile.position, projectile.velocity.angle())
+	for swing in _swings:
+		_draw_swing(swing)
+
+	var hunter := game.player
+	if hunter.hp > 0:
+		_draw_hunter(hunter.position, cos(hunter.angle), 1.05, hunter.invincible > 0.56)
+		if hunter.invincible > 0.0:
+			_place(hunter.position)
+			draw_arc(Vector2.ZERO, 25.0, 0.0, TAU, 40, Color("fff0ba9f"), 2.0, true)
+
+	_place(Vector2.ZERO)
+	for spark in _sparks:
+		var color := spark.color
+		color.a = spark.left / spark.life
+		draw_circle(spark.position, 2.3 * color.a, color, true, -1.0, true)
+
+
+func _draw_material(at: Vector2, amount: int) -> void:
+	_place(at, 1.25 if amount > 1 else 1.0)
+	_oval(Vector2(1, 5), Vector2(8, 4), SHADOW)
+	_shape(PackedVector2Array([
+		Vector2(-7, 2), Vector2(-2, -7), Vector2(4, -6),
+		Vector2(7, 1), Vector2(2, 6),
+	]), Color("edb04c"), 1.4)
+	draw_line(Vector2(-2, -5), Vector2(3, -3), Color("fff2b1"), 1.6, true)
+
+
+func _draw_warning(enemy: Combat.Enemy) -> void:
+	var angle := enemy.attack_direction.angle()
+	_place(enemy.position, 1.0, false, angle)
+	var strength := lerpf(0.16, 0.43, enemy.attack_progress)
+	var fill := Color(0.77, 0.20, 0.10, strength)
+	var border := Color("a8321de8")
+	if enemy.attack_arc > 0.0:
+		var ends := _fan(enemy.attack_range, enemy.attack_arc)
+		var boundary := ends.duplicate()
+		ends.insert(0, Vector2.ZERO)
+		draw_colored_polygon(ends, fill)
+		boundary.insert(0, Vector2.ZERO)
+		boundary.append(Vector2.ZERO)
+		draw_polyline(boundary, border, 2.5, true)
+	else:
+		var width := enemy.radius
+		var frames := PackedVector2Array([
+			Vector2(0, -width), Vector2(enemy.attack_range - 15.0, -width),
+			Vector2(enemy.attack_range, 0), Vector2(enemy.attack_range - 15.0, width),
+			Vector2(0, width),
+		])
+		draw_colored_polygon(frames, fill)
+		frames.append(frames[0])
+		draw_polyline(frames, border, 2.5, true)
+		for x in range(26, floori(enemy.attack_range) - 17, 32):
+			draw_polyline(PackedVector2Array([
+				Vector2(x - 5.0, -6.0), Vector2(x + 2.0, 0), Vector2(x - 5.0, 6.0)
+			]), border, 1.8, true)
+
+
+func _draw_swing(swing: Swing) -> void:
+	_place(swing.position, 1.0, false, swing.angle)
+	var alpha := swing.left / SWING_LIFETIME
+	var color := Color(1.0, 0.92, 0.64, alpha * 0.86)
+	if swing.kind == "pierce":
+		draw_line(Vector2(15, 0), Vector2(swing.radius, 0), color, 4.0, true)
+		draw_line(Vector2(swing.radius - 15.0, -6.0), Vector2(swing.radius, 0), color, 3.0, true)
+		draw_line(Vector2(swing.radius - 15.0, 6.0), Vector2(swing.radius, 0), color, 3.0, true)
+	elif swing.kind == "slam":
+		draw_arc(Vector2.ZERO, swing.radius, 0.0, TAU, 32, color, 4.0, true)
+		draw_arc(Vector2.ZERO, swing.radius * 0.78, 0.0, TAU, 28, Color(1.0, 0.82, 0.46, alpha * 0.65), 1.7, true)
+	else:
+		var ends := _fan(swing.radius, swing.arc)
+		draw_polyline(ends, color, 5.0, true)
+		ends.insert(0, Vector2.ZERO)
+		draw_colored_polygon(ends, Color(1.0, 0.89, 0.54, alpha * 0.16))
+
+
+func _fan(radius: float, arc: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for index in range(19):
+		var angle := lerpf(-arc * 0.5, arc * 0.5, index / 18.0)
+		points.append(Vector2.from_angle(angle) * radius)
+	return points
+
+
+func _place(at: Vector2, factor := 1.0, flip := false, angle := 0.0) -> void:
+	var stretch := Vector2(-1.0 if flip else 1.0, 1.0)
+	_sprite = Transform2D(angle, stretch * _scale * factor, 0.0, at * _scale)
+	draw_set_transform_matrix(_sprite)
+
+
+func _oval(at: Vector2, radius: Vector2, fill: Color, stroke := 0.0) -> void:
+	if stroke > 0.0:
+		_draw_ellipse(at, radius, OUTLINE)
+	_draw_ellipse(at, radius - Vector2.ONE * stroke, fill)
+	draw_set_transform_matrix(_sprite)
+
+
+func _draw_ellipse(at: Vector2, radii: Vector2, color: Color) -> void:
+	var radius := minf(radii.x, radii.y)
+	draw_set_transform_matrix(_sprite * Transform2D(0.0, radii / radius, 0.0, at))
+	draw_circle(Vector2.ZERO, radius, color, true, -1.0, true)
+
+
+func _shape(vertices: PackedVector2Array, fill: Color, stroke := 2.0) -> void:
+	draw_colored_polygon(vertices, fill)
+	if stroke > 0.0:
+		vertices.append(vertices[0])
+		draw_polyline(vertices, OUTLINE, stroke, true)
+
+
+func _draw_hunter(at: Vector2, facing: float, factor: float, damaged := false) -> void:
+	var bob := sin(at.x * 0.065 + at.y * 0.055) * 0.85
+	_place(at + Vector2(0, bob), factor, facing < 0.0)
+	_oval(Vector2(0, 14), Vector2(22, 8), SHADOW)
+	_oval(Vector2(-9, 15), Vector2(5.5, 7.4), Color("a6633e"), 1.8)
+	_oval(Vector2(9, 15), Vector2(5.5, 7.4), Color("a6633e"), 1.8)
+
+	_oval(Vector2(-3, 6), Vector2(15, 13), Color("9f683a"), 2.4)
+	_shape(PackedVector2Array([
+		Vector2(-16, 1), Vector2(-8, -4), Vector2(-1, 3), Vector2(9, 0), Vector2(10, 14),
+		Vector2(5, 18), Vector2(2, 14), Vector2(-4, 18), Vector2(-8, 14), Vector2(-13, 16),
+	]), [Color("828451"), Color("a06540"), Color("686d56")][game.selected_hunter], 1.9)
+	_oval(Vector2(-16, 3), Vector2(5.4, 6.2), Color("cc8b54"), 1.6)
+	_oval(Vector2(14, 4), Vector2(5.7, 6.1), Color("cc8b54"), 1.6)
+
+	var skin := Color("ffe7b5") if damaged else Color("e1a467")
+	_oval(Vector2(-17, -9), Vector2(5.4, 7), Color("c47d4e"), 1.9)
+	_oval(Vector2(16, -9), Vector2(5.4, 7), Color("c47d4e"), 1.9)
+	_oval(Vector2(0, -8), Vector2(19, 16.4), skin, 2.1)
+	_shape(PackedVector2Array([
+		Vector2(-18, -10), Vector2(-19, -21), Vector2(-12, -19), Vector2(-11, -29),
+		Vector2(-3, -23), Vector2(1, -31), Vector2(8, -25), Vector2(14, -27),
+		Vector2(18, -20), Vector2(16, -15), Vector2(9, -18), Vector2(7, -13),
+		Vector2(1, -18), Vector2(-5, -14), Vector2(-10, -18),
+	]), Color("5e3c27"), 2.0)
+	draw_polyline(PackedVector2Array([Vector2(-13, -21), Vector2(-10, -24), Vector2(-7, -21)]), Color("a17242"), 1.4, true)
+	_oval(Vector2(-6, -7), Vector2(2.25, 3.35), OUTLINE)
+	_oval(Vector2(6, -7), Vector2(2.25, 3.35), OUTLINE)
+	draw_circle(Vector2(-1, -3), 1.7, Color("af663d"), true, -1.0, true)
+	draw_arc(Vector2(0, -1), 3.5, 0.34, 2.7, 8, OUTLINE, 1.5, true)
+	draw_line(Vector2(-15, -7), Vector2(-12, -3), Color("a6412e"), 2.2, true)
+	draw_line(Vector2(-12, -8), Vector2(-9, -4), Color("a6412e"), 2.2, true)
+	for offset in [-4.5, 1.0, 6.5]:
+		draw_circle(Vector2(offset, 9.5), 2.0, BONE, true, -1.0, true)
+
+	match game.selected_hunter:
+		1:
+			draw_line(Vector2(16, 22), Vector2(26, -21), OUTLINE, 4.0, true)
+			draw_line(Vector2(16, 22), Vector2(26, -21), Color("a67649"), 2.0, true)
+			_shape(PackedVector2Array([Vector2(23, -17), Vector2(30, -29), Vector2(31, -15)]), BONE, 1.5)
+		2:
+			_oval(Vector2(21, 7), Vector2(6.5, 5.8), Color("a7493b"), 1.6)
+			draw_line(Vector2(20, 2), Vector2(24, -2), Color("5d663c"), 2.0, true)
+		_:
+			draw_arc(Vector2(22, 4), 7.2, -1.04, 1.58, 14, Color("693d24"), 2.3, true)
+			draw_line(Vector2(18, 7), Vector2(26, 10), Color("693d24"), 1.8, true)
+			_oval(Vector2(26, 9), Vector2(4.1, 3.0), Color("928367"), 1.1)
+
+
+func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false) -> void:
+	_place(at, factor, facing < 0.0)
+	match kind:
+		Combat.EnemyKind.BOAR:
+			_draw_boar(hit)
+		Combat.EnemyKind.RAPTOR:
+			_draw_raptor(hit)
+		Combat.EnemyKind.HORNBACK:
+			_draw_hornback(hit)
+		Combat.EnemyKind.MOUSE:
+			_draw_mouse(hit)
+		Combat.EnemyKind.ELITE_BOAR:
+			_place(at, 1.42 * factor, facing < 0.0)
+			_draw_boar(hit)
+			_draw_elite_marks()
+		Combat.EnemyKind.ELITE_HORNBACK:
+			_place(at, 1.33 * factor, facing < 0.0)
+			_draw_hornback(hit)
+			_draw_elite_marks()
+		Combat.EnemyKind.BOSS:
+			_place(at, 2.7 * factor, facing < 0.0)
+			_draw_boar(hit)
+			_shape(PackedVector2Array([
+				Vector2(11, 5), Vector2(19, -5), Vector2(25, -6), Vector2(20, 5), Vector2(17, 8),
+			]), BONE, 1.2)
+			_draw_elite_marks()
+
+
+func _draw_elite_marks() -> void:
+	for index in range(3):
+		draw_line(
+			Vector2(-8.0 - 4.0 * index, -4.0 + 2.5 * index),
+			Vector2(-3.0 - 4.0 * index, -2.0 + 2.5 * index),
+			Color("8a3026"), 1.9, true
+		)
+
+
+func _draw_mouse(hit: bool) -> void:
+	_oval(Vector2(0, 6), Vector2(13, 4), SHADOW)
+	draw_polyline(PackedVector2Array([
+		Vector2(-8, 2), Vector2(-14, 2), Vector2(-18, -1), Vector2(-17, -4)
+	]), OUTLINE, 1.6, true)
+	_oval(Vector2(-2, 0), Vector2(9.0, 6.6), BONE if hit else Color("927956"), 1.4)
+	_oval(Vector2(5, -4), Vector2(3.9, 4.5), Color("a76755"), 1.2)
+	_shape(PackedVector2Array([Vector2(2, -3), Vector2(7, -4), Vector2(13, 1), Vector2(5, 4)]), Color("c29a70"), 1.1)
+	draw_circle(Vector2(7, -1), 1.0, OUTLINE, true, -1.0, true)
+
+
+func _draw_boar(hit: bool) -> void:
+	_oval(Vector2(0, 9), Vector2(18, 6), SHADOW)
+	_oval(Vector2(-9, 9), Vector2(4.3, 5.2), Color("663e2c"), 1.5)
+	_oval(Vector2(8, 9), Vector2(4.3, 5.2), Color("663e2c"), 1.5)
+	_oval(Vector2(-4, 0), Vector2(15, 10), BONE if hit else Color("b7684a"), 2.0)
+	_shape(PackedVector2Array([
+		Vector2(-15, -5), Vector2(-11, -13), Vector2(-6, -10), Vector2(-4, -15),
+		Vector2(0, -11), Vector2(5, -12), Vector2(6, -6),
+	]), Color("663d30"), 1.4)
+	_oval(Vector2(7, -2), Vector2(10.2, 9.5), Color("c7815d"), 1.9)
+	_shape(PackedVector2Array([Vector2(3, -8), Vector2(1, -17), Vector2(10, -11)]), Color("c7815d"), 1.8)
+	_oval(Vector2(15, 2), Vector2(6.8, 4.6), Color("e0a084"), 1.5)
+	draw_circle(Vector2(11, -5), 1.9, OUTLINE, true, -1.0, true)
+	draw_circle(Vector2(18, 1), 1.0, OUTLINE, true, -1.0, true)
+	_shape(PackedVector2Array([Vector2(12, 6), Vector2(14, 1), Vector2(17, 0), Vector2(17, 6)]), BONE, 1.15)
+
+
+func _draw_raptor(hit: bool) -> void:
+	_oval(Vector2(0, 8), Vector2(15, 5.2), SHADOW)
+	_shape(PackedVector2Array([
+		Vector2(-6, 2), Vector2(-17, 0), Vector2(-22, -7), Vector2(-14, -4), Vector2(-4, -2),
+	]), Color("6e7345"), 1.3)
+	_oval(Vector2(-5, 7), Vector2(3.5, 4.3), Color("b29b54"), 1.2)
+	_oval(Vector2(3, 8), Vector2(3.8, 4.4), Color("b29b54"), 1.2)
+	_oval(Vector2(0, 0), Vector2(11, 7.6), BONE if hit else Color("879557"), 1.8)
+	_shape(PackedVector2Array([Vector2(-5, -4), Vector2(-5, -11), Vector2(0, -7), Vector2(3, -12), Vector2(6, -6)]), Color("ad633f"), 1.4)
+	_oval(Vector2(9, -5), Vector2(9.0, 6.3), Color("a5a364"), 1.6)
+	draw_line(Vector2(11, -2), Vector2(16, -2), OUTLINE, 1.0, true)
+	draw_circle(Vector2(10, -7), 1.8, OUTLINE, true, -1.0, true)
+
+
+func _draw_hornback(hit: bool) -> void:
+	_oval(Vector2(0, 15), Vector2(26, 10), SHADOW)
+	_oval(Vector2(-12, 12), Vector2(6.4, 7.0), Color("80603e"), 2.1)
+	_oval(Vector2(10, 12), Vector2(6.3, 7.0), Color("80603e"), 2.1)
+	_oval(Vector2(-5, 0), Vector2(24, 15), BONE if hit else Color("b38355"), 2.4)
+	for i in range(4):
+		var x := i * 8.2 - 21.0
+		var y := -9.0 - sin(i * 0.85) * 5.0
+		_shape(PackedVector2Array([
+			Vector2(x - 3, y + 7), Vector2(x, y - 6), Vector2(x + 5, y - 7),
+			Vector2(x + 8, y - 1), Vector2(x + 6, y + 9),
+		]), Color("d7aa79"), 1.5)
+	_oval(Vector2(13, 1), Vector2(15, 10.0), Color("936544"), 2.1)
+	_shape(PackedVector2Array([Vector2(18, -5), Vector2(29, -13), Vector2(26, 0), Vector2(20, 2)]), BONE, 1.7)
+	_shape(PackedVector2Array([Vector2(22, 4), Vector2(33, 1), Vector2(28, 9), Vector2(22, 10)]), BONE, 1.7)
+	draw_circle(Vector2(15, -3), 2.1, OUTLINE, true, -1.0, true)
+	draw_arc(Vector2(11, 1), 8.0, 1.6, 3.3, 12, Color("d3a376"), 1.4, true)
+
+
+func _draw_dust(at: Vector2, radius: float, opacity: float) -> void:
+	_place(at)
+	var ink := Color(0.52, 0.24, 0.14, opacity)
+	for i in range(8):
+		var angle := i * TAU / 8.0
+		draw_arc(Vector2.ZERO, radius, angle, angle + 0.25, 4, ink, 2.0, true)
+
+
+func _draw_pebble(at: Vector2, angle: float, factor := 1.0) -> void:
+	_place(at, factor, false, angle)
+	draw_line(Vector2(-17, 0), Vector2(-5, 0), Color("f0ce8fb7"), 2.0, true)
+	_shape(PackedVector2Array([
+		Vector2(-4, 0), Vector2(-1, -4), Vector2(3, -3), Vector2(5, 0), Vector2(2, 4), Vector2(-2, 3),
+	]), Color("776750"), 1.4)
+	draw_line(Vector2(-1, -2), Vector2(2, -2), Color("e2c7a1"), 1.35, true)

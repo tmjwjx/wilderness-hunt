@@ -1,0 +1,188 @@
+extends SceneTree
+
+const Combat = preload("res://scripts/combat.gd")
+const Catalog = preload("res://scripts/hunt_catalog.gd")
+const RunStore = preload("res://scripts/run_store.gd")
+const DT := 1.0 / 60.0
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_verify_catalog()
+	_verify_checkpoint_store()
+	_verify_weapon_hits()
+	_verify_run()
+	print("First hunt checks: %d failure(s)" % failures)
+	quit(0 if failures == 0 else 1)
+
+
+func _check(ok: bool, message: String) -> bool:
+	if not ok:
+		failures += 1
+		printerr("FAIL: " + message)
+	return ok
+
+
+func _verify_catalog() -> void:
+	_check(Catalog.HUNTERS.size() == 3, "three starting hunters")
+	_check(Catalog.WEAPONS.size() == 6, "six weapon families represented")
+	_check(Catalog.ITEMS.size() == 12, "twelve camp items")
+	_check(Catalog.ENEMIES.size() == 7, "four beasts, two elites and one boss")
+	_check(Catalog.WAVES.size() == 16, "sixteen waves")
+	_check(Catalog.ROUTES.size() == 3 and Catalog.ROUTES.has(4)
+		and Catalog.ROUTES.has(8) and Catalog.ROUTES.has(12), "routes after waves four, eight and twelve")
+	for hunter in Catalog.HUNTERS:
+		_check(Catalog.WEAPONS.has(hunter.weapon), "hunter starting weapon exists")
+	for wave_index in range(Catalog.WAVES.size()):
+		var spec: Dictionary = Catalog.WAVES[wave_index]
+		_check(float(spec.interval) > 0.0, "positive spawn interval")
+		if wave_index < Catalog.WAVES.size() - 1:
+			_check(float(spec.seconds) > 0.0, "ordinary wave has a timed objective")
+		for enemy_index in spec.pool:
+			_check(enemy_index >= 0 and enemy_index < Catalog.ENEMIES.size(), "valid spawn index")
+	for after in Catalog.ROUTES:
+		_check(Catalog.ROUTES[after].size() == 2, "two route choices at each designated camp")
+		for route in Catalog.ROUTES[after]:
+			_check(Catalog.WEAPONS.has(route.feature_weapon), "route has a valid featured weapon")
+
+
+func _verify_checkpoint_store() -> void:
+	var path := "user://first-hunt-test-%d.cfg" % OS.get_process_id()
+	_check(RunStore.clear(path) == OK and RunStore.read(path).is_empty(), "absent checkpoint")
+	var initial := {"rng_state": 9007199254740993, "wave": 3, "weapons": ["example", "", "", ""]}
+	var updated := {"rng_state": -7749420375830920751, "wave": 4, "materials": 9}
+	_check(RunStore.save(path, initial) == OK and RunStore.read(path) == initial,
+		"checkpoint round trip retains the full integer seed")
+	_check(RunStore.save(path, updated) == OK and RunStore.read(path) == updated,
+		"saving replaces the previous checkpoint")
+	_check(RunStore.save(path, {}) == ERR_INVALID_DATA and RunStore.read(path) == updated,
+		"an invalid write preserves the previous checkpoint")
+	var unsupported := ConfigFile.new()
+	unsupported.set_value("hunt", "version", RunStore.VERSION + 1)
+	unsupported.set_value("hunt", "snapshot", updated)
+	_check(unsupported.save(path) == OK and RunStore.read(path).is_empty(), "unsupported checkpoint version")
+	_check(RunStore.clear(path) == OK and RunStore.read(path).is_empty(), "checkpoint removal")
+
+
+func _verify_weapon_hits() -> void:
+	for id in Catalog.WEAPONS:
+		var run := Combat.new()
+		run.start()
+		run.weapons[0] = id
+		var at := run.player.position + Vector2(65, 0)
+		var target := Combat.Enemy.new(at, Catalog.EnemyKind.BOAR, Catalog.ENEMIES[0])
+		target.hp = 500
+		run.enemies.append(target)
+		for i in range(35):
+			run.step(DT, Vector2.ZERO)
+		_check(target.hp < 500, "%s uses a working damage path" % id)
+
+
+func _verify_run() -> void:
+	for hunter_index in range(Catalog.HUNTERS.size()):
+		var starter := Combat.new()
+		starter.start(hunter_index)
+		_check(starter.phase == Combat.Phase.PLAY and starter.wave == 0, "hunter starts the first wave")
+		_check(starter.weapons.size() == 4 and starter.weapons[0] == Catalog.HUNTERS[hunter_index].weapon,
+			"selected hunter has the right loadout")
+
+	var run := Combat.new()
+	run.rng.seed = 249
+	run.start()
+	var checkpoint := run.snapshot()
+	_check(Combat.is_valid_snapshot(checkpoint), "new hunt has a checkpoint")
+	var reloaded := Combat.new()
+	_check(reloaded.restore(checkpoint) and reloaded.snapshot() == checkpoint, "pre-wave state restores exactly")
+	run.player.hp -= 1
+	run.materials += 5
+	_check(run.snapshot() == checkpoint, "mid-wave changes do not overwrite the wave start")
+	_check(run.restore(checkpoint), "wave can be restarted from its checkpoint")
+	var malformed := checkpoint.duplicate(true)
+	malformed["wave"] = 999
+	_check(not run.restore(malformed) and run.snapshot() == checkpoint, "invalid wave is rejected without mutation")
+
+	var route_camps := 0
+	for finished_wave in range(1, Catalog.WAVES.size()):
+		run.enemies.clear()
+		run.spawns.clear()
+		run.seconds_left = 0.001
+		run.step(DT, Vector2.ZERO)
+		for i in range(240):
+			if run.phase != Combat.Phase.COLLECT:
+				break
+			run.step(DT, Vector2.ZERO)
+		if not _check(run.phase == Combat.Phase.CAMP, "normal wave ends at camp"):
+			return
+		_check(run.wave == finished_wave - 1, "camp retains the just-completed wave number")
+		if not run.route_options.is_empty():
+			route_camps += 1
+			_check(not run.continue_hunt(), "route required before departure")
+			_check(run.choose_route(0), "choose route")
+			_check(run.route_options.is_empty(), "a second selection cannot reroll camp")
+		if finished_wave == 1:
+			_verify_transactions(run)
+		else:
+			_check(run.offers.any(func(offer: Dictionary): return int(offer.price) <= Combat.CAMP_SUPPLY),
+				"camp stocks an affordable choice")
+		var camp_checkpoint := run.snapshot()
+		_check(Combat.is_valid_snapshot(camp_checkpoint), "camp checkpoint validates")
+		_check(reloaded.restore(camp_checkpoint) and reloaded.snapshot() == camp_checkpoint,
+			"camp checkpoint retains transactions and route")
+		if not _check(run.continue_hunt(), "depart for next wave"):
+			return
+	_check(route_camps == 3, "there are exactly three route decisions")
+	_check(run.wave == Catalog.WAVES.size() - 1 and run.phase == Combat.Phase.PLAY, "final wave starts")
+	run.seconds_left = 0.0
+	run.step(DT, Vector2.ZERO)
+	_check(run.phase == Combat.Phase.PLAY, "a timer alone cannot defeat the final boss")
+	for enemy in run.enemies:
+		if enemy.kind == Catalog.EnemyKind.BOSS:
+			enemy.hp = 0
+			break
+	run.step(DT, Vector2.ZERO)
+	_check(run.phase == Combat.Phase.WON and run.snapshot().is_empty(), "boss defeat ends run and clears checkpoint")
+
+
+func _verify_transactions(run: Combat) -> void:
+	var index := -1
+	for offer_index in range(run.offers.size()):
+		if run.offers[offer_index].kind == "weapon":
+			index = offer_index
+			break
+	if not _check(index >= 0, "first camp stocks a weapon"):
+		return
+	var offer: Dictionary = run.offers[index].duplicate()
+	var original_balance := run.materials
+	run.materials = 0
+	var original_slots := run.weapons.duplicate()
+	_check(not run.buy_offer(index) and run.weapons == original_slots and run.materials == 0,
+		"insufficient balance is side-effect free")
+	run.materials = maxi(original_balance, int(offer.price))
+	var starting_balance := run.materials
+	_check(run.buy_offer(index), "affordable weapon can be purchased")
+	_check(run.materials == starting_balance - int(offer.price) and run.weapons.has(offer.id),
+		"buying deducts the price and equips the weapon")
+	var after_purchase := run.snapshot()
+	_check(not run.buy_offer(index) and run.snapshot() == after_purchase, "sold stock cannot be charged twice")
+
+	var next_weapon := -1
+	for offer_index in range(run.offers.size()):
+		var candidate := run.offers[offer_index]
+		if candidate.kind == "weapon" and not candidate.purchased:
+			next_weapon = offer_index
+			break
+	if not _check(next_weapon >= 0, "first camp offers another weapon"):
+		return
+	run.weapons.fill(String(offer.id))
+	var offered_weapon := run.offers[next_weapon]
+	run.materials = int(offered_weapon.price)
+	var ready := run.weapons.duplicate()
+	_check(not run.buy_offer(next_weapon) and run.weapons == ready, "full loadout requires explicit slot")
+	_check(run.buy_offer(next_weapon, 3) and run.weapons[3] == offered_weapon.id and run.materials == 0,
+		"explicit replacement changes only the selected slot")
+	run.materials = 6
+	run.player.hp -= 20
+	var wounded := run.player.hp
+	_check(run.heal() and run.player.hp == wounded + 15 and run.materials == 3, "camp recovery restores life once")
+	_check(not run.heal() and run.materials == 3, "recovery cannot be charged twice")

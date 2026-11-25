@@ -1,0 +1,716 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://icon.png" id="icon"]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="main"]
+
+[ext_resource type="Script" path="res://scripts/camp_view.gd" id="camp"]
+
+[ext_resource type="Script" path="res://scripts/hunter_select.gd" id="hunters"]
+
+[ext_resource type="Script" path="res://scripts/terrain.gd" id="terrain"]
+
+[ext_resource type="Script" path="res://scripts/arena.gd" id="arena"]
+
+[ext_resource type="Script" path="res://scripts/sound_bank.gd" id="sound_bank"]
+
+[ext_resource type="FontFile" path="res://assets/NotoSansSC.ttf" id="noto"]
+
+[ext_resource type="PackedScene" path="res://home.tscn" id="home"]
+
+[sub_resource type="FontVariation" id="body"]
+base_font = ExtResource("noto")
+variation_opentype = {2003265652: 400}
+
+[sub_resource type="FontVariation" id="display"]
+base_font = ExtResource("noto")
+variation_opentype = {2003265652: 760}
+
+[sub_resource type="SystemFont" id="mono"]
+font_names = PackedStringArray("Menlo", "Consolas", "Liberation Mono")
+font_weight = 700
+
+[sub_resource type="StyleBoxFlat" id="base"]
+bg_color = Color(0.9608, 0.9098, 0.7922, 1.0000)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.6314, 0.4863, 0.3098, 1.0000)
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="hover"]
+bg_color = Color(0.9333, 0.8627, 0.7373, 1.0000)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.3882, 0.3294, 0.2235, 1.0000)
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="active"]
+bg_color = Color(0.8941, 0.7843, 0.5922, 1.0000)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.3882, 0.3294, 0.2235, 1.0000)
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="disabled"]
+bg_color = Color(0.9608, 0.9098, 0.7922, 1.0000)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.7686, 0.6667, 0.4863, 1.0000)
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="focus"]
+bg_color = Color(0.0000, 0.0000, 0.0000, 0.0000)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.3882, 0.3294, 0.2235, 1.0000)
+draw_center = false
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="primary"]
+bg_color = Color(0.9373, 0.7216, 0.3843, 1.0000)
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+shadow_color = Color(0.6157, 0.3451, 0.1961, 1.0000)
+shadow_size = 2
+shadow_offset = Vector2(3, 3)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="primary_hover"]
+bg_color = Color(1.0000, 0.8235, 0.5137, 1.0000)
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+shadow_color = Color(0.6157, 0.3451, 0.1961, 1.0000)
+shadow_size = 2
+shadow_offset = Vector2(3, 3)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="primary_down"]
+bg_color = Color(0.8784, 0.6627, 0.3451, 1.0000)
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+shadow_color = Color(0.6157, 0.3451, 0.1961, 1.0000)
+shadow_size = 2
+shadow_offset = Vector2(3, 3)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="frame"]
+bg_color = Color(0.6392, 0.4667, 0.2980, 1.0000)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.6314, 0.4863, 0.3098, 1.0000)
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+
+[sub_resource type="Theme" id="theme"]
+default_font = SubResource("body")
+default_font_size = 15
+Button/colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+Button/colors/font_hover_color = Color(0.3882, 0.3294, 0.2235, 1.0000)
+Button/colors/font_pressed_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+Button/colors/font_focus_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+Button/colors/font_disabled_color = Color(0.5098, 0.4471, 0.3412, 1.0000)
+Button/styles/normal = SubResource("base")
+Button/styles/hover = SubResource("hover")
+Button/styles/pressed = SubResource("active")
+Button/styles/disabled = SubResource("disabled")
+Button/styles/focus = SubResource("focus")
+PrimaryButton/base_type = &"Button"
+PrimaryButton/fonts/font = SubResource("display")
+PrimaryButton/font_sizes/font_size = 18
+PrimaryButton/styles/normal = SubResource("primary")
+PrimaryButton/styles/hover = SubResource("primary_hover")
+PrimaryButton/styles/pressed = SubResource("primary_down")
+PrimaryButton/colors/font_color = Color(0.2980, 0.1569, 0.0941, 1.0000)
+PrimaryButton/colors/font_hover_color = Color(0.2980, 0.1569, 0.0941, 1.0000)
+PrimaryButton/colors/font_pressed_color = Color(0.2980, 0.1569, 0.0941, 1.0000)
+PrimaryButton/colors/font_focus_color = Color(0.2980, 0.1569, 0.0941, 1.0000)
+
+[sub_resource type="StyleBoxFlat" id="boss_track"]
+bg_color = Color(0.19, 0.09, 0.06, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.95, 0.81, 0.61, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="boss_fill"]
+bg_color = Color(0.75, 0.22, 0.13, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[node name="WildernessHunt" type="Control"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("theme")
+script = ExtResource("main")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.8745, 0.7647, 0.5804, 1.0000)
+
+[node name="SoundBank" type="Node" parent="."]
+script = ExtResource("sound_bank")
+
+[node name="Shell" type="MarginContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 19
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 17
+
+[node name="Stack" type="VBoxContainer" parent="Shell"]
+layout_mode = 2
+theme_override_constants/separation = 11
+
+[node name="Header" type="HBoxContainer" parent="Shell/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Emblem" type="TextureRect" parent="Shell/Stack/Header"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(29, 29)
+texture = ExtResource("icon")
+expand_mode = 1
+stretch_mode = 5
+size_flags_vertical = 4
+
+[node name="Wordmark" type="Label" parent="Shell/Stack/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+theme_override_font_sizes/font_size = 17
+text = "洪荒猎场"
+theme_override_fonts/font = SubResource("display")
+size_flags_horizontal = 3
+
+[node name="RecordLabel" type="Label" parent="Shell/Stack/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 13
+text = "最高击倒"
+
+[node name="Best" type="Label" parent="Shell/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+theme_override_font_sizes/font_size = 19
+text = "0"
+theme_override_fonts/font = SubResource("mono")
+
+[node name="Gap" type="Control" parent="Shell/Stack/Header"]
+layout_mode = 2
+custom_minimum_size = Vector2(6, 0)
+
+[node name="CheckpointStatus" type="Label" parent="Shell/Stack/Header"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_fonts/font = SubResource("display")
+theme_override_colors/font_color = Color(0.58, 0.20, 0.12, 1)
+mouse_filter = 2
+
+[node name="Sound" type="Button" parent="Shell/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(68, 36)
+toggle_mode = true
+button_pressed = true
+text = "音效开"
+
+[node name="Pause" type="Button" parent="Shell/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(58, 36)
+disabled = true
+text = "暂停"
+
+[node name="Machine" type="VBoxContainer" parent="Shell/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 1
+size_flags_vertical = 3
+
+[node name="HUD" type="HBoxContainer" parent="Shell/Stack/Machine"]
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="HealthCard" type="PanelContainer" parent="Shell/Stack/Machine/HUD"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.35
+theme_override_styles/panel = SubResource("base")
+
+[node name="Readout" type="VBoxContainer" parent="Shell/Stack/Machine/HUD/HealthCard"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/HealthCard/Readout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 12
+text = "生命"
+
+[node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/HealthCard/Readout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Health" type="Label" parent="Shell/Stack/Machine/HUD/HealthCard/Readout/ValueRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+theme_override_font_sizes/font_size = 22
+text = "100/100"
+theme_override_fonts/font = SubResource("mono")
+
+[node name="LifeTrack" type="ColorRect" parent="Shell/Stack/Machine/HUD/HealthCard/Readout/ValueRow"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(0, 6)
+size_flags_vertical = 4
+size_flags_horizontal = 3
+color = Color(0.8471, 0.7608, 0.6078, 1.0000)
+
+[node name="LifeFill" type="ColorRect" parent="Shell/Stack/Machine/HUD/HealthCard/Readout/ValueRow/LifeTrack"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.4549, 0.5137, 0.2902, 1.0000)
+
+[node name="WaveCard" type="PanelContainer" parent="Shell/Stack/Machine/HUD"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.73
+theme_override_styles/panel = SubResource("base")
+
+[node name="Readout" type="VBoxContainer" parent="Shell/Stack/Machine/HUD/WaveCard"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/WaveCard/Readout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 12
+text = "波次"
+
+[node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/WaveCard/Readout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Wave" type="Label" parent="Shell/Stack/Machine/HUD/WaveCard/Readout/ValueRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+theme_override_font_sizes/font_size = 22
+text = "01/05"
+theme_override_fonts/font = SubResource("mono")
+
+[node name="TimerCard" type="PanelContainer" parent="Shell/Stack/Machine/HUD"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.0
+theme_override_styles/panel = SubResource("base")
+
+[node name="Readout" type="VBoxContainer" parent="Shell/Stack/Machine/HUD/TimerCard"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/TimerCard/Readout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 12
+text = "本波剩余"
+
+[node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/TimerCard/Readout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Timer" type="Label" parent="Shell/Stack/Machine/HUD/TimerCard/Readout/ValueRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.6235, 0.2863, 0.1804, 1.0000)
+theme_override_font_sizes/font_size = 22
+text = "00:18"
+theme_override_fonts/font = SubResource("mono")
+
+[node name="KillsCard" type="PanelContainer" parent="Shell/Stack/Machine/HUD"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.67
+theme_override_styles/panel = SubResource("base")
+
+[node name="Readout" type="VBoxContainer" parent="Shell/Stack/Machine/HUD/KillsCard"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/KillsCard/Readout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 12
+text = "击倒"
+
+[node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/KillsCard/Readout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Kills" type="Label" parent="Shell/Stack/Machine/HUD/KillsCard/Readout/ValueRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+theme_override_font_sizes/font_size = 22
+text = "0"
+theme_override_fonts/font = SubResource("mono")
+
+[node name="MaterialsCard" type="PanelContainer" parent="Shell/Stack/Machine/HUD"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.67
+theme_override_styles/panel = SubResource("base")
+
+[node name="Readout" type="VBoxContainer" parent="Shell/Stack/Machine/HUD/MaterialsCard"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/MaterialsCard/Readout"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 12
+text = "材料"
+
+[node name="Materials" type="Label" parent="Shell/Stack/Machine/HUD/MaterialsCard/Readout"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
+theme_override_fonts/font = SubResource("mono")
+theme_override_font_sizes/font_size = 22
+text = "0"
+
+[node name="Frame" type="PanelContainer" parent="Shell/Stack/Machine"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("frame")
+
+[node name="Court" type="Control" parent="Shell/Stack/Machine/Frame"]
+layout_mode = 2
+clip_contents = true
+
+[node name="Terrain" type="Control" parent="Shell/Stack/Machine/Frame/Court"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("terrain")
+
+[node name="Arena" type="Control" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+focus_mode = 1
+script = ExtResource("arena")
+
+[node name="BossHeader" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -286.0
+offset_right = 286.0
+offset_top = 16.0
+mouse_filter = 2
+
+[node name="BossName" type="Label" parent="Shell/Stack/Machine/Frame/Court/BossHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("display")
+theme_override_font_sizes/font_size = 20
+theme_override_colors/font_color = Color(1, 0.9, 0.66, 1)
+theme_override_colors/font_outline_color = Color(0.2, 0.12, 0.08, 1)
+theme_override_constants/outline_size = 6
+text = "裂谷巨猪"
+horizontal_alignment = 1
+mouse_filter = 2
+
+[node name="BossHealth" type="ProgressBar" parent="Shell/Stack/Machine/Frame/Court/BossHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 10)
+theme_override_styles/background = SubResource("boss_track")
+theme_override_styles/fill = SubResource("boss_fill")
+show_percentage = false
+mouse_filter = 2
+
+[node name="CollectHint" type="Label" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchor_top = 0.83
+anchor_bottom = 0.83
+anchor_right = 1.0
+offset_bottom = 46.0
+text = "安全收集 · 营地即将开放"
+theme_override_fonts/font = SubResource("display")
+theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(1, 0.93, 0.72, 1)
+theme_override_colors/font_outline_color = Color(0.24, 0.14, 0.08, 1)
+theme_override_constants/outline_size = 7
+horizontal_alignment = 1
+mouse_filter = 2
+
+[node name="Paused" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.1600, 0.1030, 0.0630, 0.8300)
+visible = false
+
+[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court/Paused"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Body" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Paused/Center"]
+layout_mode = 2
+theme_override_constants/separation = 17
+
+[node name="PausedTitle" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9765, 0.9137, 0.7843, 1.0000)
+theme_override_font_sizes/font_size = 43
+text = "已暂停"
+theme_override_fonts/font = SubResource("display")
+horizontal_alignment = 1
+
+[node name="Resume" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 49)
+theme_type_variation = &"PrimaryButton"
+text = "继续狩猎"
+
+[node name="SaveReturn" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(205, 42)
+text = "返回营地 · 保留进度"
+
+[node name="PauseStatus" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.83, 0.66, 1)
+horizontal_alignment = 1
+
+[node name="EndRun" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 42)
+text = "结束本局并返回"
+
+[node name="Result" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.1600, 0.1030, 0.0630, 0.8300)
+visible = false
+
+[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court/Result"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Body" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center"]
+layout_mode = 2
+theme_override_constants/separation = 17
+
+[node name="ResultTitle" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9765, 0.9137, 0.7843, 1.0000)
+theme_override_font_sizes/font_size = 43
+text = "撑过兽潮"
+theme_override_fonts/font = SubResource("display")
+horizontal_alignment = 1
+
+[node name="ResultSummary" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9059, 0.8078, 0.6431, 1.0000)
+theme_override_font_sizes/font_size = 16
+text = ""
+horizontal_alignment = 1
+
+[node name="Retry" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 49)
+theme_type_variation = &"PrimaryButton"
+text = "再来一局"
+
+[node name="ReturnHome" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 42)
+text = "返回营地"
+
+[node name="Footer" type="HBoxContainer" parent="Shell/Stack"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Controls" type="Label" parent="Shell/Stack/Footer"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 13
+text = "WASD / 方向键  移动      Esc  暂停"
+size_flags_horizontal = 3
+
+[node name="AutoFire" type="Label" parent="Shell/Stack/Footer"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.3882, 0.3294, 0.2235, 1.0000)
+theme_override_font_sizes/font_size = 13
+text = "武器自动出手 · 经过即可拾取材料"
+
+
+[node name="Home" parent="." instance=ExtResource("home")]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+
+[node name="HunterSelect" type="ColorRect" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("hunters")
+
+[node name="Camp" type="ColorRect" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("camp")
