@@ -185,7 +185,9 @@ func _draw() -> void:
 	for enemy in game.enemies:
 		var facing := cos(enemy.angle)
 		var tint := dust_beast_tint(enemy.position.distance_to(game.player.position), enemy.tier == "boss") if dusted else Color.WHITE
-		if _atlas == null:
+		if enemy.tier == "boss" and enemy.attack == Combat.Attack.WINDUP:
+			_draw_boss_windup(enemy, facing, tint)
+		elif _atlas == null:
 			_draw_beast(enemy.position, enemy.kind, facing, 1.0, enemy.hit > 0.0, tint)
 		else:
 			_place(enemy.position, 1.0, facing < 0.0)
@@ -473,8 +475,8 @@ func _fan(radius: float, arc: float) -> PackedVector2Array:
 	return points
 
 
-func _place(at: Vector2, factor := 1.0, flip := false, angle := 0.0) -> void:
-	var stretch := Vector2(-1.0 if flip else 1.0, 1.0)
+func _place(at: Vector2, factor := 1.0, flip := false, angle := 0.0, pose := Vector2.ONE) -> void:
+	var stretch := pose * Vector2(-1.0 if flip else 1.0, 1.0)
 	_sprite = Transform2D(angle, stretch * _scale * factor, 0.0, (at + _shake_offset) * _scale)
 	draw_set_transform_matrix(_sprite)
 
@@ -549,7 +551,7 @@ func _draw_hunter(at: Vector2, facing: float, factor: float, damaged := false) -
 			_oval(Vector2(26, 9), Vector2(4.1, 3.0), Color("928367"), 1.1)
 
 
-func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false, tint := Color.WHITE) -> void:
+func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false, tint := Color.WHITE, pose := Vector2.ONE) -> void:
 	var spec := Catalog.enemy(kind)
 	var art := int(spec.get("art", kind))
 	var body: Color = spec.get("color", Color("b7684a"))
@@ -575,9 +577,45 @@ func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := fa
 			_draw_hornback(hit, body, accent)
 			_draw_elite_marks()
 		Catalog.EnemyKind.BOSS:
-			_place(at, 2.5 * factor, facing < 0.0)
+			_place(at, 2.5 * factor, facing < 0.0, 0.0, pose)
 			_draw_boss(String(spec.get("boss_pattern", "charge")), hit, body, accent)
 			_draw_elite_marks()
+
+
+func _draw_boss_windup(enemy: Combat.Enemy, facing: float, tint: Color) -> void:
+	var tension := smoothstep(0.0, 0.82, enemy.attack_progress)
+	var pose := Vector2(1.09, 0.78)
+	if enemy.warns_with_fissures():
+		pose = Vector2(0.96, 1.20)
+	elif enemy.attack_is_ground:
+		pose = Vector2(0.95, 1.16)
+	elif enemy.attack_bite:
+		pose = Vector2(1.16, 0.85)
+	elif enemy.attack_arc > 0.0:
+		pose = Vector2(1.13, 0.92)
+	pose = Vector2.ONE.lerp(pose, tension)
+	# Offset the sprite as it stretches to keep its feet near the ground anchor.
+	var body := enemy.position + Vector2(0.0, (1.0 - pose.y) * enemy.radius * 0.48)
+	if _atlas == null:
+		_draw_beast(body, enemy.kind, facing, 1.0, enemy.hit > 0.0, tint, pose)
+	else:
+		_place(body, 1.0, facing < 0.0, 0.0, pose)
+		_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind), tint)
+	if enemy.boss_pattern == "stones" and enemy.attack_is_ground:
+		_place(body, 1.0, facing < 0.0)
+		var stone := Vector2(23.0, maxf(lerpf(10.0, -enemy.radius - 9.0, tension), 13.0 - body.y))
+		draw_line(Vector2(25.0, 7.0), stone + Vector2(-5.0, 5.0), OUTLINE, 12.0, true)
+		draw_line(Vector2(25.0, 7.0), stone + Vector2(-5.0, 5.0), Color("9f7956"), 8.0, true)
+		_shape(PackedVector2Array([
+			stone + Vector2(-14.0, 1.0), stone + Vector2(-8.0, -11.0), stone + Vector2(7.0, -12.0),
+			stone + Vector2(14.0, -3.0), stone + Vector2(11.0, 8.0), stone + Vector2(-6.0, 9.0),
+		]), Color("b19471"), 2.4)
+	elif enemy.boss_pattern == "charge" and enemy.attack_arc == 0.0:
+		_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
+		var scuff := Color(0.94, 0.74, 0.45, tension * 0.8)
+		for side: float in [-1.0, 1.0]:
+			var foot := Vector2(enemy.radius * 0.46, side * enemy.radius * 0.5)
+			draw_line(foot + Vector2(-15.0 * tension, 4.0 * side), foot, scuff, 3.2, true)
 
 
 func _draw_boss(pattern: String, hit: bool, body: Color, accent: Color) -> void:
