@@ -8,19 +8,24 @@ const CampView = preload("res://scripts/camp_view.gd")
 const HunterSelect = preload("res://scripts/hunter_select.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const RunStore = preload("res://scripts/run_store.gd")
+const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const METER_NORMAL := Color("74834a")
 const METER_LOW := Color("ad4730")
 const HP_NORMAL := Color("332218")
 
 var game := Combat.new()
+var progress := HuntProgress.new()
 var best := 0
 var _saved_best := 0
 var score_path := "user://records.cfg"
 var preferences_path := "user://settings.cfg"
 var hunt_path := "user://active_hunt.cfg"
+var profile_path := "user://hunt_progress.cfg"
 var _confirmation := ConfirmationDialog.new()
 var _confirmed_action: Callable
 var _checkpoint_error := ""
+var _result_recorded := false
+var _unlocks := PackedStringArray()
 var _last_health := Vector2i(-1, -1)
 var _sound_volume := 100
 var _audible_volume := 100
@@ -52,6 +57,7 @@ func _ready() -> void:
 		best = maxi(0, int(record.get_value("score", "best", 0)))
 	_saved_best = best
 	best_label.text = str(best)
+	progress.load_from(profile_path)
 	arena.attach(game)
 	game.phase_changed.connect(_on_phase_changed)
 	game.cue_played.connect(sound_bank.play)
@@ -61,8 +67,9 @@ func _ready() -> void:
 	home.quit_requested.connect(func(): get_tree().quit())
 	home.volume_changed.connect(_set_volume)
 	home.fullscreen_changed.connect(_set_fullscreen)
-	retry_button.pressed.connect(func(): _start_game(game.selected_hunter))
-	hunter_select.hunter_selected.connect(_confirm_start)
+	retry_button.pressed.connect(func(): _start_game(game.selected_hunter, game.region_index, game.difficulty_index))
+	%RetryResultSave.pressed.connect(_retry_result_save)
+	hunter_select.hunt_selected.connect(_confirm_start)
 	hunter_select.cancel_requested.connect(_return_from_selection)
 	camp.exit_requested.connect(_save_and_return)
 	pause_button.pressed.connect(game.toggle_pause)
@@ -118,7 +125,7 @@ func _notification(what: int) -> void:
 
 func _open_hunter_selection() -> void:
 	home.hide()
-	hunter_select.present()
+	hunter_select.present(progress)
 
 
 func _return_from_selection() -> void:
@@ -126,26 +133,32 @@ func _return_from_selection() -> void:
 	_show_home()
 
 
-func _confirm_start(index: int) -> void:
+func _confirm_start(index: int, region: int = 0, difficulty: int = 0) -> void:
+	if not progress.hunter_available(index) or not progress.region_available(region) or not progress.difficulty_available(region, difficulty):
+		return
 	if _has_checkpoint():
 		_confirm(
 			"开始新的狩猎",
 			"开始新的一局会替换现有的可继续狩猎记录。",
 			"开始新局",
-			_start_game.bind(index)
+			_start_game.bind(index, region, difficulty)
 		)
 	else:
-		_start_game(index)
+		_start_game(index, region, difficulty)
 
 
-func _start_game(index: int = 0) -> void:
+func _start_game(index: int = 0, region: int = 0, difficulty: int = 0) -> void:
 	hunter_select.hide()
 	arena.reset_effects()
-	game.start(index)
+	_result_recorded = false
+	_unlocks.clear()
+	game.start(index, region, difficulty)
 
 
 func _resume_hunt() -> void:
 	arena.reset_effects()
+	_result_recorded = false
+	_unlocks.clear()
 	if not game.restore(RunStore.read(hunt_path)):
 		_show_home()
 		home.show_run_status("无法继续这次狩猎，可以开始新局。")
@@ -156,12 +169,18 @@ func _has_checkpoint() -> bool:
 
 
 func _show_home() -> void:
-	home.show_menu(best, _has_checkpoint())
+	home.show_menu(best, _has_checkpoint(), progress.run_count, progress.clear_count)
+	if not _checkpoint_error.is_empty():
+		home.show_run_status(_checkpoint_error)
 
 
 func _save_checkpoint() -> Error:
 	_save_best_record()
 	var data: Dictionary = game.snapshot()
+	if data.is_empty() and game.phase in [Combat.Phase.WON, Combat.Phase.LOST] and progress.last_save_error != OK:
+		var message := "狩猎结果未写入，已保留可继续的狩猎进度。" if _has_checkpoint() else "狩猎结果未写入，请重试。"
+		_show_checkpoint_error(message)
+		return progress.last_save_error
 	var error := RunStore.clear(hunt_path) if data.is_empty() else RunStore.save(hunt_path, data)
 	var message := ""
 	if error != OK:
@@ -200,6 +219,21 @@ func _show_checkpoint_error(message: String) -> void:
 	%PauseStatus.text = message
 	%PauseStatus.visible = present
 	camp.show_save_error(message)
+	if game.phase in [Combat.Phase.WON, Combat.Phase.LOST]:
+		%ResultStatus.text = message
+		%ResultStatus.visible = present
+		%RetryResultSave.visible = present
+		retry_button.disabled = present
+		if present:
+			%RetryResultSave.grab_focus()
+
+
+func _retry_result_save() -> void:
+	if game.phase not in [Combat.Phase.WON, Combat.Phase.LOST]:
+		return
+	progress.record_result(game)
+	if _save_checkpoint() == OK:
+		retry_button.grab_focus()
 
 
 func _confirm_abandon() -> void:
@@ -291,6 +325,7 @@ func _sync_preferences() -> void:
 
 func _on_phase_changed() -> void:
 	var phase := game.phase
+	%Terrain.set_region(game.region_index)
 	%Shell.visible = phase != Combat.Phase.TITLE and phase != Combat.Phase.CAMP
 	home.visible = phase == Combat.Phase.TITLE
 	hunter_select.hide()
@@ -313,13 +348,21 @@ func _on_phase_changed() -> void:
 			camp.present(game)
 		Combat.Phase.WON, Combat.Phase.LOST:
 			var won := phase == Combat.Phase.WON
-			%ResultTitle.text = "击败裂谷巨猪" if won else "狩猎结束"
-			var outcome := "旱谷通关" if won else "止步第 %d 波" % (game.wave + 1)
+			if not _result_recorded:
+				_result_recorded = true
+				_unlocks = progress.record_result(game)
+			var region: Dictionary = Catalog.REGIONS[game.region_index]
+			%ResultTitle.text = "击败%s" % Catalog.enemy(int(region["boss"]))["name"] if won else "狩猎结束"
+			var outcome := "第 %d 波 · 通关" % game.wave_count() if won else "止步第 %d 波" % (game.wave + 1)
 			var equipment: Array[String] = []
 			for id in game.weapons:
 				if not id.is_empty():
 					equipment.append(String(Catalog.WEAPONS[id]["name"]))
-			%ResultSummary.text = "%s · 击倒 %d 只野兽\n%s" % [outcome, game.kills, "  /  ".join(equipment)]
+			%ResultSummary.text = "%s · %s\n%s · 击倒 %d 只野兽\n%s" % [
+				region["name"], HuntProgress.DIFFICULTIES[game.difficulty_index], outcome, game.kills, "  /  ".join(equipment),
+			]
+			%ResultUnlocks.text = "新解锁 · %s" % "、".join(_unlocks)
+			%ResultUnlocks.visible = not _unlocks.is_empty()
 			retry_button.grab_focus()
 	_sync_hud()
 
@@ -334,10 +377,11 @@ func _sync_hud() -> void:
 		life_label.add_theme_color_override(&"font_color", METER_LOW if low else HP_NORMAL)
 		life_fill.color = METER_LOW if low else METER_NORMAL
 		life_fill.anchor_right = ratio
-	wave_label.text = "%02d/%02d" % [game.wave + 1, Catalog.WAVES.size()]
+	%HuntContext.text = "%s · %s" % [Catalog.REGIONS[game.region_index]["name"], HuntProgress.DIFFICULTIES[game.difficulty_index]]
+	wave_label.text = "%02d/%02d" % [game.wave + 1, game.wave_count()]
 	var seconds := ceili(game.seconds_left)
 	var timer := "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
-	time_label.text = "首领战" if game.wave == Catalog.WAVES.size() - 1 else timer
+	time_label.text = "首领战" if game.wave == game.wave_count() - 1 else timer
 	kills_label.text = str(game.kills)
 	materials_label.text = str(game.materials)
 	_sync_boss()
@@ -345,8 +389,9 @@ func _sync_hud() -> void:
 
 func _sync_boss() -> void:
 	for enemy in game.enemies:
-		if enemy.kind == Catalog.EnemyKind.BOSS:
-			%BossName.text = "裂谷巨猪 · 弱点暴露" if enemy.vulnerable else "裂谷巨猪"
+		if Catalog.is_boss(enemy.kind):
+			var boss_name := String(Catalog.enemy(enemy.kind)["name"])
+			%BossName.text = boss_name + " · 弱点暴露" if enemy.vulnerable else boss_name
 			%BossHealth.max_value = enemy.max_hp
 			%BossHealth.value = enemy.hp
 			%BossHeader.show()

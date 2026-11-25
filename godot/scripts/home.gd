@@ -35,9 +35,11 @@ func _ready() -> void:
 	_fullscreen.pressed.connect(func(): fullscreen_changed.emit(true))
 
 
-func show_menu(best_score: int, can_continue: bool = false) -> void:
+func show_menu(best_score: int, can_continue: bool = false, hunts: int = 0, clears: int = 0) -> void:
 	show()
 	_best.text = "最高击倒  %d" % best_score
+	if hunts > 0:
+		_best.text += "\n狩猎 %d 局 · 通关 %d 次" % [hunts, clears]
 	_continue.visible = can_continue
 	_start.focus_neighbor_top = NodePath("../Continue") if can_continue else NodePath("../Quit")
 	%Quit.focus_neighbor_bottom = NodePath("../Continue") if can_continue else NodePath("../Start")

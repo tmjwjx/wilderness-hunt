@@ -1,9 +1,12 @@
 extends RefCounted
 
+const RegionCatalog = preload("res://scripts/region_catalog.gd")
+const GearCatalog = preload("res://scripts/gear_catalog.gd")
+
 # The ordering is shared with the arena renderer and the encounter tables.
 enum EnemyKind { BOAR, RAPTOR, HORNBACK, MOUSE, ELITE_BOAR, ELITE_HORNBACK, BOSS }
 
-const HUNTERS: Array[Dictionary] = [
+const BASE_HUNTERS: Array[Dictionary] = [
 	{
 		"id": "slinger",
 		"name": "投石手",
@@ -30,7 +33,7 @@ const HUNTERS: Array[Dictionary] = [
 	},
 ]
 
-const WEAPONS: Dictionary[String, Dictionary] = {
+const BASE_WEAPONS: Dictionary[String, Dictionary] = {
 	"sling": {
 		"name": "旧皮投索",
 		"description": "远距离投向最近的野兽，适合边退边打。",
@@ -76,7 +79,7 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 	},
 }
 
-const ITEMS: Dictionary[String, Dictionary] = {
+const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	"hard_stone": {
 		"name": "硬石", "description": "武器伤害 +12%。",
 		"price": 8, "stat": "damage_scale", "value": 0.12,
@@ -127,34 +130,45 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	},
 }
 
+const HUNTERS: Array[Dictionary] = BASE_HUNTERS + GearCatalog.HUNTERS
+static var WEAPONS: Dictionary[String, Dictionary] = BASE_WEAPONS.merged(GearCatalog.WEAPONS)
+static var ITEMS: Dictionary[String, Dictionary] = BASE_ITEMS.merged(GearCatalog.ITEMS)
+
 const ENEMIES: Array[Dictionary] = [
 	{
-		"name": "野猪", "behavior": "chase",
+		"name": "野猪", "behavior": "chase", "tier": "normal", "art": 0,
 		"hp": 35, "speed": 92.0, "radius": 15.0, "damage": 13,
+		"color": Color("a94f34"), "accent": Color("7a422e"),
 	},
 	{
-		"name": "迅爪蜥", "behavior": "dash",
+		"name": "迅爪蜥", "behavior": "dash", "tier": "normal", "art": 1,
 		"hp": 24, "speed": 134.0, "radius": 11.0, "damage": 11,
+		"color": Color("747e45"), "accent": Color("beaf6d"),
 	},
 	{
-		"name": "角背兽", "behavior": "armor",
+		"name": "角背兽", "behavior": "armor", "tier": "normal", "art": 2,
 		"hp": 94, "speed": 65.0, "radius": 23.0, "damage": 22,
+		"color": Color("b78047"), "accent": Color("735130"),
 	},
 	{
-		"name": "群啮鼠", "behavior": "chase",
+		"name": "群啮鼠", "behavior": "chase", "tier": "normal", "art": 3,
 		"hp": 16, "speed": 117.0, "radius": 8.0, "damage": 8,
+		"color": Color("947752"), "accent": Color("c1a784"),
 	},
 	{
-		"name": "裂牙猪", "behavior": "elite_dash",
+		"name": "裂牙猪", "behavior": "elite_dash", "tier": "elite", "art": 4,
 		"hp": 178, "speed": 89.0, "radius": 22.0, "damage": 25,
+		"color": Color("b4472d"), "accent": Color("d38e59"),
 	},
 	{
-		"name": "双角背", "behavior": "armor",
+		"name": "双角背", "behavior": "armor", "tier": "elite", "art": 5,
 		"hp": 255, "speed": 57.0, "radius": 29.0, "damage": 28,
+		"color": Color("bc934f"), "accent": Color("7b5137"),
 	},
 	{
-		"name": "裂谷巨猪", "behavior": "boss",
+		"name": "裂谷巨猪", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "charge",
 		"hp": 6200, "speed": 71.0, "radius": 44.0, "damage": 30,
+		"color": Color("cf5035"), "accent": Color("973a28"),
 	},
 ]
 
@@ -287,3 +301,29 @@ const ROUTES: Dictionary[int, Array] = {
 		},
 	],
 }
+
+const DRY_VALLEY: Dictionary = {
+	"id": "dry_valley", "name": "旱谷", "terrain": "dust",
+	"description": "在开阔谷地穿过石脊缺口，沙风到来前看清浮尘预警。首领是裂谷巨猪。",
+	"waves": WAVES, "routes": ROUTES, "boss": EnemyKind.BOSS,
+}
+const REGIONS: Array[Dictionary] = [DRY_VALLEY] + RegionCatalog.REGIONS
+
+
+static func enemy(index: int) -> Dictionary:
+	if index < 0:
+		return {}
+	if index < ENEMIES.size():
+		return ENEMIES[index]
+	var regional_index := index - ENEMIES.size()
+	if regional_index < RegionCatalog.ENEMIES.size():
+		return RegionCatalog.ENEMIES[regional_index]
+	return {}
+
+
+static func is_boss(index: int) -> bool:
+	return enemy(index).get("tier", "") == "boss"
+
+
+static func enemy_count() -> int:
+	return ENEMIES.size() + RegionCatalog.ENEMIES.size()

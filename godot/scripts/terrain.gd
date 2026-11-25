@@ -1,14 +1,23 @@
 extends Control
 
-const GROUND := Color("d4aa6d")
-const RIDGE := Color("a87a4e")
+const GROUND := [Color("d4aa6d"), Color("a9a174"), Color("979d77"), Color("a98a77")]
+const RIDGE := [Color("a87a4e"), Color("676644"), Color("536a58"), Color("694c45")]
+const DUST_LIGHT := [Color("edc88b29"), Color("c2bd8b43"), Color("c0ca9b3d"), Color("dab29b37")]
+const DUST_DARK := [Color("a3754121"), Color("5d654d42"), Color("465f523b"), Color("6e535542")]
 const SEED := 715
 
 var _scale := 1.0
+var _region := 0
 
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
+
+
+func set_region(index: int) -> void:
+	if _region != index:
+		_region = clampi(index, 0, GROUND.size() - 1)
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -17,15 +26,15 @@ func _draw() -> void:
 	_scale = size.y / 620.0
 	var bounds := size / _scale
 	var rng := RandomNumberGenerator.new()
-	rng.seed = SEED
+	rng.seed = SEED + 109 * _region
 	_place(Vector2.ZERO)
-	draw_rect(Rect2(Vector2.ZERO, bounds), GROUND)
+	draw_rect(Rect2(Vector2.ZERO, bounds), GROUND[_region])
 
 	for i in range(25):
 		var at := Vector2(rng.randf_range(0, bounds.x), rng.randf_range(0, bounds.y))
 		var radius := Vector2(rng.randf_range(29, 177), rng.randf_range(13, 61))
 		_place(at, rng.randf_range(-0.32, 0.32), radius)
-		draw_circle(Vector2.ZERO, 1.0, Color("edc88b29") if i % 3 == 0 else Color("a3754121"), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 1.0, DUST_LIGHT[_region] if i % 3 == 0 else DUST_DARK[_region], true, -1.0, true)
 
 	for side in [-1, 1]:
 		var baseline := 0.0 if side == 1 else bounds.y
@@ -38,25 +47,32 @@ func _draw() -> void:
 		vertices.append(Vector2(bounds.x, baseline + side * 10.0))
 		vertices.append(Vector2(bounds.x, baseline))
 		_place(Vector2.ZERO)
-		draw_colored_polygon(vertices, RIDGE)
+		draw_colored_polygon(vertices, RIDGE[_region])
 
 	_place(Vector2.ZERO)
 	for i in range(int(bounds.x * 0.91)):
 		var at := Vector2(rng.randf_range(0, bounds.x), rng.randf_range(0, bounds.y)).floor()
 		var tip := at + Vector2(rng.randf_range(0.8, 4.3), rng.randf_range(-1.0, 1.0))
-		var color := Color("91603d50") if i % 3 == 0 else Color("f3d59c80")
+		var color: Color = RIDGE[_region]
+		color.a = 0.32 if i % 3 == 0 else 0.13
 		draw_line(at, tip, color, 1.0, true)
 
 	for i in range(63):
 		var at := Vector2(rng.randf_range(18, bounds.x - 18), rng.randf_range(17, bounds.y - 17))
 		var factor := rng.randf_range(0.52, 1.23)
-		if i % 3 != 0:
+		if _region != 0 and i % 3 == 0:
+			_region_mark(at, factor)
+		elif i % 3 != 0:
 			_grass(at, factor, rng)
 		else:
 			_stone(at, factor, rng.randf_range(-0.9, 0.9))
 
-	_bones(bounds * Vector2(0.13, 0.89), 0.68, 0.63)
-	_bones(bounds * Vector2(0.92, 0.08), 0.50, -0.7)
+	if _region == 0:
+		_bones(bounds * Vector2(0.13, 0.89), 0.68, 0.63)
+		_bones(bounds * Vector2(0.92, 0.08), 0.50, -0.7)
+	else:
+		_region_mark(bounds * Vector2(0.13, 0.89), 1.4)
+		_region_mark(bounds * Vector2(0.92, 0.08), 1.4)
 	_grass(bounds * Vector2(0.055, 0.095), 2.0, rng)
 	_grass(bounds * Vector2(0.955, 0.94), 2.1, rng)
 
@@ -65,14 +81,40 @@ func _place(at: Vector2, angle := 0.0, stretch := Vector2.ONE) -> void:
 	draw_set_transform(at * _scale, angle, stretch * _scale)
 
 
+func _region_mark(at: Vector2, factor: float) -> void:
+	_place(at, 0.0, Vector2.ONE * factor)
+	match _region:
+		1:
+			var ink := Color("57695078")
+			draw_line(Vector2(-8, 7), Vector2(7, -6), ink, 1.6, true)
+			for index in range(4):
+				var stalk := Vector2(index * 3.5 - 7.0, 6.0 - index * 3.5)
+				draw_colored_polygon(PackedVector2Array([
+					stalk, stalk + Vector2(-4, -5), stalk + Vector2(3, -4),
+				]), ink)
+				draw_colored_polygon(PackedVector2Array([
+					stalk, stalk + Vector2(5, 2), stalk + Vector2(4, -2),
+				]), Color("6c744d75"))
+		2:
+			for index in range(3):
+				var center := Vector2(index * 2 - 3, 0)
+				draw_arc(center, 4.5 + index * 2.4, 0.22, 2.6, 10, Color("536e6664"), 1.1, true)
+		3:
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-8, 1), Vector2(-5, -5), Vector2(3, -7), Vector2(7, -2), Vector2(6, 4), Vector2(-2, 5),
+			]), Color("604b5380"))
+			draw_line(Vector2(-3, -4), Vector2(3, -6), Color("cfae9a"), 1.1, true)
+
+
 func _grass(at: Vector2, factor: float, rng: RandomNumberGenerator) -> void:
 	_place(at, 0.0, Vector2.ONE * factor)
 	draw_line(Vector2(-6.0, 1.0), Vector2(6.0, 1.0), Color("93683c72"), 2.0, true)
 	for i in range(4):
 		var tip := Vector2(i * 4.7 - 7.1, -rng.randf_range(4.0, 13.0))
 		var root := Vector2((i - 1.5) * 0.6, 0)
-		var colors := [Color("746941ba"), Color("8b7847c0"), Color("96904fbb"), Color("74734699")]
-		draw_colored_polygon(PackedVector2Array([root - Vector2(1.15, 0), tip, root + Vector2(2.0, 0)]), colors[i])
+		var ink: Color = RIDGE[_region].lightened(float(i) * 0.1)
+		ink.a = 0.73
+		draw_colored_polygon(PackedVector2Array([root - Vector2(1.15, 0), tip, root + Vector2(2.0, 0)]), ink)
 
 
 func _stone(at: Vector2, factor: float, angle: float) -> void:

@@ -13,6 +13,7 @@
 ```sh
 godot --headless --path godot --editor --import --quit
 godot --headless --path godot --script res://tests/first_hunt.gd
+godot --headless --path godot --script res://tests/world_hunt.gd
 ```
 
 macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` 替换命令中的 `godot`。

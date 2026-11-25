@@ -1,50 +1,194 @@
 extends ColorRect
 
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
 const LIGHT := Color("fff0cf")
 const PAPER := Color("f1deb8")
 const EDGE := Color("9c714e")
+const MUTED := Color("76583a")
 
-signal hunter_selected(index: int)
+signal hunt_selected(hunter: int, region: int, difficulty: int)
 signal cancel_requested
 
+var selected_hunter := 0
+var selected_region := 0
+var selected_difficulty := 0
+var _progress: HuntProgress
 var _choices: Array[Button] = []
+var _regions: Array[Button] = []
+var _difficulties: Array[Button] = []
+var _region_detail: Label
+var _hunter_detail: Label
+var _difficulty_detail: Label
+var _requirements: Label
+var _start: Button
 
 
 func _ready() -> void:
 	color = Color("2a1b14f9")
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var layout := Ui.column(center, 17)
-	Ui.label(layout, "选择猎人", 44, LIGHT)
-	Ui.label(layout, "旱谷 · 普通  /  16 波狩猎", 18, Color("e7bc85"))
-	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override(&"separation", 14)
-	layout.add_child(cards)
+	var margins := MarginContainer.new()
+	add_child(margins)
+	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		margins.add_theme_constant_override("margin_" + side, 52)
+	for side in ["top", "bottom"]:
+		margins.add_theme_constant_override("margin_" + side, 32)
+	var layout := Ui.column(margins, 12)
+	Ui.label(layout, "狩猎筹备", 40, LIGHT)
+	Ui.label(layout, "选择猎场、难度和出战猎人", 17, Color("e7bc85"))
+
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override(&"separation", 14)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(body)
+	var region_card := Ui.panel(PAPER, EDGE)
+	region_card.custom_minimum_size.x = 330.0
+	body.add_child(region_card)
+	var region_column := Ui.column(region_card, 9)
+	Ui.label(region_column, "猎场", 23)
+	for index in range(Catalog.REGIONS.size()):
+		var button := Ui.button(region_column, String(Catalog.REGIONS[index]["name"]), _select_region.bind(index))
+		button.toggle_mode = true
+		_regions.append(button)
+	_region_detail = _details(region_column)
+	Ui.label(region_column, "难度", 23)
+	var difficulty_row := HBoxContainer.new()
+	difficulty_row.add_theme_constant_override(&"separation", 6)
+	region_column.add_child(difficulty_row)
+	for index in range(HuntProgress.DIFFICULTIES.size()):
+		var button := Ui.button(difficulty_row, HuntProgress.DIFFICULTIES[index], _select_difficulty.bind(index))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.toggle_mode = true
+		_difficulties.append(button)
+	_difficulty_detail = _details(region_column)
+	_region_detail.custom_minimum_size.y = 66.0
+	_difficulty_detail.custom_minimum_size.y = 66.0
+
+	var roster_card := Ui.panel(PAPER, EDGE)
+	roster_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(roster_card)
+	var roster := Ui.column(roster_card, 9)
+	Ui.label(roster, "猎人名册", 23)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roster.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override(&"h_separation", 8)
+	grid.add_theme_constant_override(&"v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
 	for index in range(Catalog.HUNTERS.size()):
 		var hunter: Dictionary = Catalog.HUNTERS[index]
-		var card := Ui.panel(PAPER, EDGE)
-		card.custom_minimum_size = Vector2(316, 278)
-		cards.add_child(card)
-		var group := Ui.column(card, 9)
-		Ui.label(group, String(hunter["name"]), 27)
-		var weapon: Dictionary = Catalog.WEAPONS[hunter["weapon"]]
-		Ui.label(group, "起手 · %s" % weapon["name"], 18, Color("805533"))
-		var description := Ui.label(group, String(hunter["description"]), 16)
-		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		description.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		Ui.label(group, "生命 %d  /  移速 %d" % [hunter["hp"], hunter["speed"]], 15)
-		var button := Ui.button(group, "选择%s" % hunter["name"], func(): hunter_selected.emit(index), true)
+		var button := Ui.button(grid, String(hunter["name"]), _select_hunter.bind(index))
+		button.custom_minimum_size.y = 48.0
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.toggle_mode = true
 		_choices.append(button)
-	var back := Ui.button(layout, "返回营地", func(): cancel_requested.emit())
-	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_hunter_detail = _details(roster)
+	_hunter_detail.custom_minimum_size.y = 112.0
+
+	_requirements = Ui.label(layout, "", 16, Color("ffd5ab"))
+	_requirements.custom_minimum_size.y = 31.0
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override(&"separation", 10)
+	layout.add_child(footer)
+	Ui.button(footer, "返回营地", func(): cancel_requested.emit())
+	var stretch := Control.new()
+	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(stretch)
+	_start = Ui.button(footer, "出发狩猎", _start_hunt, true)
+	_start.custom_minimum_size.x = 166.0
 
 
-func present() -> void:
+func present(profile: HuntProgress) -> void:
+	_progress = profile
+	if not _progress.hunter_available(selected_hunter):
+		selected_hunter = 0
+	if not _progress.region_available(selected_region):
+		selected_region = 0
+	if not _progress.difficulty_available(selected_region, selected_difficulty):
+		selected_difficulty = 0
+	_sync()
 	show()
-	_choices.front().grab_focus()
+	_regions[selected_region].grab_focus()
+
+
+func _details(parent: Node) -> Label:
+	var details := Ui.label(parent, "", 15, MUTED)
+	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return details
+
+
+func _select_hunter(index: int) -> void:
+	selected_hunter = index
+	_sync()
+
+
+func _select_region(index: int) -> void:
+	selected_region = index
+	selected_difficulty = 0
+	_sync()
+
+
+func _select_difficulty(index: int) -> void:
+	selected_difficulty = index
+	_sync()
+
+
+func _sync() -> void:
+	var region: Dictionary = Catalog.REGIONS[selected_region]
+	var hunter: Dictionary = Catalog.HUNTERS[selected_hunter]
+	var weapon: Dictionary = Catalog.WEAPONS[hunter["weapon"]]
+	for index in range(_regions.size()):
+		var available := _progress.region_available(index)
+		_regions[index].text = "%s%s" % [Catalog.REGIONS[index]["name"], "" if available else " · 未开放"]
+		_regions[index].set_pressed_no_signal(index == selected_region)
+		_regions[index].tooltip_text = _progress.region_hint(index) if not available else ""
+	for index in range(_difficulties.size()):
+		var available := _progress.difficulty_available(selected_region, index)
+		_difficulties[index].text = "%s%s" % [HuntProgress.DIFFICULTIES[index], "" if available else " · 锁定"]
+		_difficulties[index].set_pressed_no_signal(index == selected_difficulty)
+		_difficulties[index].tooltip_text = _progress.difficulty_hint(selected_region, index) if not available else ""
+	for index in range(_choices.size()):
+		var available := _progress.hunter_available(index)
+		_choices[index].text = "%s%s" % [Catalog.HUNTERS[index]["name"], "" if available else " · 锁定"]
+		_choices[index].set_pressed_no_signal(index == selected_hunter)
+		_choices[index].tooltip_text = _progress.hunter_hint(index) if not available else ""
+
+	var region_ready := _progress.region_available(selected_region)
+	var hunter_ready := _progress.hunter_available(selected_hunter)
+	var difficulty_ready := _progress.difficulty_available(selected_region, selected_difficulty)
+	_region_detail.text = String(region["description"]) if region_ready else _progress.region_hint(selected_region)
+	if difficulty_ready:
+		_difficulty_detail.text = [
+			"逐步熟悉地形和兽群行动。", "精英更早进场，兽群从更多方向逼近。", "地形压力与精英混合出现，考验出手和走位。",
+		][selected_difficulty]
+		if _progress.has_cleared(selected_region, selected_difficulty):
+			_difficulty_detail.text += " 已通关。"
+	else:
+		_difficulty_detail.text = _progress.difficulty_hint(selected_region, selected_difficulty)
+	_hunter_detail.text = "%s · 起手 %s\n生命 %d  /  移速 %d\n%s" % [
+		hunter["name"], weapon["name"], int(hunter["hp"]), int(hunter["speed"]),
+		hunter["description"] if hunter_ready else _progress.hunter_hint(selected_hunter),
+	]
+	_start.disabled = not (region_ready and hunter_ready and difficulty_ready)
+	if not region_ready:
+		_requirements.text = _progress.region_hint(selected_region)
+	elif not hunter_ready:
+		_requirements.text = _progress.hunter_hint(selected_hunter)
+	elif not difficulty_ready:
+		_requirements.text = _progress.difficulty_hint(selected_region, selected_difficulty)
+	else:
+		_requirements.text = "%s · %s · %d 波" % [region["name"], HuntProgress.DIFFICULTIES[selected_difficulty], region["waves"].size()]
+
+
+func _start_hunt() -> void:
+	if not _start.disabled:
+		hunt_selected.emit(selected_hunter, selected_region, selected_difficulty)
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -248,7 +248,7 @@ theme_override_constants/shadow_offset_y = 4
 
 [node name="Description" type="Label" parent="Menu"]
 layout_mode = 2
-text = "拾起投索，挺过荒原兽潮。"
+text = "整备石器，挺过洪荒兽潮。"
 theme_override_fonts/font = SubResource("body")
 theme_override_font_sizes/font_size = 19
 theme_override_colors/font_color = Color(0.8745, 0.7451, 0.5725, 1.0000)
@@ -527,7 +527,7 @@ theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
 
 [node name="Detail" type="Label" parent="Guide/Rule3"]
 layout_mode = 2
-text = "击倒野兽会掉落材料。可在波间购买武器和补给。"
+text = "击倒野兽会掉落材料。波间购买装备，并沿兽迹选路。"
 theme_override_fonts/font = SubResource("body")
 theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)

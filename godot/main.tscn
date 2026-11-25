@@ -264,6 +264,13 @@ theme_override_colors/font_color = Color(0.2000, 0.1333, 0.0941, 1.0000)
 theme_override_font_sizes/font_size = 17
 text = "洪荒猎场"
 theme_override_fonts/font = SubResource("display")
+
+[node name="HuntContext" type="Label" parent="Shell/Stack/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4118, 0.3176, 0.2157, 1.0000)
+theme_override_font_sizes/font_size = 15
+text = "旱谷 · 普通"
 size_flags_horizontal = 3
 
 [node name="RecordLabel" type="Label" parent="Shell/Stack/Header"]
@@ -481,6 +488,7 @@ layout_mode = 2
 clip_contents = true
 
 [node name="Terrain" type="Control" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -649,6 +657,31 @@ theme_override_colors/font_color = Color(0.9059, 0.8078, 0.6431, 1.0000)
 theme_override_font_sizes/font_size = 16
 text = ""
 horizontal_alignment = 1
+
+[node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(672, 0)
+autowrap_mode = 3
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(1, 0.84, 0.57, 1)
+theme_override_font_sizes/font_size = 15
+
+[node name="ResultStatus" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(1, 0.76, 0.58, 1)
+
+[node name="RetryResultSave" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 42)
+text = "重试保存结果"
 
 [node name="Retry" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
 unique_name_in_owner = true

@@ -1,0 +1,339 @@
+extends RefCounted
+
+const HUNTERS: Array[Dictionary] = [
+	{
+		"id": "ridge_roamer", "name": "砾坡游猎者",
+		"description": "不断走位时投射武器出手更快。", "weapon": "dart", "hp": 95,
+		"speed": 224.0, "pickup": 43.0, "damage_scale": 1.0, "perk": "moving_shot",
+	},
+	{
+		"id": "hide_worker", "name": "兽皮工",
+		"description": "石斧击倒野兽后短暂减伤，适合贴近清群。", "weapon": "axe", "hp": 116,
+		"speed": 202.0, "pickup": 36.0, "damage_scale": 1.0, "perk": "cleave_guard",
+	},
+	{
+		"id": "trail_guard", "name": "林径巡守",
+		"description": "绕开树根后下一次石斧横扫更宽。", "weapon": "axe_wide", "hp": 108,
+		"speed": 211.0, "pickup": 40.0, "damage_scale": 1.0, "perk": "gap_sweep",
+	},
+	{
+		"id": "reed_tracker", "name": "芦荡追踪者",
+		"description": "后撤时骨镖额外穿透一只目标。", "weapon": "dart_return", "hp": 99,
+		"speed": 222.0, "pickup": 45.0, "damage_scale": 1.0, "perk": "retreat_darts",
+	},
+	{
+		"id": "bank_hunter", "name": "泥岸采猎者",
+		"description": "踩进浅泥受到的减速更轻，离开湿地后短时加速。", "weapon": "spear_reed", "hp": 105,
+		"speed": 209.0, "pickup": 48.0, "damage_scale": 1.0, "perk": "mud_stride",
+	},
+	{
+		"id": "herbalist", "name": "苦叶草药师",
+		"description": "在营地补给后，下一波开场有一次减伤。", "weapon": "bramble_root", "hp": 112,
+		"speed": 207.0, "pickup": 54.0, "damage_scale": 0.96, "perk": "heal_guard",
+	},
+	{
+		"id": "stone_forger", "name": "火山锻石人",
+		"description": "岩槌更容易推开野兽，为下一次挥击留出空间。", "weapon": "hammer_shove", "hp": 112,
+		"speed": 205.0, "pickup": 39.0, "damage_scale": 1.03, "perk": "hammer_shove",
+	},
+	{
+		"id": "ash_runner", "name": "踏灰者",
+		"description": "避开裂隙喷发后，下一次攻击更强。", "weapon": "sling_ember", "hp": 94,
+		"speed": 231.0, "pickup": 43.0, "damage_scale": 0.98, "perk": "hazard_burst",
+	},
+	{
+		"id": "elder_tracker", "name": "逐兽长者",
+		"description": "不同类型的武器同时装备时，出手频率增加。", "weapon": "spear_fast", "hp": 104,
+		"speed": 216.0, "pickup": 48.0, "damage_scale": 1.0, "perk": "varied_kit",
+	},
+]
+
+const WEAPONS: Dictionary[String, Dictionary] = {
+	"sling_pair": {
+		"name": "双股投索", "description": "向目标两侧各投一石，适合覆盖散开的兽群。",
+		"family": "sling", "mode": "projectile", "price": 10,
+		"damage": 15, "interval": 0.51, "range": 480.0, "radius": 4.0,
+		"pierce": 0, "slow": 0.0, "shots": 2, "spread": 0.17,
+	},
+	"sling_sharp": {
+		"name": "尖砾投索", "description": "射出的尖砾可浅穿一只野兽。",
+		"family": "sling", "mode": "projectile", "price": 12,
+		"damage": 26, "interval": 0.55, "range": 590.0, "radius": 4.0,
+		"pierce": 1, "slow": 0.0, "velocity": 780,
+	},
+	"sling_ember": {
+		"name": "余烬飞石", "description": "投出慢速炽石，命中后短时间持续灼伤。",
+		"family": "sling", "mode": "projectile", "price": 14,
+		"damage": 27, "interval": 0.68, "range": 515.0, "radius": 5.0,
+		"pierce": 0, "slow": 0.0, "velocity": 580, "burn": 8,
+	},
+	"axe_wide": {
+		"name": "枝柄宽斧", "description": "挥击角度更宽，适合围着兽群边缘走。",
+		"family": "axe", "mode": "sweep", "price": 9,
+		"damage": 33, "interval": 0.8, "range": 108.0, "radius": 108.0,
+		"pierce": 0, "slow": 0.0, "arc": 3.45,
+	},
+	"axe_fast": {
+		"name": "裂刃短斧", "description": "射程极短，出手快，贴身能连续横扫。",
+		"family": "axe", "mode": "sweep", "price": 10,
+		"damage": 24, "interval": 0.38, "range": 79.0, "radius": 79.0,
+		"pierce": 0, "slow": 0.0, "arc": 1.72,
+	},
+	"axe_twin": {
+		"name": "兽脊双斧", "description": "同时扫过身前和身后两个窄扇面，保护前后出口。",
+		"family": "axe", "mode": "sweep", "price": 15,
+		"damage": 39, "interval": 0.84, "range": 115.0, "radius": 115.0,
+		"pierce": 0, "slow": 0.0, "arc": 1.42, "dual": true,
+	},
+	"spear_reed": {
+		"name": "芦绳尖矛", "description": "射程更远，窄线出手，适合在干地隔泥还击。",
+		"family": "spear", "mode": "pierce", "price": 12,
+		"damage": 32, "interval": 0.82, "range": 300.0, "radius": 12.0,
+		"pierce": 2, "slow": 0.0,
+	},
+	"spear_fast": {
+		"name": "兽牙短矛", "description": "中近距离快速穿刺，边退边处理追来的野兽。",
+		"family": "spear", "mode": "pierce", "price": 10,
+		"damage": 25, "interval": 0.42, "range": 177.0, "radius": 18.0,
+		"pierce": 1, "slow": 0.0,
+	},
+	"spear_heavy": {
+		"name": "刻痕重矛", "description": "长间隔重刺前后排，穿过的目标更多。",
+		"family": "spear", "mode": "pierce", "price": 15,
+		"damage": 59, "interval": 1.02, "range": 245.0, "radius": 20.0,
+		"pierce": 4, "slow": 0.0,
+	},
+	"dart_return": {
+		"name": "回旋骨镖", "description": "骨镖回返时再度伤害经过的野兽。",
+		"family": "dart", "mode": "projectile", "price": 13,
+		"damage": 16, "interval": 0.49, "range": 405.0, "radius": 5.0,
+		"pierce": 1, "slow": 0.0, "velocity": 745, "returning": true,
+	},
+	"dart_cluster": {
+		"name": "簇骨镖", "description": "近中距离扇射三镖，兽群分散时能打多只。",
+		"family": "dart", "mode": "projectile", "price": 12,
+		"damage": 11, "interval": 0.46, "range": 289.0, "radius": 3.0,
+		"pierce": 0, "slow": 0.0, "shots": 3, "spread": 0.19,
+	},
+	"dart_feather": {
+		"name": "翎羽镖", "description": "飞行快且射程远，适合提前处理包抄的快兽。",
+		"family": "dart", "mode": "projectile", "price": 12,
+		"damage": 14, "interval": 0.27, "range": 465.0, "radius": 3.0,
+		"pierce": 0, "slow": 0.0, "velocity": 960,
+	},
+	"bramble_root": {
+		"name": "缠根种球", "description": "留下更大、持续更久的减速区。",
+		"family": "bramble", "mode": "zone", "price": 13,
+		"damage": 13, "interval": 1.29, "range": 302.0, "radius": 109.0,
+		"pierce": 0, "slow": 1.5, "duration": 2.28, "tick": 0.48,
+	},
+	"bramble_berry": {
+		"name": "苦浆荚", "description": "形成小范围高频伤害区，等待兽群经过。",
+		"family": "bramble", "mode": "zone", "price": 14,
+		"damage": 17, "interval": 1.12, "range": 340.0, "radius": 72.0,
+		"pierce": 0, "slow": 0.64, "duration": 1.45, "tick": 0.25,
+	},
+	"bramble_pod": {
+		"name": "刺壳种囊", "description": "接近时迅速铺一小片强减速区。",
+		"family": "bramble", "mode": "zone", "price": 10,
+		"damage": 12, "interval": 0.67, "range": 165.0, "radius": 73.0,
+		"pierce": 0, "slow": 1.6, "duration": 1.26, "tick": 0.38,
+	},
+	"hammer_shove": {
+		"name": "火砾槌", "description": "重击并把近处野兽推得更远，让出侧移空间。",
+		"family": "hammer", "mode": "slam", "price": 14,
+		"damage": 67, "interval": 1.2, "range": 120.0, "radius": 120.0,
+		"pierce": 0, "slow": 0.0, "push": 40.0,
+	},
+	"hammer_flat": {
+		"name": "扁岩重槌", "description": "把重击集中在身前扇面，适合狭道内的厚甲兽。",
+		"family": "hammer", "mode": "sweep", "price": 15,
+		"damage": 104, "interval": 1.45, "range": 150.0, "radius": 150.0,
+		"pierce": 0, "slow": 0.0, "arc": 1.18,
+	},
+	"hammer_ripple": {
+		"name": "震脊槌", "description": "更大的圆形砸击覆盖身边的小怪堆。",
+		"family": "hammer", "mode": "slam", "price": 17,
+		"damage": 69, "interval": 1.53, "range": 160.0, "radius": 160.0,
+		"pierce": 0, "slow": 0.0, "push": 24.0,
+	},
+}
+
+const ITEMS: Dictionary[String, Dictionary] = {
+	"wrapped_hide": {
+		"name": "缠柄兽皮", "description": "石斧的横扫角度增加 24°。",
+		"price": 9, "stat": "angle", "value": 0.42,
+		"family": "axe",
+	},
+	"bone_edge": {
+		"name": "骨刃", "description": "骨矛伤害增加 18%。",
+		"price": 10, "stat": "damage_scale", "value": 0.18,
+		"family": "spear",
+	},
+	"feather_string": {
+		"name": "羽绳", "description": "骨镖射程增加 48。",
+		"price": 9, "stat": "range", "value": 48,
+		"family": "dart",
+	},
+	"crush_rune": {
+		"name": "捣石纹", "description": "岩槌伤害增加 24%。",
+		"price": 12, "stat": "damage_scale", "value": 0.24,
+		"family": "hammer",
+	},
+	"thorn_bunch": {
+		"name": "扎刺草束", "description": "刺果的覆盖半径增加 15。",
+		"price": 10, "stat": "area", "value": 15,
+		"family": "bramble",
+	},
+	"grooved_stone": {
+		"name": "刻沟砾石", "description": "投索命中已减速野兽时额外增加伤害。",
+		"price": 11, "stat": "slow_damage", "value": 0.18,
+		"family": "sling", "max_stacks": 1,
+	},
+	"forked_bone": {
+		"name": "开叉骨枝", "description": "骨矛的穿刺通道变宽。",
+		"price": 10, "stat": "area", "value": 6,
+		"family": "spear", "max_stacks": 1,
+	},
+	"leaf_sigil": {
+		"name": "扫叶符", "description": "石斧轻微推开命中的野兽。",
+		"price": 10, "stat": "push", "value": 13,
+		"family": "axe", "max_stacks": 1,
+	},
+	"branch_knot": {
+		"name": "结绳挡枝", "description": "靠近猎场危险区时，刺果覆盖半径增加。",
+		"price": 11, "stat": "hazard_area", "value": 24,
+		"family": "bramble", "max_stacks": 1,
+	},
+	"heavy_boots": {
+		"name": "厚靴纹", "description": "减轻泥地的移动惩罚。",
+		"price": 8, "stat": "mud_speed", "value": 0.15,
+	},
+	"armor_grit": {
+		"name": "碎甲砾", "description": "岩槌命中后留下破甲，下一次命中的伤害提高。",
+		"price": 12, "stat": "shatter", "value": 0.24,
+		"family": "hammer", "max_stacks": 1,
+	},
+	"padded_shoulders": {
+		"name": "缓冲肩垫", "description": "受伤推离距离减少 18%。",
+		"price": 8, "stat": "flinch", "value": 0.18,
+	},
+	"dried_greaves": {
+		"name": "干泥护腿", "description": "受到地形伤害时减伤 4 点。",
+		"price": 9, "stat": "terrain_armor", "value": 4,
+	},
+	"shield_shard": {
+		"name": "盾骨残片", "description": "生命不足三分之一时，每次受到的伤害减少 3 点。",
+		"price": 10, "stat": "low_life_armor", "value": 3,
+		"max_stacks": 1,
+	},
+	"reed_coat": {
+		"name": "芦衣", "description": "离开减速区后，短时间受到的首次伤害减少。",
+		"price": 10, "stat": "exit_armor", "value": 5,
+		"max_stacks": 1,
+	},
+	"hide_needle": {
+		"name": "补皮针", "description": "营地补给后，下一波的第一次受伤额外减伤。",
+		"price": 8, "stat": "camp_guard", "value": 5,
+		"max_stacks": 1,
+	},
+	"gale_feather": {
+		"name": "逐风羽", "description": "持续走位一段时间后提高移动速度。",
+		"price": 11, "stat": "sustain_speed", "value": 23,
+		"max_stacks": 1,
+	},
+	"quick_return": {
+		"name": "速归符", "description": "受伤后短时间内移速增加。",
+		"price": 10, "stat": "hurt_speed", "value": 30,
+		"max_stacks": 1,
+	},
+	"side_bone_ring": {
+		"name": "侧步骨环", "description": "明显改变方向时短时间内移速增加。",
+		"price": 11, "stat": "turn_haste", "value": 27,
+		"max_stacks": 1,
+	},
+	"climbing_rope": {
+		"name": "爬坡绳", "description": "从减速区回到干地后短时间提速。",
+		"price": 10, "stat": "exit_haste", "value": 33,
+		"max_stacks": 1,
+	},
+	"light_pouch": {
+		"name": "轻兜", "description": "拾取材料后短时间提速，有触发间隔。",
+		"price": 10, "stat": "pickup_haste", "value": 30,
+		"max_stacks": 1,
+	},
+	"flat_sole": {
+		"name": "扁底靴", "description": "成功躲过精英的一次攻击后短时间提速。",
+		"price": 12, "stat": "dodge_haste", "value": 36,
+		"max_stacks": 1,
+	},
+	"red_berries": {
+		"name": "红浆果", "description": "买入即恢复最多 18 点生命。",
+		"price": 6, "stat": "instant_heal", "value": 18,
+		"max_stacks": 0,
+	},
+	"bitter_leaves": {
+		"name": "苦叶束", "description": "生命较低时拾取材料能回血，每波有次数限制。",
+		"price": 10, "stat": "pickup_heal", "value": 2,
+		"max_stacks": 1,
+	},
+	"jerky": {
+		"name": "干肉串", "description": "普通波结束时生命低于一半，恢复 5 点生命。",
+		"price": 10, "stat": "wave_heal", "value": 5,
+		"max_stacks": 1,
+	},
+	"honey_pouch": {
+		"name": "野蜜囊", "description": "每波首次捡起精英的掉落时恢复生命。",
+		"price": 12, "stat": "elite_heal", "value": 9,
+		"max_stacks": 1,
+	},
+	"rock_salt": {
+		"name": "岩盐包", "description": "营地补给额外恢复 5 点生命。",
+		"price": 8, "stat": "heal", "value": 5,
+	},
+	"reed_root": {
+		"name": "芦根片", "description": "每波首次从泥带踏回干地时少量回血。",
+		"price": 10, "stat": "exit_heal", "value": 6,
+		"max_stacks": 1,
+	},
+	"bone_cup": {
+		"name": "磨骨杯", "description": "营地补给后，下一波首次恢复生命时多回复 6 点。",
+		"price": 8, "stat": "next_heal", "value": 6,
+		"max_stacks": 1,
+	},
+	"stone_anvil": {
+		"name": "精工砧", "description": "下一次武器强化少花 4 份材料。",
+		"price": 9, "stat": "upgrade_discount", "value": 4,
+		"max_stacks": 1,
+	},
+	"exchange_bones": {
+		"name": "交换用骨串", "description": "替换掉一把武器时返还少量材料。",
+		"price": 9, "stat": "replace_refund", "value": 4,
+		"max_stacks": 1,
+	},
+	"trail_stone": {
+		"name": "路标石", "description": "完成带路线加成的波次后额外结算 3 份材料。",
+		"price": 10, "stat": "route_supply", "value": 3,
+		"max_stacks": 1,
+	},
+	"ember_purse": {
+		"name": "火种袋", "description": "本营地没花材料时，下波结束额外补给。",
+		"price": 9, "stat": "frugal_supply", "value": 4,
+		"max_stacks": 1,
+	},
+	"mushroom_basket": {
+		"name": "野菌篓", "description": "每波拾取多份材料后，额外得到一小份材料。",
+		"price": 10, "stat": "drop_bonus", "value": 3,
+		"max_stacks": 1,
+	},
+	"bone_clip": {
+		"name": "骨夹", "description": "首次购买不同家族的武器时返还少量材料。",
+		"price": 9, "stat": "new_family_refund", "value": 3,
+		"max_stacks": 1,
+	},
+	"rope_scale": {
+		"name": "粗绳秤", "description": "出售武器时增加返还材料。",
+		"price": 9, "stat": "sale_bonus", "value": 3,
+		"max_stacks": 1,
+	},
+}

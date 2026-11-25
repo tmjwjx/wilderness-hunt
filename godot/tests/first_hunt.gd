@@ -25,10 +25,10 @@ func _check(ok: bool, message: String) -> bool:
 
 
 func _verify_catalog() -> void:
-	_check(Catalog.HUNTERS.size() == 3, "three starting hunters")
-	_check(Catalog.WEAPONS.size() == 6, "six weapon families represented")
-	_check(Catalog.ITEMS.size() == 12, "twelve camp items")
-	_check(Catalog.ENEMIES.size() == 7, "four beasts, two elites and one boss")
+	_check(Catalog.HUNTERS.size() == 12, "twelve hunters")
+	_check(Catalog.WEAPONS.size() == 24, "twenty-four weapons")
+	_check(Catalog.ITEMS.size() == 48, "forty-eight camp items")
+	_check(Catalog.enemy_count() == 28, "four rosters with beasts, elites and a boss")
 	_check(Catalog.WAVES.size() == 16, "sixteen waves")
 	_check(Catalog.ROUTES.size() == 3 and Catalog.ROUTES.has(4)
 		and Catalog.ROUTES.has(8) and Catalog.ROUTES.has(12), "routes after waves four, eight and twelve")
@@ -175,6 +175,7 @@ func _verify_transactions(run: Combat) -> void:
 	if not _check(next_weapon >= 0, "first camp offers another weapon"):
 		return
 	run.weapons.fill(String(offer.id))
+	run.weapon_levels.fill(1)
 	var offered_weapon := run.offers[next_weapon]
 	run.materials = int(offered_weapon.price)
 	var ready := run.weapons.duplicate()
