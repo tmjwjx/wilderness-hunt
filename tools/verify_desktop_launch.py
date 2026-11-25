@@ -63,23 +63,40 @@ def release_member(folder, name):
     return folder / path
 
 
+def verify_macos_bundle(bundle, fields, version):
+    contents = bundle / "Contents"
+    with (contents / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    if info["CFBundleShortVersionString"] != version:
+        raise RuntimeError("The bundle version does not match the manifest.")
+    pack, = (contents / "Resources").glob("*.pck")
+    if str(pack.relative_to(bundle)) != fields["pack"]:
+        raise RuntimeError("The bundle payload path does not match the manifest.")
+    binary = release_member(contents / "MacOS", info["CFBundleExecutable"])
+    verify_hash(pack, fields["pack_sha256"])
+    verify_hash(binary, fields["executable_sha256"])
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)], check=True)
+    return verify_launch(binary, version)
+
+
+def verify_macos_archive(archive, fields, version):
+    verify_hash(archive, fields["archive_sha256"])
+    with TemporaryDirectory(prefix="wilderness-macos-") as directory:
+        subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), directory], check=True)
+        bundle = release_member(Path(directory), fields["app"])
+        return verify_macos_bundle(bundle, fields, version)
+
+
 def verify_manifest(path):
     manifest = json.loads(path.read_text(encoding="utf-8"))
     version = manifest["version"]
     if sys.platform == "darwin":
         fields = manifest["macos"]
+        if "archive" in fields:
+            archive = release_member(path.parent, fields["archive"])
+            return verify_macos_archive(archive, fields, version)
         bundle = release_member(path.parent, fields["app"])
-        contents = bundle / "Contents"
-        with (contents / "Info.plist").open("rb") as stream:
-            info = plistlib.load(stream)
-        resources = contents / "Resources"
-        pack, = resources.glob("*.pck")
-        if str(pack.relative_to(bundle)) != fields["pack"]:
-            raise RuntimeError("The bundle payload path does not match the manifest.")
-        binary = release_member(contents / "MacOS", info["CFBundleExecutable"])
-        verify_hash(pack, fields["pack_sha256"])
-        verify_hash(binary, fields["executable_sha256"])
-        return verify_launch(binary, version)
+        return verify_macos_bundle(bundle, fields, version)
 
     fields = manifest["windows"]
     archive = release_member(path.parent, fields["archive"])
@@ -101,7 +118,7 @@ def main():
         parser.error("The packaged launch check runs on macOS or Windows.")
     try:
         report = verify_manifest(args.manifest.expanduser().resolve())
-    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
         parser.exit(1, f"Launch verification failed: {error}\n")
     print(json.dumps(report, ensure_ascii=False))
 

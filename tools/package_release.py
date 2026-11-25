@@ -1,7 +1,9 @@
 """Export and validate the local macOS and Windows x64 candidate on a Mac."""
 
 import argparse
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -12,7 +14,7 @@ import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
-from verify_desktop_launch import sha256, verify_launch
+from verify_desktop_launch import release_member, sha256, verify_launch, verify_macos_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,19 +60,75 @@ def verify_windows(executable):
         raise RuntimeError("The Windows export is not an x64 desktop executable.")
 
 
+@contextmanager
+def candidate_output_lock(output):
+    import fcntl
+
+    directory = os.open(output, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError(f"Another build is writing candidate files in {output}.") from error
+        yield
+    finally:
+        os.close(directory)
+
+
+def make_macos_archive(bundle, archive, manifest):
+    run(["/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(bundle), str(archive)])
+    fields = manifest["macos"]
+    fields.update(archive=archive.name, archive_sha256=sha256(archive))
+    manifest["verification"]["macos_archive_executable"] = verify_macos_archive(archive, fields, manifest["version"])
+
+
+def write_manifest(path, manifest):
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def publish_candidate_files(stage, output, names):
+    published = []
+    try:
+        for name in names:
+            (stage / name).rename(output / name)
+            published.append(name)
+    except OSError:
+        for name in reversed(published):
+            (output / name).rename(stage / name)
+        raise
+
+
+def archive_existing_macos(path):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    verification = manifest.get("verification") if isinstance(manifest, dict) else None
+    if not isinstance(verification, dict) or "macos_executable" not in verification:
+        raise RuntimeError("The original manifest needs a verified standalone macOS executable.")
+    output = path.parent
+    bundle = release_member(output, manifest["macos"]["app"])
+    archive = output / f"{bundle.stem} macOS.zip"
+    portable_manifest = output / f"{bundle.stem} Portable Manifest.json"
+    with candidate_output_lock(output), TemporaryDirectory(prefix=".wilderness-macos-", dir=output) as directory:
+        if any(os.path.lexists(path) for path in (archive, portable_manifest)):
+            raise RuntimeError("The portable macOS archive or manifest already exists.")
+        stage = Path(directory)
+        make_macos_archive(bundle, stage / archive.name, manifest)
+        write_manifest(stage / portable_manifest.name, manifest)
+        publish_candidate_files(stage, output, (archive.name, portable_manifest.name))
+    return portable_manifest
+
+
 def package(engine, output):
     version = project_version()
     basename = f"Wilderness Hunt {version}"
-    names = [basename + ".app", basename + " Windows x64.zip", basename + " Manifest.json"]
+    names = [basename + ".app", basename + " Windows x64.zip", basename + " macOS.zip", basename + " Manifest.json"]
     output.mkdir(parents=True, exist_ok=True)
-    existing = [name for name in names if (output / name).exists()]
-    if existing:
-        raise RuntimeError(f"These outputs already exist in {output}: {', '.join(existing)}")
-
-    engine_version = source_output(str(engine), "--version")
-    source_commit = source_output("git", "rev-parse", "HEAD")
-    source_dirty = bool(source_output("git", "status", "--porcelain"))
-    with TemporaryDirectory(prefix=".wilderness-export-", dir=output) as directory:
+    with candidate_output_lock(output), TemporaryDirectory(prefix=".wilderness-export-", dir=output) as directory:
+        existing = [name for name in names if os.path.lexists(output / name)]
+        if existing:
+            raise RuntimeError(f"These outputs already exist in {output}: {', '.join(existing)}")
+        engine_version = source_output(str(engine), "--version")
+        source_commit = source_output("git", "rev-parse", "HEAD")
+        source_dirty = bool(source_output("git", "status", "--porcelain"))
         stage = Path(directory)
         godot = [str(engine), "--headless", "--path", str(PROJECT)]
         mac = stage / names[0]
@@ -145,23 +203,33 @@ def package(engine, output):
                 "archive_sha256": sha256(archive), "executable_sha256": sha256(win),
             },
         }
-        (stage / names[2]).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        for name in names:
-            (stage / name).rename(output / name)
-    return output / names[2]
+        make_macos_archive(mac, stage / names[2], manifest)
+        write_manifest(stage / names[3], manifest)
+        publish_candidate_files(stage, output, names)
+    return output / names[3]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--godot", required=True, type=Path, help="Path to the Godot editor executable")
-    parser.add_argument("--output", type=Path, default=ROOT / "build", help="Directory for the candidate files")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--godot", type=Path, help="Export with this Godot editor executable")
+    source.add_argument("--archive-existing-macos", type=Path, help="Add a portable Mac ZIP next to this candidate manifest")
+    parser.add_argument("--output", type=Path, help="Directory for a new export (default: build)")
     args = parser.parse_args()
-    engine = args.godot.expanduser().resolve()
     if sys.platform != "darwin":
         parser.error("This command signs the macOS bundle, so it needs a Mac.")
-    if not engine.is_file():
-        parser.error(f"Godot executable does not exist: {engine}")
-    print(package(engine, args.output.expanduser().resolve()))
+    try:
+        if args.archive_existing_macos:
+            if args.output:
+                parser.error("The portable files are written next to the existing manifest.")
+            print(archive_existing_macos(args.archive_existing_macos.expanduser().resolve()))
+            return
+        engine = args.godot.expanduser().resolve()
+        if not engine.is_file():
+            parser.error(f"Godot executable does not exist: {engine}")
+        print(package(engine, (args.output or ROOT / "build").expanduser().resolve()))
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Packaging failed: {error}\n")
 
 
 if __name__ == "__main__":
