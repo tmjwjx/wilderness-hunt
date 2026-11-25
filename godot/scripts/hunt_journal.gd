@@ -24,6 +24,7 @@ var _progress: Progress
 var _tabs: Array[Button] = []
 var _summary: Label
 var _list: ItemList
+var _details_scroll: ScrollContainer
 var _name: Label
 var _details: Label
 
@@ -60,7 +61,14 @@ func _ready() -> void:
 	var details_frame := Ui.panel(Color("2e221af5"), Color("835a3d"), 20)
 	details_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(details_frame)
-	var details := Ui.column(details_frame, 12)
+	_details_scroll = ScrollContainer.new()
+	_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_details_scroll.focus_mode = Control.FOCUS_ALL
+	_details_scroll.add_theme_stylebox_override(&"focus", get_theme_stylebox(&"focus", &"Button"))
+	_details_scroll.gui_input.connect(_scroll_details)
+	details_frame.add_child(_details_scroll)
+	var details := Ui.column(_details_scroll, 12)
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name = Ui.label(details, "", 25, PAPER)
 	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_details = Ui.label(details, "", 17, GOLD)
@@ -70,6 +78,9 @@ func _ready() -> void:
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.focus_neighbor_top = back.get_path_to(_list)
 	_list.focus_neighbor_bottom = _list.get_path_to(back)
+	_list.focus_neighbor_right = _list.get_path_to(_details_scroll)
+	_details_scroll.focus_neighbor_bottom = _details_scroll.get_path_to(back)
+	_details_scroll.focus_neighbor_left = _details_scroll.get_path_to(_list)
 	for tab in _tabs:
 		tab.focus_neighbor_bottom = tab.get_path_to(_list)
 
@@ -85,6 +96,7 @@ func _show_tab(page: int) -> void:
 	for index in range(_tabs.size()):
 		_tabs[index].set_pressed_no_signal(index == page)
 	_list.focus_neighbor_top = _list.get_path_to(_tabs[page])
+	_details_scroll.focus_neighbor_top = _details_scroll.get_path_to(_tabs[page])
 	_list.clear()
 	match page:
 		0: _list_beasts()
@@ -150,7 +162,60 @@ func _list_records() -> void:
 		var detail := "%s\n%s\n\n%s\n%s" % [
 			difficulty, hunter, result, tr("击倒 %d 只野兽") % int(entry.kills),
 		]
+		if entry.get("playtest") is Dictionary:
+			detail += "\n\n" + _run_details(entry.playtest, String(entry.region))
 		_add_entry(title, detail)
+
+
+func _run_details(stats: Dictionary, region_id: String) -> String:
+	var clock := tr("战斗 %s · 商店 %s · 选路线 %s") % [
+		_clock_text(stats.battle_seconds), _clock_text(stats.shop_seconds), _clock_text(stats.route_seconds),
+	]
+	if not stats.complete_clock:
+		clock += "\n" + tr("计时、路线和购物统计从续玩开始。")
+	var shops := tr("营地商店 %d 次 · 无可负担商品 %d 次") % [stats.stock_visits, stats.unaffordable_stocks]
+	if stats.stock_visits > 0:
+		shops += "\n" + tr("初始货架平均可买 %.1f 件") % (float(stats.affordable_offers) / stats.stock_visits)
+
+	var routes := _route_names(region_id, stats.routes)
+	var route_text := tr("路线 · %s") % "  →  ".join(routes) if not routes.is_empty() else tr("无路线记录")
+	var weapons := PackedStringArray()
+	for weapon in stats.loadout:
+		var title := tr(String(Catalog.WEAPONS[weapon.id].name))
+		weapons.append(title + (tr(" · %d 级") % weapon.level))
+	var loadout := tr("最终武器 · %s") % "  /  ".join(weapons)
+
+	var damage: Dictionary = stats.damage
+	var damage_text := tr("已记录受伤 0")
+	if not damage.is_empty():
+		var kinds := damage.keys()
+		kinds.sort_custom(func(left: int, right: int): return damage[left] > damage[right] if damage[left] != damage[right] else left < right)
+		var sources := PackedStringArray()
+		for kind: int in kinds:
+			var title := tr("裂隙喷发") if kind == -1 else tr(String(Catalog.enemy(kind).name))
+			sources.append("%s −%d" % [title, damage[kind]])
+		damage_text = tr("受伤来源 · %s") % "  /  ".join(sources)
+	return "%s\n%s\n\n%s\n\n%s\n\n%s" % [clock, shops, route_text, loadout, damage_text]
+
+
+func _route_names(region_id: String, ids: Array) -> PackedStringArray:
+	var captions := {}
+	for region in Catalog.REGIONS:
+		if region.id == region_id:
+			for group in region.routes.values():
+				for route in group:
+					captions[route.id] = route.name
+			break
+	var names := PackedStringArray()
+	for id in ids:
+		if captions.has(id):
+			names.append(tr(String(captions[id])))
+	return names
+
+
+static func _clock_text(seconds: float) -> String:
+	var whole := floori(seconds)
+	return "%d:%02d" % [floori(whole / 60.0), whole % 60]
 
 
 func _outcome(wave: int, won: bool) -> String:
@@ -180,3 +245,20 @@ func _show_entry(index: int) -> void:
 		return
 	_name.text = _list.get_item_text(index)
 	_details.text = String(_list.get_item_metadata(index))
+	_details_scroll.scroll_vertical = 0
+
+
+func _scroll_details(event: InputEvent) -> void:
+	var direction := 0
+	if event.is_action_pressed(&"ui_down", true):
+		direction = 1
+	elif event.is_action_pressed(&"ui_up", true):
+		direction = -1
+	if direction == 0:
+		return
+	var scrollbar := _details_scroll.get_v_scroll_bar()
+	var old_position := _details_scroll.scroll_vertical
+	var position := clampi(old_position + direction * 64, 0, maxi(0, ceili(scrollbar.max_value - scrollbar.page)))
+	if old_position != position:
+		_details_scroll.scroll_vertical = position
+		_details_scroll.accept_event()

@@ -1,0 +1,200 @@
+extends SceneTree
+# Invoke through native_soak.py so this script and its policy stay outside the release pack.
+
+const Main = preload("res://main.tscn")
+const Combat = preload("res://scripts/combat.gd")
+const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Progress = preload("res://scripts/hunt_progress.gd")
+const Store = preload("res://scripts/run_store.gd")
+const WINDOW_SIZE := Vector2i(1920, 1080)
+const MAX_HUNT_TICKS := 1200 * 60
+const REGION_COUNT := 3
+const FIRST_SEED := 97001
+
+var _policy: RefCounted
+var _scene: Control
+var _report: FileAccess
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] != "--probe"):
+		_fail("Pass a fresh absolute report directory and the absolute hunt_test_policy.gd path.")
+		return
+	var scratch := args[0]
+	if not scratch.is_absolute_path() or not args[1].is_absolute_path() or not DirAccess.dir_exists_absolute(scratch):
+		_fail("The report directory and policy must use absolute paths, and the report directory must exist.")
+		return
+	var report_path := scratch.path_join("events.jsonl")
+	var saves := scratch.path_join("saves")
+	if FileAccess.file_exists(report_path) or DirAccess.dir_exists_absolute(saves) or DirAccess.make_dir_absolute(saves) != OK:
+		_fail("Use a fresh report directory.")
+		return
+	_report = FileAccess.open(report_path, FileAccess.WRITE)
+	var policy := load(args[1]) as GDScript
+	if _report == null or policy == null or not policy.can_instantiate():
+		_fail("Could not open the event report or load the external hunt policy.")
+		return
+	_policy = policy.new()
+
+	_scene = Main.instantiate()
+	_scene.score_path = saves.path_join("records.cfg")
+	_scene.preferences_path = saves.path_join("preferences.cfg")
+	_scene.hunt_path = saves.path_join("checkpoint.cfg")
+	_scene.profile_path = saves.path_join("profile.cfg")
+	_scene.tutorial_path = saves.path_join("tutorial.cfg")
+	root.add_child(_scene)
+	await process_frame
+	if _scene.arena._atlas == null or _scene.game.phase != Combat.Phase.TITLE or _scene.progress.run_count != 0:
+		_fail("Expected an imported sprite atlas and a fresh profile on the title screen.")
+		return
+	if args.size() == 3:
+		_event("probe", {"version": _version(), "atlas": str(_scene.arena._atlas.get_size()), "ok": true})
+		quit(0)
+		return
+	if DisplayServer.get_name() == "headless" or not is_equal_approx(Engine.time_scale, 1.0) or Engine.physics_ticks_per_second != 60:
+		_fail("The soak requires a native display at 1× speed and 60 physics ticks per second.")
+		return
+
+	_scene._set_volume(6)
+	_scene._set_music_volume(6)
+	Engine.max_fps = 60
+	root.size = WINDOW_SIZE
+	root.title = "Wilderness Hunt · Stability Test"
+	root.move_to_center()
+	await process_frame
+	_event("native", {
+		"version": _version(), "godot": Engine.get_version_info().string, "os": OS.get_name(),
+		"driver": DisplayServer.get_name(), "renderer": RenderingServer.get_current_rendering_driver_name(),
+		"gpu": RenderingServer.get_video_adapter_name(), "audio": AudioServer.get_driver_name(),
+		"window": str(root.size), "pads": Input.get_connected_joypads().size(), "time_scale": Engine.time_scale,
+		"physics_hz": Engine.physics_ticks_per_second, "pid": OS.get_process_id(),
+	})
+	var start_draws := Engine.get_frames_drawn()
+	var cleared := 0
+	for region in range(REGION_COUNT):
+		if not await _hunt_live(region, FIRST_SEED + region):
+			break
+		cleared += 1
+		await create_timer(1.0).timeout
+		_scene.get_node("%ReturnHome").pressed.emit()
+		if _scene.game.phase != Combat.Phase.TITLE:
+			_fail("Could not return home after a completed hunt.")
+			return
+		await create_timer(1.0).timeout
+
+	_drive(Vector2.ZERO)
+	var profile := Progress.new()
+	profile.load_from(_scene.profile_path)
+	var checkpoint_cleared := not Combat.is_valid_snapshot(Store.read(_scene.hunt_path))
+	var passed := cleared == REGION_COUNT and profile.clear_count == REGION_COUNT and profile.run_count == REGION_COUNT and checkpoint_cleared
+	_event("terminal", {
+		"clear": cleared, "attempts": profile.run_count, "persisted_clears": profile.clear_count,
+		"checkpoint_cleared": checkpoint_cleared, "draws": Engine.get_frames_drawn() - start_draws, "passed": passed,
+	})
+	quit(0 if passed else 1)
+
+
+func _hunt_live(region: int, seed_number: int) -> bool:
+	var combat: Combat = _scene.game
+	combat.rng.seed = seed_number
+	_scene._confirm_start(0, region, 0)
+	await process_frame
+	if _scene.get_node("%HuntGuide").visible:
+		_scene.get_node("%GuideAction").pressed.emit()
+	if combat.phase != Combat.Phase.PLAY:
+		_event("error", {"message": "Unable to start the selected region.", "region": region})
+		return false
+
+	var heading := Vector2.DOWN
+	var ticks := 0
+	var boss_ticks := 0
+	var camps := 0
+	var focus_pauses := 0
+	var routes: Array[String] = []
+	var purchases: Array[String] = []
+	var started := Time.get_ticks_msec()
+	var start_draws := Engine.get_frames_drawn()
+	var region_id: String = Catalog.REGIONS[region].id
+	_event("run", {"region": region_id, "seed": seed_number, "difficulty": "normal", "arena": str(combat.size)})
+	while ticks < MAX_HUNT_TICKS and combat.phase in [Combat.Phase.PAUSE, Combat.Phase.CAMP, Combat.Phase.PLAY, Combat.Phase.COLLECT]:
+		await physics_frame
+		match combat.phase:
+			Combat.Phase.PAUSE:
+				_drive(Vector2.ZERO)
+				focus_pauses += 1
+				_scene.get_node("%Resume").pressed.emit()
+			Combat.Phase.CAMP:
+				_drive(Vector2.ZERO)
+				camps += 1
+				await create_timer(0.65).timeout
+				if not combat.route_options.is_empty():
+					var route_index := (region + camps + 1) % combat.route_options.size()
+					routes.append(String(combat.route_options[route_index].id))
+					_scene.camp._choose_route(route_index)
+				_policy.shop(combat, purchases)
+				_event("camp", {
+					"region": region_id, "wave": camps, "hp": combat.player.hp, "materials": combat.materials,
+					"draws": Engine.get_frames_drawn() - start_draws, "elapsed_ms": Time.get_ticks_msec() - started,
+				})
+				_scene.camp._refresh()
+				await create_timer(0.35).timeout
+				if not combat.continue_hunt():
+					_event("error", {"message": "Unable to continue from camp.", "region": region_id, "wave": camps})
+					break
+			Combat.Phase.PLAY, Combat.Phase.COLLECT:
+				if ticks >= 6 and ticks % 6 == 0:
+					heading = _policy.pick_direction(combat, heading, (camps * 3) % _policy.STEERING_DIRECTIONS)
+				_drive(heading)
+				if combat.wave == combat.wave_count() - 1:
+					boss_ticks += 1
+				ticks += 1
+	_drive(Vector2.ZERO)
+	var draws := Engine.get_frames_drawn() - start_draws
+	var completed := (
+		combat.phase == Combat.Phase.WON and combat.wave == combat.wave_count() - 1
+		and camps == combat.wave_count() - 1 and routes.size() == 3 and boss_ticks > 0 and draws >= ticks * 0.5
+	)
+	_event("result", {
+		"region": region_id, "won": combat.phase == Combat.Phase.WON, "complete": completed, "wave": combat.wave + 1,
+		"ticks": ticks, "boss_ticks": boss_ticks, "camps": camps, "routes": routes, "purchases": purchases,
+		"hp": combat.player.hp, "draws": draws, "focus_pauses": focus_pauses, "elapsed_ms": Time.get_ticks_msec() - started,
+	})
+	return completed
+
+
+func _drive(direction: Vector2) -> void:
+	_act(&"move_left", -direction.x)
+	_act(&"move_right", direction.x)
+	_act(&"move_up", -direction.y)
+	_act(&"move_down", direction.y)
+
+
+func _act(action: StringName, amount: float) -> void:
+	if amount > 0.0:
+		Input.action_press(action, amount)
+	else:
+		Input.action_release(action)
+
+
+func _event(kind: String, fields: Dictionary) -> void:
+	fields["event"] = kind
+	var line := JSON.stringify(fields)
+	_report.store_line(line)
+	_report.flush()
+	print(kind.to_upper(), " ", line)
+
+
+func _fail(message: String) -> void:
+	if _report != null:
+		_event("error", {"message": message})
+	printerr(message)
+	quit(1)
+
+
+func _version() -> String:
+	return String(ProjectSettings.get_setting("application/config/version", ""))

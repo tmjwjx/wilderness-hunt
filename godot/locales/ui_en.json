@@ -196,5 +196,19 @@
   "交易后余额 %d": "Balance After Trade %d",
   "已记录受伤 0": "Recorded Damage 0",
   "狩猎进度已在另一窗口更新。": "Hunt progress changed in another window.",
-  "需备齐 %d 材料 · 交易后余额 %d": "%d Materials Required · Balance After Trade %d"
+  "需备齐 %d 材料 · 交易后余额 %d": "%d Materials Required · Balance After Trade %d",
+  "拾取 +%d": "Picked Up +%d",
+  "营地补给 +%d": "Camp Supply +%d",
+  "已拥有 %d/%d": "Owned %d/%d",
+  "可叠加": "Stackable",
+  "消耗品": "Consumable",
+  "已达上限": "At Limit",
+  "战斗 %s · 商店 %s · 选路线 %s": "Battle %s · Shop %s · Routes %s",
+  "营地商店 %d 次 · 无可负担商品 %d 次": "Camp Shops %d · No Affordable Offers %d",
+  "路线 · %s": "Routes · %s",
+  "无路线记录": "No Routes Recorded",
+  "最终武器 · %s": "Final Weapons · %s",
+  "受伤来源 · %s": "Damage Taken · %s",
+  "初始货架平均可买 %.1f 件": "%.1f affordable offers per initial stock",
+  "计时、路线和购物统计从续玩开始。": "Time, route, and shop totals start at resume."
 }

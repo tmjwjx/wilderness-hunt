@@ -40,6 +40,7 @@ var _screen_shake := true
 var _language := "zh_CN"
 var _fullscreen := false
 var _quitting := false
+var _application_active := true
 
 @onready var arena: ArenaView = %Arena
 @onready var sound_bank: SoundBank = $SoundBank
@@ -126,6 +127,10 @@ func _place_main_window() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if game.phase == Combat.Phase.CAMP:
+		if _application_active:
+			game.note_camp_time(delta)
+		return
 	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
 		return
 	var movement := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
@@ -175,8 +180,12 @@ func _on_controller_connection(device: int, connected: bool) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and game.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
-		game.toggle_pause()
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_application_active = true
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_application_active = false
+		if game.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
+			game.toggle_pause()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
 		_request_quit()
 
@@ -366,8 +375,10 @@ func _save_and_return() -> void:
 func _request_quit(save_progress := false) -> void:
 	if _quitting:
 		return
-	if save_progress and _save_checkpoint() != OK:
-		return
+	if save_progress or game.phase == Combat.Phase.CAMP:
+		var checkpoint_error := _save_checkpoint()
+		if checkpoint_error != OK and save_progress:
+			return
 	if not _checkpoint_error.is_empty() and game.phase in [Combat.Phase.WON, Combat.Phase.LOST]:
 		_retry_result_save()
 	_quitting = true

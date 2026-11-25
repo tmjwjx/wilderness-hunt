@@ -28,6 +28,7 @@ const HORIZONTAL_EDGES := (1 << SpawnEdge.LEFT) | (1 << SpawnEdge.RIGHT)
 const VERTICAL_EDGES := (1 << SpawnEdge.TOP) | (1 << SpawnEdge.BOTTOM)
 const ALL_EDGES := HORIZONTAL_EDGES | VERTICAL_EDGES
 const CHECKPOINT_VERSION := 2
+const TRIAL_SECONDS_LIMIT := 604800.0
 const DIFFICULTY_COUNT := 3
 const ELITE_AFTER := [7, 5, 3]
 const SPAWN_PRESSURE := [1.0, 0.84, 0.69]
@@ -166,6 +167,8 @@ var player := Player.new()
 var wave := 0
 var kills := 0
 var materials := 0
+var wave_pickup_materials := 0
+var camp_supply_materials := 0
 var seconds_left := 45.0
 var selected_hunter := 0
 var region_index := 0
@@ -207,6 +210,7 @@ var _discount_used := false
 var _camp_spent := false
 var _refunded_families: Array[String] = []
 var _cleave_guard_left := 0.0
+var _trial := _new_trial_summary()
 
 
 func _init() -> void:
@@ -227,6 +231,7 @@ func start(hunter_index: int = 0, selected_region: int = 0, selected_difficulty:
 	wave = 0
 	kills = 0
 	materials = 0
+	_trial = _new_trial_summary()
 	owned_items.clear()
 	weapons.fill("")
 	weapon_levels.fill(0)
@@ -265,6 +270,25 @@ func _hunter_perk() -> String:
 
 static func _new_metrics() -> Dictionary:
 	return {"sweep_kills": 0, "elite_kinds": [], "heals_survived": 0, "fissures_avoided": 0}
+
+
+static func _new_trial_summary(complete: bool = true) -> Dictionary:
+	return {
+		"battle_seconds": 0.0, "shop_seconds": 0.0, "route_seconds": 0.0,
+		"stock_visits": 0, "unaffordable_stocks": 0, "affordable_offers": 0, "routes": [],
+		"complete_clock": complete,
+	}
+
+
+func note_camp_time(delta: float) -> void:
+	if phase != Phase.CAMP or not is_finite(delta) or delta <= 0.0:
+		return
+	var field := "shop_seconds" if route_options.is_empty() else "route_seconds"
+	_trial[field] = minf(float(_trial[field]) + delta, TRIAL_SECONDS_LIMIT)
+
+
+func trial_summary() -> Dictionary:
+	return _trial.duplicate(true)
 
 
 func return_to_title() -> void:
@@ -307,6 +331,7 @@ func choose_route(index: int) -> bool:
 		return false
 	_route_chosen_after = wave + 1
 	_chosen_route = index
+	_trial.routes.append(String(route_options[index].id))
 	route_options.clear()
 	_stock_offers()
 	_write_checkpoint()
@@ -487,6 +512,8 @@ func next_wave_summary() -> String:
 func step(delta: float, move: Vector2) -> void:
 	if phase not in [Phase.PLAY, Phase.COLLECT] or delta <= 0.0:
 		return
+	if is_finite(delta):
+		_trial.battle_seconds = minf(float(_trial.battle_seconds) + delta, TRIAL_SECONDS_LIMIT)
 	var previous_move := _move
 	_move = move.limit_length()
 	var start_position := player.position
@@ -572,6 +599,8 @@ func _clear_field() -> void:
 
 func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_clear_field()
+	wave_pickup_materials = 0
+	camp_supply_materials = 0
 	offers.clear()
 	route_options.clear()
 	heal_available = false
@@ -604,11 +633,12 @@ func _enter_camp() -> void:
 	if player.hp * 2 < player.max_hp:
 		_restore_hp(int(_gear.amount("wave_heal")))
 	_record_survived_heal()
-	materials += CAMP_SUPPLY + player.interest + _route_bonus(wave)
+	camp_supply_materials = CAMP_SUPPLY + player.interest + _route_bonus(wave)
 	if _has_route_for(wave):
-		materials += int(_gear.amount("route_supply"))
+		camp_supply_materials += int(_gear.amount("route_supply"))
 	if wave > 0 and not _camp_spent:
-		materials += int(_gear.amount("frugal_supply"))
+		camp_supply_materials += int(_gear.amount("frugal_supply"))
+	materials += camp_supply_materials
 	_clear_field()
 	_refresh_used = false
 	_discount_used = false
@@ -644,6 +674,27 @@ func _stock_offers() -> void:
 	if offers.size() < 2:
 		_add_random_offers(Catalog.WEAPONS, "weapon", 2 - offers.size())
 	_add_random_offers(Catalog.ITEMS, "item", OFFER_COUNT - offers.size())
+	_count_initial_stock()
+
+
+func _count_initial_stock() -> void:
+	_trial.stock_visits += 1
+	var has_eligible_offer := false
+	var affordable := 0
+	for offer in offers:
+		if not _valid_saved_offer(offer) or offer.purchased:
+			continue
+		if offer.kind == "item":
+			var id := String(offer.id)
+			var eligible := player.hp < player.max_hp if Catalog.ITEMS[id].stat == "instant_heal" else _gear.can_add(id, owned_items)
+			if not eligible:
+				continue
+		has_eligible_offer = true
+		if int(offer.price) <= materials:
+			affordable += 1
+	_trial.affordable_offers += affordable
+	if has_eligible_offer and affordable == 0:
+		_trial.unaffordable_stocks += 1
 
 
 func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
@@ -848,6 +899,7 @@ func _collect_drops() -> void:
 			var amount := drops[i].amount
 			var extra := _gear.pick_up(amount, amount >= 3, player.hp * 2 < player.max_hp, _wave_elapsed)
 			materials += amount + extra.x
+			wave_pickup_materials += amount + extra.x
 			_restore_hp(extra.y)
 			drops.remove_at(i)
 
@@ -1435,10 +1487,13 @@ func _write_checkpoint() -> void:
 		"run_id": run_id,
 		"metrics": metrics.duplicate(true),
 		"damage_taken": damage_taken.duplicate(),
+		"trial": trial_summary(),
 		"healed_since_wave": _healed_since_wave,
 		"hp": player.hp,
 		"kills": kills,
 		"materials": materials,
+		"wave_pickup_materials": wave_pickup_materials,
+		"camp_supply_materials": camp_supply_materials,
 		"weapons": weapons.duplicate(),
 		"equipment": {
 			"levels": weapon_levels.duplicate(),
@@ -1458,7 +1513,13 @@ func _write_checkpoint() -> void:
 
 
 func snapshot() -> Dictionary:
-	return _checkpoint.duplicate(true)
+	var data := _checkpoint.duplicate(true)
+	# Camp time can pass without changing any of the saved shopping decisions.
+	if phase == Phase.CAMP and not data.is_empty():
+		data["trial"] = trial_summary()
+		data["wave_pickup_materials"] = wave_pickup_materials
+		data["camp_supply_materials"] = camp_supply_materials
+	return data
 
 
 func restore(data: Dictionary) -> bool:
@@ -1474,10 +1535,15 @@ func restore(data: Dictionary) -> bool:
 	run_id = data.run_id
 	metrics = data.metrics.duplicate(true)
 	damage_taken.assign(data.get("damage_taken", {}))
+	var saved_trial: Dictionary = data.get("trial", _new_trial_summary(false))
+	_trial = saved_trial.duplicate(true)
 	_healed_since_wave = data.healed_since_wave
 	wave = data.wave
 	kills = data.kills
 	materials = data.materials
+	var unknown := -1 if data.phase == Phase.CAMP else 0
+	wave_pickup_materials = data.get("wave_pickup_materials", unknown)
+	camp_supply_materials = data.get("camp_supply_materials", unknown)
 	weapons.assign(data.weapons)
 	weapon_levels.assign(data.equipment.levels)
 	_refresh_used = data.equipment.refresh_used
@@ -1551,6 +1617,8 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 		return false
 	if not _valid_damage_taken(data.get("damage_taken", {})):
 		return false
+	if not _valid_trial_checkpoint(data, routes):
+		return false
 	if typeof(data.get("heal_available")) != TYPE_BOOL or typeof(data.get("weapons")) != TYPE_ARRAY or typeof(data.get("owned_items")) != TYPE_ARRAY or typeof(data.get("offers")) != TYPE_ARRAY:
 		return false
 	if data.weapons.size() != SLOT_COUNT or data.weapons.count("") == SLOT_COUNT or data.owned_items.size() > 60:
@@ -1614,6 +1682,54 @@ static func _valid_damage_taken(state: Variant) -> bool:
 		var amount: Variant = state[kind]
 		if not kind is int or kind < -1 or kind >= Catalog.enemy_count() or not amount is int or amount < 1 or amount > 1000000:
 			return false
+	return true
+
+
+static func _valid_trial_checkpoint(data: Dictionary, routes: Dictionary) -> bool:
+	var minimum := -1 if data.phase == Phase.CAMP else 0
+	for field in ["wave_pickup_materials", "camp_supply_materials"]:
+		var amount: Variant = data.get(field, minimum)
+		if not amount is int or amount < minimum or amount > 1000000:
+			return false
+	if not data.has("trial"):
+		return true
+	var completed_waves := int(data.wave) + (1 if data.phase == Phase.CAMP else 0)
+	return valid_trial_summary(data.trial, routes, completed_waves)
+
+
+static func valid_trial_summary(value: Variant, routes: Dictionary, completed_waves: int) -> bool:
+	if not value is Dictionary or not value.get("complete_clock") is bool:
+		return false
+	for field in ["battle_seconds", "shop_seconds", "route_seconds"]:
+		var seconds: Variant = value.get(field)
+		if not seconds is float and not seconds is int:
+			return false
+		if not is_finite(float(seconds)) or seconds < 0.0 or seconds > TRIAL_SECONDS_LIMIT:
+			return false
+	var visits: Variant = value.get("stock_visits")
+	var unaffordable: Variant = value.get("unaffordable_stocks")
+	var affordable: Variant = value.get("affordable_offers")
+	if not visits is int or visits < 0 or visits > completed_waves:
+		return false
+	if not unaffordable is int or unaffordable < 0 or unaffordable > visits:
+		return false
+	if not affordable is int or affordable < 0 or affordable > OFFER_COUNT * visits:
+		return false
+	var selection: Variant = value.get("routes")
+	if not selection is Array or selection.size() > routes.size():
+		return false
+	var route_markers := {}
+	for marker in routes:
+		for option in routes[marker]:
+			route_markers[String(option.id)] = marker
+	var previous_marker := 0
+	for id in selection:
+		if not id is String:
+			return false
+		var marker := int(route_markers.get(id, 0))
+		if marker <= previous_marker or marker > completed_waves:
+			return false
+		previous_marker = marker
 	return true
 
 

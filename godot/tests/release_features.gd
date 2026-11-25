@@ -111,6 +111,14 @@ func _verify() -> void:
 	_check(reopened.run_count == 4 and reopened.clear_count == 1 and recent.size() == 1, "journal addition preserves the prior totals")
 	if not recent.is_empty():
 		_check(recent[0].hunter == "slinger" and recent[0].region == "dry_valley" and recent[0].wave == 1 and recent[0].kills == 9 and not recent[0].won, "recent record stores stable hunter and ground IDs and the outcome")
+		var trial: Dictionary = recent[0].get("playtest", {})
+		_check(
+			is_equal_approx(float(trial.get("battle_seconds", -1)), 1.5)
+			and trial.get("complete_clock") == true and trial.get("shop_seconds") == 0
+			and trial.get("loadout") == [{"id": "sling", "level": 1}]
+			and trial.get("damage", {}).get(Catalog.EnemyKind.BOAR) == 7,
+			"recent record restores the active clock, loadout and damage after storage reload"
+		)
 	_check(
 		reopened.has_beast(String(Catalog.enemy(0).id))
 		and reopened.has_beast(String(Catalog.enemy(1).id))
@@ -129,6 +137,7 @@ func _verify() -> void:
 	_check(journal._list.item_count == Catalog.REGIONS.size() + 1 and "1 Clears" in journal._summary.text, "record tab presents each ground and recent hunts")
 	journal._show_entry(Catalog.REGIONS.size())
 	_check("9 Beasts Defeated" in journal._details.text, "record details contain the real kill count")
+	_check("0:01" in journal._details.text and "Boar −7" in journal._details.text, "localized history renders the recorded time and damage")
 	_press_joy(JOY_BUTTON_B)
 	home.get_node("%OpenSettings").pressed.emit()
 	home.get_node("%Chinese").pressed.emit()

@@ -80,7 +80,10 @@ func _load_values(file: ConfigFile) -> void:
 	if history is Array:
 		for entry in history.slice(-JOURNAL_RUNS):
 			if _valid_journal_entry(entry):
-				_journal.append(entry)
+				var saved_entry: Dictionary = entry.duplicate(true)
+				if saved_entry.has("playtest") and not _valid_playtest(saved_entry.playtest, saved_entry.region, saved_entry.wave - 1):
+					saved_entry.erase("playtest")
+				_journal.append(saved_entry)
 
 
 func discover_beast(id: String) -> void:
@@ -160,6 +163,26 @@ static func _valid_journal_entry(entry: Variant) -> bool:
 	return false
 
 
+static func _valid_playtest(data: Variant, region_id: String, completed_waves: int) -> bool:
+	if not data is Dictionary or not Combat._valid_damage_taken(data.get("damage")):
+		return false
+	var loadout: Variant = data.get("loadout")
+	if not loadout is Array or loadout.size() > Combat.SLOT_COUNT:
+		return false
+
+	for slot in loadout:
+		if not slot is Dictionary or not slot.get("id") is String or not Catalog.WEAPONS.has(slot.id):
+			return false
+		var level: Variant = slot.get("level")
+		if not level is int or level < 1 or level > 3:
+			return false
+
+	for region in Catalog.REGIONS:
+		if region.id == region_id:
+			return Combat.valid_trial_summary(data, region.routes, completed_waves)
+	return false
+
+
 func record_result(game: Combat) -> PackedStringArray:
 	if game.phase not in [Combat.Phase.WON, Combat.Phase.LOST] or game.run_id.is_empty():
 		return PackedStringArray()
@@ -214,6 +237,13 @@ func _apply_result(game: Combat) -> PackedStringArray:
 	_recent.append(game.run_id)
 	if _recent.size() > TRACKED_RUNS:
 		_recent.pop_front()
+	var playtest := game.trial_summary()
+	var loadout: Array[Dictionary] = []
+	for index in range(game.weapons.size()):
+		if not game.weapons[index].is_empty():
+			loadout.append({"id": game.weapons[index], "level": game.weapon_levels[index]})
+	playtest["loadout"] = loadout
+	playtest["damage"] = game.damage_taken.duplicate()
 	_journal.append({
 		"region": Catalog.REGIONS[region].id,
 		"hunter": Catalog.HUNTERS[game.selected_hunter].id,
@@ -221,6 +251,7 @@ func _apply_result(game: Combat) -> PackedStringArray:
 		"wave": game.wave + 1,
 		"kills": game.kills,
 		"won": won,
+		"playtest": playtest,
 	})
 	if _journal.size() > JOURNAL_RUNS:
 		_journal.pop_front()

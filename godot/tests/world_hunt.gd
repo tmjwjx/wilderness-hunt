@@ -18,12 +18,16 @@ func verify() -> void:
 	var original := Combat.new()
 	original.start()
 	var v1 := original.snapshot()
-	for key in ["region_index", "difficulty_index", "run_id", "metrics", "damage_taken", "healed_since_wave", "equipment"]:
+	for key in [
+		"region_index", "difficulty_index", "run_id", "metrics", "damage_taken", "healed_since_wave", "equipment",
+		"trial", "wave_pickup_materials", "camp_supply_materials",
+	]:
 		v1.erase(key)
 	v1.version = 1
 	check(Combat.is_valid_snapshot(v1), "v1 checkpoint validates")
 	var migration := Combat.new()
 	check(migration.restore(v1) and migration.snapshot().version == 2 and not migration.run_id.is_empty(), "v1 migrates to normal dry valley v2")
+	check(not migration.trial_summary().complete_clock, "v1 resumes with a partial trial clock")
 	var timing: Array[float] = []
 	for region in range(Catalog.REGIONS.size()):
 		for difficulty in range(Combat.DIFFICULTY_COUNT):
@@ -87,6 +91,8 @@ func verify() -> void:
 	verify_route_approaches()
 	verify_paired_approaches()
 	verify_warning_cues()
+	verify_trial_metrics()
+	verify_stock_affordability()
 	verify_equipment()
 	verify_weapon_quote()
 	verify_progress()
@@ -107,38 +113,88 @@ func verify_route_approaches() -> void:
 		baseline.wave = 4
 		baseline.hazards.clear()
 		baseline._prepare_hazards()
-		var baseline_rect: Rect2 = baseline.hazards[0].rect
-		var layouts: Array[Rect2] = []
-		for choice in range(2):
-			var hunt := Combat.new()
-			hunt.rng.seed = 1035
-			hunt.start(0, region, 0)
-			hunt.wave = 3
-			hunt._enter_camp()
-			check(hunt.choose_route(choice), "both approaches can be chosen")
-			var restored := Combat.new()
-			check(restored.restore(hunt.snapshot()), "route approach persists through camp restore")
-			for followup in range(2):
-				check(hunt.continue_hunt() and restored.continue_hunt(), "continue selected route")
-				var field: Rect2 = hunt.hazards[0].rect
-				check(not field.is_equal_approx(baseline_rect) and field.is_equal_approx(restored.hazards[0].rect),
-					"chosen route changes and restores terrain on both waves")
-				if followup == 0:
-					layouts.append(field)
-				for group in range(8):
-					hunt._plan_spawn()
-					restored._plan_spawn()
-					var position: Vector2 = hunt.spawns.back().position
-					var edge := spawn_edge(position, hunt.size)
-					check(edge >= 0 and (edge >= Combat.SpawnEdge.LEFT) == (choice == 0), "selected route prefers its indicated edge axis")
-					check(position.is_equal_approx(restored.spawns.back().position)
-						and hunt.spawns.back().kind == restored.spawns.back().kind, "restoring repeats seeded encounters")
-				hunt._enter_camp()
-				restored._enter_camp()
-			check(hunt.continue_hunt(), "depart after the two route waves")
-			check(hunt.hazards[0].rect.is_equal_approx(baseline_rect) and hunt._preferred_spawn_edges() == Combat.ALL_EDGES,
-				"third wave returns to the normal terrain and approach")
-		check(layouts.size() == 2 and not layouts[0].is_equal_approx(layouts[1]), "the two choices have different layouts")
+		check(not baseline.hazards.is_empty(), "%s has baseline terrain" % baseline.region().id)
+		if baseline.hazards.is_empty():
+			continue
+		for after_wave in [4, 8, 12]:
+			var context := "%s after wave %d" % [baseline.region().id, after_wave]
+			var first := verify_route_choice(baseline, after_wave, 0, context)
+			var second := verify_route_choice(baseline, after_wave, 1, context)
+			check(not first.is_equal_approx(second), context + ": the two choices have different layouts")
+
+
+func verify_route_choice(baseline: Combat, after_wave: int, choice: int, context: String) -> Rect2:
+	var hunt := Combat.new()
+	hunt.rng.seed = 1035
+	hunt.start(0, baseline.region_index, 0)
+	hunt.wave = after_wave - 1
+	hunt._enter_camp()
+	check(hunt.route_options.size() == 2, context + ": exactly two routes")
+	if hunt.route_options.size() != 2:
+		return Rect2()
+	var route: Dictionary = hunt.route_options[choice]
+	context += " / " + String(route.id)
+	check(hunt.offers.is_empty() and hunt.materials == Combat.CAMP_SUPPLY and not hunt.continue_hunt(),
+		context + ": choices precede trading and route materials start on the next wave")
+	var chosen := hunt.choose_route(choice)
+	check(chosen, context + ": route can be chosen")
+	if not chosen:
+		return Rect2()
+	check(hunt.offers.size() == Combat.OFFER_COUNT
+		and hunt.offers[0].kind == "weapon" and hunt.offers[0].id == route.feature_weapon,
+		context + ": current camp stocks the promised weapon")
+	var restored := Combat.new()
+	var resumed := restored.restore(hunt.snapshot())
+	check(resumed and restored.offers == hunt.offers, context + ": route and featured stock persist through restore")
+	if not resumed:
+		return Rect2()
+	var first_layout := Rect2()
+	for followup in range(3):
+		var continued := hunt.continue_hunt() and restored.continue_hunt()
+		check(continued and hunt.wave == after_wave + followup, context + ": depart for wave %d" % (after_wave + followup + 1))
+		if not continued:
+			return first_layout
+		var routed := followup < 2
+		check(not hunt.hazards.is_empty() and not restored.hazards.is_empty(), context + ": routed and restored terrain exists")
+		if hunt.hazards.is_empty() or restored.hazards.is_empty():
+			return first_layout
+		var field: Rect2 = hunt.hazards[0].rect
+		var original: Rect2 = baseline.hazards[0].rect
+		check(field.is_equal_approx(restored.hazards[0].rect) and field.is_equal_approx(original) != routed,
+			context + ": terrain changes for two waves and then resets, including after restore")
+		if followup == 0:
+			first_layout = field
+		var expected_pool := baseline._spawn_pool(hunt.wave)
+		if routed:
+			expected_pool.append_array([route.bonus_kind, route.bonus_kind, route.bonus_kind])
+		check(hunt._spawn_pool(hunt.wave) == expected_pool and restored._spawn_pool(hunt.wave) == expected_pool,
+			context + ": both routed waves favor the promised beast and the third uses its base pool")
+		var expected_edges := Combat.HORIZONTAL_EDGES if route.spawn_axis == "horizontal" else Combat.VERTICAL_EDGES
+		check(hunt._preferred_spawn_edges() == (expected_edges if routed else Combat.ALL_EDGES),
+			context + ": the preferred edges expire on the third wave")
+		for group in range(8):
+			hunt._plan_spawn()
+			restored._plan_spawn()
+			var spawned := hunt.spawns.size() == group + 1 and restored.spawns.size() == group + 1
+			check(spawned, context + ": seeded group spawned")
+			if not spawned:
+				break
+			var position: Vector2 = hunt.spawns.back().position
+			var edge := spawn_edge(position, hunt.size)
+			check(edge >= 0 and (not routed or expected_edges & (1 << edge) != 0),
+				context + ": seeded group uses the predicted axis while the route is active")
+			check(position.is_equal_approx(restored.spawns.back().position)
+				and hunt.spawns.back().kind == restored.spawns.back().kind, context + ": restore repeats seeded encounters")
+		var materials_before := hunt.materials
+		var expected_supply := Combat.CAMP_SUPPLY + (int(route.loot_bonus) if routed else 0)
+		hunt._enter_camp()
+		restored._enter_camp()
+		check(hunt.materials - materials_before == expected_supply and restored.materials == hunt.materials
+			and hunt.camp_supply_materials == expected_supply and restored.camp_supply_materials == expected_supply,
+			context + ": actual credited supply includes the promised bonus for exactly two waves")
+		check(hunt._featured_weapon().is_empty() and restored._featured_weapon().is_empty(),
+			context + ": featured stock is guaranteed only at the route selection camp")
+	return first_layout
 
 
 func verify_paired_approaches() -> void:
@@ -202,6 +258,126 @@ func verify_warning_cues() -> void:
 	check(hunt.metrics.fissures_avoided == 1, "leaving a warned fissure before activation counts once")
 
 
+func verify_trial_metrics() -> void:
+	var hunt := Combat.new()
+	hunt.start()
+	var initial := hunt.snapshot()
+	hunt.drops.append(Combat.Drop.new(hunt.player.position, 2))
+	hunt.step(0.10, Vector2.ZERO)
+	hunt.note_camp_time(12.0)
+	hunt.toggle_pause()
+	hunt.step(2.0, Vector2.ZERO)
+	hunt.note_camp_time(12.0)
+	check(is_equal_approx(hunt.trial_summary().battle_seconds, 0.10), "battle timing excludes pause")
+	check(hunt.snapshot() == initial, "mid-wave timing leaves checkpoint deterministic")
+	hunt.toggle_pause()
+	hunt.seconds_left = 0.001
+	hunt.step(0.02, Vector2.ZERO)
+	check(hunt.phase == Combat.Phase.COLLECT, "trial enters collect phase")
+	hunt.drops.append(Combat.Drop.new(hunt.player.position, 3))
+	hunt.step(Combat.COLLECT_TIME, Vector2.ZERO)
+	hunt.note_camp_time(2.5)
+
+	var current := hunt.trial_summary()
+	check(hunt.phase == Combat.Phase.CAMP and hunt.wave_pickup_materials == 5, "actual battle and collect pickups both count")
+	check(hunt.camp_supply_materials == Combat.CAMP_SUPPLY and hunt.materials == 5 + Combat.CAMP_SUPPLY, "camp supply counted separately")
+	check(is_equal_approx(current.battle_seconds, 0.12 + Combat.COLLECT_TIME), "battle time includes collection")
+	check(is_equal_approx(current.shop_seconds, 2.5) and current.route_seconds == 0.0 and current.complete_clock,
+		"active camp shop time excludes attempts outside camp")
+	check(current.stock_visits == 1 and current.unaffordable_stocks == 0 and current.affordable_offers > 0,
+		"first stock is affordable and counted once")
+	var saved := hunt.snapshot()
+	var resumed := Combat.new()
+	check(resumed.restore(saved) and resumed.trial_summary() == current, "idle camp clock survives saved snapshot")
+	check(resumed.wave_pickup_materials == 5 and resumed.camp_supply_materials == Combat.CAMP_SUPPLY,
+		"pickup and supply amounts survive saved snapshot")
+	check(resumed.snapshot() == saved, "camp snapshot round trips without changes")
+
+	var legacy := saved.duplicate(true)
+	for key in ["trial", "wave_pickup_materials", "camp_supply_materials"]:
+		legacy.erase(key)
+	var migrated := Combat.new()
+	check(migrated.restore(legacy), "camp snapshot without trial fields still restores")
+	check(migrated.wave_pickup_materials == -1 and migrated.camp_supply_materials == -1, "legacy camp does not invent material totals")
+	migrated.note_camp_time(0.5)
+	check(not migrated.trial_summary().complete_clock and is_equal_approx(migrated.trial_summary().shop_seconds, 0.5),
+		"legacy run accumulates a partial clock")
+	check(migrated.snapshot().trial == migrated.trial_summary(), "partial clock is saved when returning from camp")
+
+	for index in range(3):
+		check(hunt.continue_hunt(), "continue toward first route")
+		check(hunt.wave_pickup_materials == 0 and hunt.camp_supply_materials == 0, "new wave resets its material counters")
+		hunt.seconds_left = 0.001
+		hunt.step(0.02, Vector2.ZERO)
+		hunt.step(Combat.COLLECT_TIME, Vector2.ZERO)
+	check(not hunt.route_options.is_empty() and hunt.trial_summary().stock_visits == 3, "route choice defers stock count")
+	hunt.note_camp_time(1.25)
+	var route: Dictionary = hunt.route_options[0]
+	check(hunt.choose_route(0), "choose a timed route")
+	check(hunt.trial_summary().routes == [String(route.id)] and hunt.trial_summary().stock_visits == 4,
+		"route ID and first routed stock are recorded once")
+	hunt.note_camp_time(0.75)
+	check(is_equal_approx(hunt.trial_summary().route_seconds, 1.25) and is_equal_approx(hunt.trial_summary().shop_seconds, 3.25),
+		"route and shop time are split at selection")
+	hunt.materials = 120
+	check(hunt.refresh_offers() and hunt.trial_summary().stock_visits == 4, "paid refresh is excluded from initial-stock count")
+	check(hunt.continue_hunt(), "continue on measured route")
+	hunt.drops.append(Combat.Drop.new(hunt.player.position, 4))
+	hunt.seconds_left = 0.001
+	hunt.step(0.02, Vector2.ZERO)
+	hunt.step(Combat.COLLECT_TIME, Vector2.ZERO)
+	check(hunt.wave_pickup_materials == 4 and hunt.camp_supply_materials == Combat.CAMP_SUPPLY + int(route.loot_bonus),
+		"routed wave displays its actual pickups and route bonus supply")
+
+	saved = hunt.snapshot()
+	for change in [
+		["battle_seconds", INF], ["shop_seconds", -1.0], ["route_seconds", "1.25"],
+		["stock_visits", 16], ["unaffordable_stocks", 16], ["affordable_offers", 64],
+		["complete_clock", 1], ["routes", ["unknown"]],
+	]:
+		var bad := saved.duplicate(true)
+		bad.trial[change[0]] = change[1]
+		check(not Combat.is_valid_snapshot(bad), "reject invalid trial field %s" % String(change[0]))
+	var bad_materials := saved.duplicate(true)
+	bad_materials.camp_supply_materials = -2
+	check(not Combat.is_valid_snapshot(bad_materials), "reject negative camp supply outside legacy sentinel")
+
+
+func verify_stock_affordability() -> void:
+	var hunt := Combat.new()
+	hunt.start()
+	hunt._enter_camp()
+	var starting_affordable := int(hunt.trial_summary().affordable_offers)
+	hunt.materials = Combat.HEAL_PRICE
+	hunt.player.hp -= 1
+	hunt.offers.assign([{"id": "sling", "kind": "weapon", "price": 6, "purchased": false}])
+	hunt._count_initial_stock()
+	check(hunt.trial_summary().unaffordable_stocks == 1, "dedicated camp heal is excluded even when affordable")
+	hunt.player.hp = hunt.player.max_hp
+	hunt.offers.assign([{"id": "red_berries", "kind": "item", "price": 3, "purchased": false}])
+	hunt._count_initial_stock()
+	check(hunt.trial_summary().unaffordable_stocks == 1 and hunt.trial_summary().affordable_offers == starting_affordable,
+		"stock containing only a healing good at full health counts neither a budget failure nor an affordable offer")
+	hunt.player.hp -= 1
+	hunt._count_initial_stock()
+	check(hunt.trial_summary().unaffordable_stocks == 1 and hunt.trial_summary().affordable_offers == starting_affordable + 1,
+		"an affordable healing good counts as an offer without a budget failure")
+	hunt.materials = 2
+	hunt._count_initial_stock()
+	check(hunt.trial_summary().unaffordable_stocks == 2 and hunt.trial_summary().affordable_offers == starting_affordable + 1,
+		"a relevant healing good over budget counts only as a budget failure")
+	hunt.materials = 6
+	hunt.offers.assign([
+		{"id": "sling", "kind": "weapon", "price": 6, "purchased": false},
+		{"id": "axe", "kind": "weapon", "price": 6, "purchased": false},
+		{"id": "spear", "kind": "weapon", "price": 7, "purchased": false},
+		{"id": "dart", "kind": "weapon", "price": 6, "purchased": true},
+	])
+	hunt._count_initial_stock()
+	check(hunt.trial_summary().unaffordable_stocks == 2 and hunt.trial_summary().affordable_offers == starting_affordable + 3,
+		"every eligible affordable offer counts, excluding items over budget or already purchased")
+
+
 func verify_equipment() -> void:
 	var hunt := Combat.new()
 	hunt.start()
@@ -250,14 +426,16 @@ func verify_weapon_quote() -> void:
 
 
 func verify_progress() -> void:
-	var path := "user://world-progress-test-%d.cfg" % OS.get_process_id()
-	RunStore.clear(path)
+	var path := OS.get_temp_dir().path_join("world-progress-test-%d.cfg" % OS.get_process_id())
+	check(RunStore.clear(path) == OK, "prepare isolated test progress")
 	var profile := Progress.new()
 	profile.load_from(path)
 	check(profile.region_available(0) and not profile.region_available(1), "fresh profile starts in the valley")
 	check(profile.hunter_available(2) and not profile.hunter_available(3), "fresh profile has three hunters")
 	var game := Combat.new()
 	for region in range(Catalog.REGIONS.size()):
+		check(profile.difficulty_available(region, 0) and not profile.difficulty_available(region, 1)
+			and not profile.difficulty_available(region, 2), "a newly opened region starts on Ordinary")
 		game.start(0, region, 0)
 		game.wave = game.wave_count() - 1
 		game.phase = Combat.Phase.WON
@@ -270,4 +448,71 @@ func verify_progress() -> void:
 	check(restored.run_count == 4 and restored.clear_count == 4 and restored.region_available(3), "four map clears survive restart")
 	check(restored.hunter_available(3) and restored.hunter_available(5) and restored.hunter_available(7) and restored.hunter_available(9), "milestone hunters are unlocked")
 	check(restored.best_wave(3, 0) == game.wave_count(), "tracks best wave per region and difficulty")
+	verify_challenge_unlocks(restored, path)
+	verify_difficulty_unlocks(restored)
+	restored.load_from(path)
+	check(restored.unlocked_hunter_count() == 12, "all twelve unlocked hunters survive restart")
+	for region in range(Catalog.REGIONS.size()):
+		check(restored.difficulty_available(region, 2), "each region's Primal unlock survives restart")
 	check(RunStore.clear(path) == OK, "remove isolated test progress")
+
+
+func verify_challenge_unlocks(profile: Progress, path: String) -> void:
+	for hunter in [4, 6, 8, 10, 11]:
+		check(not profile.hunter_available(hunter), "ordinary milestone clears leave challenge hunter %d locked" % hunter)
+
+	profile.record_result(hunt_result(0, 0, 8, false, {"sweep_kills": 59}))
+	profile.record_result(hunt_result(0, 0, 8, false, {"sweep_kills": 1}))
+	profile.record_result(hunt_result(1, 0, 8, false, {"sweep_kills": 60}))
+	check(not profile.hunter_available(4), "Hide Worker needs 60 axe kills in one valley hunt")
+	profile.record_result(hunt_result(0, 0, 8, false, {"sweep_kills": 60}))
+	check(profile.hunter_available(4), "60 valley axe kills unlock Hide Worker even on defeat")
+
+	var forest_boss := int(Catalog.REGIONS[1].boss)
+	var forest_elites := [forest_boss - 2, forest_boss - 1]
+	profile.record_result(hunt_result(1, 0, 12, false, {"elite_kinds": forest_elites}))
+	check(not profile.hunter_available(6), "defeat during forest wave 12 does not complete the Reed Tracker challenge")
+	profile.record_result(hunt_result(1, 0, 13, false, {"elite_kinds": [forest_elites[0]]}))
+	check(not profile.hunter_available(6), "completing wave 12 with one elite species leaves Reed Tracker locked")
+	profile.record_result(hunt_result(1, 0, 13, false, {"elite_kinds": forest_elites}))
+	check(profile.hunter_available(6), "two forest elite species and wave 12 completed unlock Reed Tracker")
+
+	profile.record_result(hunt_result(1, 0, 8, false, {"heals_survived": 3}))
+	var two_recoveries := hunt_result(2, 0, 8, false, {"heals_survived": 2})
+	profile.record_result(two_recoveries)
+	profile.record_result(two_recoveries)
+	check(not profile.hunter_available(8), "two marsh recoveries, duplicate result and other regions do not unlock Herbalist")
+	profile.load_from(path)
+	profile.record_result(hunt_result(2, 0, 8, false, {"heals_survived": 1}))
+	check(profile.hunter_available(8), "a third survived marsh recovery across hunts and a restart unlocks Herbalist")
+
+	profile.record_result(hunt_result(3, 0, 16, true, {"fissures_avoided": 7}))
+	profile.record_result(hunt_result(3, 0, 15, false, {"fissures_avoided": 8}))
+	check(not profile.hunter_available(10), "victory with seven fissure dodges or eight without a win leaves Ash Runner locked")
+	profile.record_result(hunt_result(3, 0, 16, true, {"fissures_avoided": 8}))
+	check(profile.hunter_available(10), "eight fissure dodges in one volcano victory unlock Ash Runner")
+
+
+func verify_difficulty_unlocks(profile: Progress) -> void:
+	for region in range(Catalog.REGIONS.size()):
+		check(profile.difficulty_available(region, 0) and profile.difficulty_available(region, 1)
+			and not profile.difficulty_available(region, 2), "Ordinary opens Hard but not Primal in region %d" % region)
+	profile.record_result(hunt_result(0, 1, 16, false))
+	check(not profile.difficulty_available(0, 2) and not profile.hunter_available(11),
+		"a defeat on Hard's last wave unlocks neither Primal nor Elder Tracker")
+	for region in range(Catalog.REGIONS.size()):
+		profile.record_result(hunt_result(region, 1, 16, true))
+		check(profile.has_cleared(region, 1) and not profile.has_cleared(region, 2), "Hard victory keeps its own clear in region %d" % region)
+		check(profile.hunter_available(11), "a Hard victory unlocks Elder Tracker")
+		for candidate in range(Catalog.REGIONS.size()):
+			check(profile.difficulty_available(candidate, 2) == (candidate <= region),
+				"Hard victory in region %d updates Primal access independently for region %d" % [region, candidate])
+
+
+func hunt_result(region: int, difficulty: int, displayed_wave: int, won: bool, metrics: Dictionary = {}) -> Combat:
+	var hunt := Combat.new()
+	hunt.start(0, region, difficulty)
+	hunt.wave = displayed_wave - 1
+	hunt.phase = Combat.Phase.WON if won else Combat.Phase.LOST
+	hunt.metrics.merge(metrics, true)
+	return hunt

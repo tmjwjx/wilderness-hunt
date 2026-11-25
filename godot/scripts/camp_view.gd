@@ -18,6 +18,8 @@ var _heading: Label
 var _summary: Label
 var _boss_briefing: Label
 var _materials: Label
+var _pickup_materials: Label
+var _camp_supply: Label
 var _gear: VBoxContainer
 var _inventory: VBoxContainer
 var _stock: VBoxContainer
@@ -54,9 +56,14 @@ func _ready() -> void:
 	_boss_briefing.hide()
 	var wallet := Ui.panel(Color("6e462d"), Color("c59160"), 12)
 	header.add_child(wallet)
-	_materials = Ui.label(wallet, "", 21, LIGHT)
+	var wallet_rows := Ui.column(wallet, 2)
+	_materials = Ui.label(wallet_rows, "", 21, LIGHT)
 	_materials.custom_minimum_size.x = 132.0
 	_materials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pickup_materials = Ui.label(wallet_rows, "", 13, LIGHT)
+	_camp_supply = Ui.label(wallet_rows, "", 13, LIGHT)
+	_pickup_materials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_camp_supply.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override(&"separation", 16)
@@ -126,6 +133,10 @@ func _refresh(preferred_slot: int = -1) -> void:
 			advice = "%s  ·  %s" % [tr("首领 · %s") % tr(String(boss.name)), advice]
 		_boss_briefing.text = advice
 	_materials.text = tr("材料 %d") % game.materials
+	_pickup_materials.visible = game.wave_pickup_materials >= 0
+	_pickup_materials.text = tr("拾取 +%d") % game.wave_pickup_materials
+	_camp_supply.visible = game.camp_supply_materials >= 0
+	_camp_supply.text = tr("营地补给 +%d") % game.camp_supply_materials
 	_status.text = tr(_message)
 	if _replacement >= 0:
 		var price := game.weapon_purchase_cost(_replacement, 0)
@@ -201,7 +212,11 @@ func _refresh_inventory() -> void:
 	for id in game.owned_items:
 		counts[id] = counts.get(id, 0) + 1
 	for id in counts:
-		Ui.label(_inventory, "%s × %d" % [tr(String(Catalog.ITEMS[id]["name"])), counts[id]], 15)
+		var name_text := tr(String(Catalog.ITEMS[id]["name"]))
+		var limit := int(Catalog.ITEMS[id].get("max_stacks", 0))
+		var count := int(counts[id])
+		var caption := "%s  %d/%d" % [name_text, count, limit] if limit > 0 else "%s × %d" % [name_text, count]
+		Ui.label(_inventory, caption, 15)
 
 
 func _weapon_management_row(slot: int, caption: String) -> void:
@@ -274,21 +289,31 @@ func _show_shop() -> Button:
 		var detail := Ui.label(group, tr(String(data["description"])), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var consumable: bool = not is_weapon and data["stat"] == "instant_heal"
+		var at_limit := false
 		if is_weapon:
 			var stats := tr("基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d") % [
 				data["damage"], data["interval"], data["range"],
 			]
 			Ui.label(group, stats, 12, MUTED)
+		else:
+			var limit := int(data.get("max_stacks", 0))
+			var owned := game.owned_items.count(String(offer.id))
+			at_limit = limit > 0 and owned >= limit
+			var stack_rule := tr("已拥有 %d/%d") % [owned, limit] if limit > 0 else tr("可叠加")
+			Ui.label(group, tr("消耗品") if consumable else stack_rule, 12, MUTED)
 		var caption := tr("购买 · %d 材料") % int(offer["price"])
-		var full_health: bool = not is_weapon and data["stat"] == "instant_heal" and game.player.hp >= game.player.max_hp
+		var full_health := consumable and game.player.hp >= game.player.max_hp
 		if offer["purchased"]:
 			caption = "已购"
 		elif full_health:
 			caption = "生命已满"
+		elif at_limit:
+			caption = "已达上限"
 		elif game.materials < int(offer["price"]):
 			caption = tr("需 %d 材料") % int(offer["price"])
 		var button := Ui.button(group, caption, _buy.bind(index))
-		button.disabled = _replacement >= 0 or offer["purchased"] or full_health or game.materials < int(offer["price"])
+		button.disabled = _replacement >= 0 or offer["purchased"] or full_health or at_limit or game.materials < int(offer["price"])
 		if not button.disabled and first == null:
 			first = button
 	return first
