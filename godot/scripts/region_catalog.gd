@@ -26,16 +26,19 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "badger", "name": "尖耳獾", "behavior": "chase", "tier": "normal", "art": 3,
+		"advice": "几只尖耳獾靠近时会结成小群，领头逼近后带队折返。先清掉群尾留出回旋空间。",
 		"hp": 23, "speed": 113.0, "radius": 10.0, "damage": 9,
-		"color": Color("7c765f"), "accent": Color("cdbd97"),
+		"color": Color("7c765f"), "accent": Color("cdbd97"), "group_style": "turnback",
 	},
 	{
 		"id": "branch_leopard", "name": "伏枝豹", "behavior": "elite_leap", "tier": "elite", "art": 4,
+		"advice": "第一次扑空后还会补一次短扑。等第二次落地再贴近。", "elite_follow_up": "short_leap",
 		"hp": 212, "speed": 96.0, "radius": 22.0, "damage": 26,
 		"color": Color("a8762f"), "accent": Color("e4be72"),
 	},
 	{
 		"id": "long_arm_ape", "name": "长臂猿", "behavior": "elite_throw", "tier": "elite", "art": 5,
+		"advice": "连投两块石头，第二块会重新找落点。第一块落地后，可从已落石的一侧绕。", "elite_follow_up": "retarget_throw",
 		"hp": 288, "speed": 65.0, "radius": 27.0, "damage": 25,
 		"color": Color("645042"), "accent": Color("d4ac77"),
 	},
@@ -61,8 +64,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "longhoof", "name": "长蹄鹿", "behavior": "chase", "tier": "normal", "art": 0,
+		"advice": "聚在一起的长蹄鹿成行加速穿过泥带。先截击领头鹿，打散队列。",
 		"hp": 49, "speed": 110.0, "radius": 15.0, "damage": 12,
-		"color": Color("8b634f"), "accent": Color("cfb28e"),
+		"color": Color("8b634f"), "accent": Color("cfb28e"), "group_style": "file",
 	},
 	{
 		"id": "turning_croc", "name": "翻泥鳄", "behavior": "elite_leap", "tier": "elite", "art": 5,
@@ -72,6 +76,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "cheek_frog", "name": "大颊蛙", "behavior": "elite_throw", "tier": "elite", "art": 4,
+		"advice": "两团泥依次落在相邻区域。先避开第一处，再从已经落过泥的一侧穿过。", "elite_follow_up": "adjacent_throw",
 		"hp": 265, "speed": 63.0, "radius": 24.0, "damage": 24,
 		"color": Color("847140"), "accent": Color("c1ae6e"),
 	},
@@ -98,8 +103,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "rock_sheep", "name": "岩腹羊", "behavior": "chase", "tier": "normal", "art": 3,
+		"advice": "岩腹羊避开预警或喷发的裂隙，在安全地带聚拢。把羊群引到宽地，再用穿刺去打。",
 		"hp": 40, "speed": 98.0, "radius": 13.0, "damage": 13,
-		"color": Color("a48e75"), "accent": Color("dfc69a"),
+		"color": Color("a48e75"), "accent": Color("dfc69a"), "group_style": "flock",
 	},
 	{
 		"id": "charred_mane", "name": "焦鬃头兽", "behavior": "elite_dash", "tier": "elite", "art": 4,

@@ -20,7 +20,7 @@ const RUN_PROFILES := [
 		"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2],
 		"plans": {
 			0: {"routes": [0, 0, 0]},
-			1: {"routes": [0, 1, 0]},
+			1: {"routes": [0, 0, 0], "swaps": {8: {"slot": 3, "weapon": "hammer"}}},
 			2: {"routes": [0, 1, 0]},
 			3: {
 				"routes": [0, 1, 1],

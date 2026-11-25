@@ -48,6 +48,7 @@ func _verify() -> void:
 	_check(home.get_node("%CampBest").text.begins_with("Best Kills"), "dynamic home text switches to English")
 	_verify_catalog()
 	_verify_boss_briefings(scene)
+	await _verify_resource_sale(scene)
 	home.get_node("%MusicVolume").value = 0
 	_check(not scene.sound_bank._music.playing and scene.sound_bank._volume > 0, "muting music leaves sound effects audible")
 	home.get_node("%MusicVolume").value = 25
@@ -270,6 +271,79 @@ func _verify_boss_briefings(scene: Control) -> void:
 		_check(name in scene.camp._summary.text and advice == scene.camp._boss_briefing.text, "the final camp shows the boss and a single copy of its advice")
 	scene.hunter_select.hide()
 	scene.camp.hide()
+
+
+func _verify_resource_sale(scene: Control) -> void:
+	var model := Combat.new()
+	model.start()
+	model._enter_camp()
+	model.weapons.assign(["sling", "axe", "spear", "dart"])
+	model.weapon_levels.fill(1)
+	for id in Catalog.ITEMS:
+		if not Combat.is_resalable_resource(id) and not Combat.is_consumable_item(id):
+			model.owned_items.append(id)
+		if model.owned_items.size() == 19:
+			break
+	model.materials = 30
+	model.offers.assign([
+		{"id": "material_bag", "kind": "item", "price": 7, "purchased": false},
+		{"id": "rock_salt", "kind": "item", "price": 8, "purchased": false},
+		{"id": "axe", "kind": "weapon", "price": 6, "purchased": false},
+	])
+	_check(model.buy_offer(0) and model.buy_offer(1), "resource sale fixture buys two resources after 19 inventory rows")
+	var balance := model.materials
+	var camp = scene.camp
+	camp.present(model)
+	await process_frame
+	var buy_button := root.gui_get_focus_owner()
+	var sale_btn: Button = camp._resource_sell_buttons.get("material_bag")
+	var second_sale: Button = camp._resource_sell_buttons.get("rock_salt")
+	_check(sale_btn != null and second_sale != null, "inventory offers both resource sales")
+	if sale_btn == null or second_sale == null:
+		camp.hide()
+		return
+	var scroll := camp._inventory.get_parent() as ScrollContainer
+	_check(sale_btn.get_global_rect().position.y >= scroll.get_global_rect().end.y, "initial resource sale is below the inventory viewport")
+	_press_joy(JOY_BUTTON_DPAD_LEFT)
+	await process_frame
+	_check(sale_btn.has_focus() and scroll.scroll_vertical > 0 and scroll.get_global_rect().encloses(sale_btn.get_global_rect()), "pad left from Buy reveals a buried sale")
+	_press_joy(JOY_BUTTON_DPAD_DOWN)
+	await process_frame
+	_check(second_sale.has_focus() and scroll.get_global_rect().encloses(second_sale.get_global_rect()), "pad down reveals the second sale")
+	_press_joy(JOY_BUTTON_DPAD_UP)
+	_check(sale_btn.has_focus(), "pad up returns to the first sale")
+	_press_joy(JOY_BUTTON_DPAD_RIGHT)
+	_check(buy_button.has_focus(), "pad right returns to the shop")
+	_press_joy(JOY_BUTTON_DPAD_LEFT)
+	_press_joy(JOY_BUTTON_B)
+	_check(buy_button.has_focus(), "pad cancel also leaves the resource list")
+	_press_joy(JOY_BUTTON_DPAD_LEFT)
+	_press_joy(JOY_BUTTON_A)
+	await process_frame
+	var dialog: ConfirmationDialog = camp._sell_dialog
+	var refund := model.resource_sell_value("material_bag")
+	_check(dialog.visible and "Sell 1" in dialog.dialog_text and "Balance After Trade %d" % (balance + refund) in dialog.dialog_text,
+		"opening the sale quotes one unit and the resulting balance")
+	_press_joy(JOY_BUTTON_B)
+	await process_frame
+	_check(not dialog.visible and sale_btn.has_focus() and model.materials == balance, "pad cancel restores focus without changing the balance")
+	_press_joy(JOY_BUTTON_A)
+	await process_frame
+	_press_joy(JOY_BUTTON_A)
+	await process_frame
+	_check(not dialog.visible and model.materials == balance + refund and "material_bag" not in model.owned_items, "pad confirm sells exactly one at the shown price")
+	_check(model.offers[0].purchased and not camp._resource_sell_buttons.has("material_bag"), "resale never reopens the prior stock listing")
+	model.materials = 0
+	camp.present(model)
+	await process_frame
+	_press_joy(JOY_BUTTON_DPAD_LEFT)
+	var save_button := root.gui_get_focus_owner()
+	_press_joy(JOY_BUTTON_DPAD_LEFT)
+	await process_frame
+	_check(camp._resource_sell_buttons["rock_salt"].has_focus(), "pad left via Save and Return reaches a sale when every Buy is disabled")
+	_press_joy(JOY_BUTTON_DPAD_RIGHT)
+	_check(save_button.has_focus(), "resource focus returns to Save and Return if no Buy is enabled")
+	camp.hide()
 
 
 func _press_joy(index: JoyButton) -> void:

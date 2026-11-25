@@ -31,10 +31,10 @@ var _status: Label
 var _save_status: Label
 var _slots: Array[Button] = []
 var _upgrade_buttons: Array[Button] = []
+var _resource_sell_buttons: Dictionary[String, Button] = {}
 var _sell_dialog: ConfirmationDialog
-var _selling_slot := -1
-var _selling_id := ""
-var _selling_level := 0
+var _pending_sale: Callable
+var _sale_focus: Control
 
 
 func _ready() -> void:
@@ -88,6 +88,7 @@ func _ready() -> void:
 	Ui.label(inventory_layout, "营地物品", 19)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inventory_layout.add_child(scroll)
 	_inventory = Ui.column(scroll, 5)
@@ -106,14 +107,17 @@ func _ready() -> void:
 	layout.add_child(_footer)
 	_sell_dialog = ConfirmationDialog.new()
 	_sell_dialog.confirmed.connect(_confirm_sell)
-	_sell_dialog.canceled.connect(func(): _selling_slot = -1)
+	_sell_dialog.canceled.connect(_cancel_sell)
+	_sell_dialog.window_input.connect(_sale_input)
 	add_child(_sell_dialog)
 
 
 func present(model: Combat) -> void:
 	game = model
 	_replacement = -1
-	_selling_slot = -1
+	_sell_dialog.hide()
+	_pending_sale = Callable()
+	_sale_focus = null
 	_message = ""
 	show()
 	_refresh()
@@ -130,7 +134,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cancel_replacement()
 
 
-func _refresh(preferred_slot: int = -1) -> void:
+func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void:
 	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
 	var route_target := game.route_challenge_enemy(game.wave + 1)
@@ -183,18 +187,23 @@ func _refresh(preferred_slot: int = -1) -> void:
 	var stretch := Control.new()
 	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_footer.add_child(stretch)
+	var save_button: Button
 	if _replacement >= 0:
 		Ui.button(_footer, "取消换装", _cancel_replacement)
 	else:
-		Ui.button(_footer, "保存并返回", func(): exit_requested.emit())
+		save_button = Ui.button(_footer, "保存并返回", func(): exit_requested.emit())
 	var continue_button := Ui.button(_footer, "继续狩猎", func(): game.continue_hunt(), true)
 	continue_button.disabled = not game.route_options.is_empty() or _replacement >= 0
 	continue_button.custom_minimum_size.x = 138.0
+	_link_resource_focus(first_available if first_available != null else save_button, continue_button)
 
 	if _replacement >= 0:
 		_slots.front().grab_focus()
 	elif preferred_slot >= 0 and preferred_slot < _upgrade_buttons.size() and _upgrade_buttons[preferred_slot] != null and not _upgrade_buttons[preferred_slot].disabled:
 		_upgrade_buttons[preferred_slot].grab_focus()
+	elif not preferred_resource.is_empty() and not _resource_sell_buttons.is_empty():
+		var sell_button: Button = _resource_sell_buttons.get(preferred_resource, _resource_sell_buttons.values()[0])
+		sell_button.grab_focus()
 	elif first_available != null:
 		first_available.grab_focus()
 	elif not continue_button.disabled:
@@ -206,6 +215,7 @@ func _refresh_inventory() -> void:
 	Ui.clear(_inventory)
 	_slots.clear()
 	_upgrade_buttons.clear()
+	_resource_sell_buttons.clear()
 	Ui.label(_gear, tr("生命 %d / %d") % [game.player.hp, game.player.max_hp], 17, MUTED)
 	for index in range(game.weapons.size()):
 		var weapon := game.weapons[index]
@@ -235,7 +245,41 @@ func _refresh_inventory() -> void:
 		var limit := int(item.get("max_stacks", 0))
 		var count := int(counts[id])
 		var caption := "%s  %d/%d" % [name_text, count, limit] if limit > 0 else "%s × %d" % [name_text, count]
-		Ui.label(_inventory, caption, 15)
+		var refund := game.resource_sell_value(id) if _replacement < 0 else -1
+		if refund < 0:
+			Ui.label(_inventory, caption, 15)
+			continue
+		var row := HBoxContainer.new()
+		_inventory.add_child(row)
+		var title := Ui.label(row, caption, 15)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var sell_button := Ui.button(row, tr("出售 +%d") % refund, _request_resource_sale.bind(id))
+		sell_button.custom_minimum_size.y = 32.0
+		_resource_sell_buttons[id] = sell_button
+
+
+func _link_resource_focus(entry: Button, continue_button: Button) -> void:
+	if _resource_sell_buttons.is_empty():
+		return
+	var buttons := _resource_sell_buttons.values()
+	entry.focus_neighbor_left = entry.get_path_to(buttons.front())
+	if entry.get_parent() == _footer:
+		continue_button.focus_neighbor_left = continue_button.get_path_to(entry)
+	for index in range(buttons.size()):
+		var button: Button = buttons[index]
+		button.focus_neighbor_right = button.get_path_to(entry)
+		button.focus_neighbor_bottom = button.get_path_to(buttons[index + 1] if index + 1 < buttons.size() else continue_button)
+		if index > 0:
+			button.focus_neighbor_top = button.get_path_to(buttons[index - 1])
+		button.gui_input.connect(_leave_resource_focus.bind(entry))
+
+
+func _leave_resource_focus(event: InputEvent, entry: Button) -> void:
+	if event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		entry.grab_focus()
 
 
 func _weapon_management_row(slot: int, caption: String) -> void:
@@ -393,27 +437,68 @@ func _request_sell(slot: int) -> void:
 	var refund := game.sell_value(slot)
 	if refund < 0:
 		return
-	_selling_slot = slot
-	_selling_id = game.weapons[slot]
-	_selling_level = game.weapon_levels[slot]
-	var display_name := tr(String(Catalog.WEAPONS[_selling_id]["name"]))
-	_sell_dialog.title = tr("出售武器")
+	var id := game.weapons[slot]
+	var level := game.weapon_levels[slot]
+	var display_name := tr(String(Catalog.WEAPONS[id]["name"]))
+	var sale := tr("出售第 %d 槽的 %s（%d 级），获得 %d 材料。") % [
+		slot + 1, display_name, level, refund,
+	]
+	_show_sale("出售武器", sale, refund, _sell_weapon.bind(slot, id, level, refund))
+
+
+func _request_resource_sale(id: String) -> void:
+	var refund := game.resource_sell_value(id)
+	if refund < 0:
+		return
+	var name_text := tr(String(Catalog.item_data(id).name))
+	var sale := tr("出售 1 件%s，获得 %d 材料。") % [name_text, refund]
+	_show_sale("出售资源", sale, refund, _sell_resource.bind(id, refund, game.owned_items.count(id), game.materials))
+
+
+func _show_sale(title: String, description: String, refund: int, action: Callable) -> void:
+	_pending_sale = action
+	_sale_focus = get_viewport().gui_get_focus_owner()
+	_sell_dialog.title = tr(title)
 	_sell_dialog.ok_button_text = tr("确认出售")
 	_sell_dialog.cancel_button_text = tr("取消")
-	var sale := tr("出售第 %d 槽的 %s（%d 级），获得 %d 材料。") % [
-		slot + 1, display_name, _selling_level, refund,
-	]
-	_sell_dialog.dialog_text = sale + "\n" + tr("交易后余额 %d") % (game.materials + refund)
+	_sell_dialog.dialog_text = description + "\n" + tr("交易后余额 %d") % (game.materials + refund)
 	_sell_dialog.popup_centered(Vector2i(440, 170))
 
 
 func _confirm_sell() -> void:
-	var slot := _selling_slot
-	_selling_slot = -1
-	if slot < 0 or game.weapons[slot] != _selling_id or game.weapon_levels[slot] != _selling_level:
-		return
-	_message = "武器已出售。" if game.sell_weapon(slot) else "当前无法出售这把武器。"
+	var sale := _pending_sale
+	_pending_sale = Callable()
+	_sale_focus = null
+	if sale.is_valid():
+		sale.call()
+
+
+func _cancel_sell() -> void:
+	_pending_sale = Callable()
+	if is_instance_valid(_sale_focus) and _sale_focus.is_visible_in_tree():
+		_sale_focus.grab_focus.call_deferred()
+	_sale_focus = null
+
+
+func _sale_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.is_action_pressed(&"ui_cancel"):
+		_sell_dialog.set_input_as_handled()
+		_sell_dialog.get_cancel_button().pressed.emit()
+
+
+func _sell_weapon(slot: int, id: String, level: int, expected_refund: int) -> void:
+	var sold := (
+		game.weapons[slot] == id and game.weapon_levels[slot] == level
+		and game.sell_value(slot) == expected_refund and game.sell_weapon(slot)
+	)
+	_message = "武器已出售。" if sold else "当前无法出售这把武器。"
 	_refresh()
+
+
+func _sell_resource(id: String, refund: int, count: int, balance: int) -> void:
+	var sold := game.owned_items.count(id) == count and game.materials == balance and game.sell_resource(id, refund)
+	_message = "已出售 1 件资源。" if sold else "出售条件已变化，请重新确认。"
+	_refresh(-1, id)
 
 
 func _refresh_shop() -> void:

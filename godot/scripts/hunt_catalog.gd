@@ -102,7 +102,7 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"material_bag": {
 		"name": "材料袋", "description": "材料拾取范围 +24。",
-		"price": 7, "stat": "pickup", "value": 24.0,
+		"price": 7, "stat": "pickup", "value": 24.0, "resalable": true,
 	},
 	"vine_plate": {
 		"name": "藤甲片", "description": "受到普通接触伤害时减伤 2 点。",
@@ -131,6 +131,10 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 }
 
 const LEGACY_ITEMS: Dictionary[String, Dictionary] = {
+	"rope_scale": {
+		"name": "粗绳秤", "description": "出售武器时增加返还材料。",
+		"price": 9, "stat": "sale_bonus", "value": 3, "max_stacks": 1,
+	},
 	"horn_stone": {
 		"name": "尖角石", "description": "投射和直刺可额外击中一只野兽。",
 		"price": 12, "stat": "pierce", "value": 1,

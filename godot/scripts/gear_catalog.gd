@@ -289,7 +289,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"rock_salt": {
 		"name": "岩盐包", "description": "营地补给额外恢复 5 点生命。",
-		"price": 8, "stat": "heal", "value": 5,
+		"price": 8, "stat": "heal", "value": 5, "resalable": true,
 	},
 	"reed_root": {
 		"name": "芦根片", "description": "离开浅泥后在干地安全停留片刻，恢复 6 点生命。每波限一次。",
@@ -299,7 +299,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"bone_cup": {
 		"name": "磨骨杯", "description": "营地补给后，下一波首次恢复生命时多回复 6 点。",
 		"price": 8, "stat": "next_heal", "value": 6,
-		"max_stacks": 1,
+		"max_stacks": 1, "resalable": true,
 	},
 	"stone_anvil": {
 		"name": "精工砧", "description": "下一次武器强化少花 4 份材料。",
@@ -324,16 +324,16 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"mushroom_basket": {
 		"name": "野菌篓", "description": "每波拾取多份材料后，额外得到一小份材料。",
 		"price": 10, "stat": "drop_bonus", "value": 3,
-		"max_stacks": 1,
+		"max_stacks": 1, "resalable": true,
 	},
 	"bone_clip": {
 		"name": "骨夹", "description": "每个营地，每个武器家族的首次购买返还 3 材料。",
 		"price": 9, "stat": "new_family_refund", "value": 3,
 		"max_stacks": 1,
 	},
-	"rope_scale": {
-		"name": "粗绳秤", "description": "出售武器时增加返还材料。",
-		"price": 9, "stat": "sale_bonus", "value": 3,
-		"max_stacks": 1,
+	"resource_scale": {
+		"name": "粗绳秤", "description": "出售有购入记录的资源物品时额外返还 3 份材料，最多返还实付减 1。",
+		"price": 9, "stat": "resource_sale_bonus", "value": 3,
+		"max_stacks": 1, "legacy_id": "rope_scale",
 	},
 }

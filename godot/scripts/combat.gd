@@ -17,6 +17,7 @@ const Equipment = preload("res://scripts/hunt_equipment.gd")
 const SLOT_COUNT := 4
 const OFFER_COUNT := 4
 const CAMP_SUPPLY := 6
+const MAX_OFFER_PRICE := 1000
 const EMBER_BANK_LIMIT := 8
 const ROUTE_CHALLENGE_KILLS := 3
 const CAMP_INVESTMENT_MINIMUM_RETURN := 2
@@ -42,10 +43,20 @@ const SHELL_OPEN_TIME := 1.65
 const SHELL_TRIGGER_DAMAGE := 10
 const ARMOR_FACING_DOT := 0.55
 const REAR_SWIPE_ARC := PI * 0.78
+const SHORT_LEAP_REACH := 124.0
+const SHORT_LEAP_RADIUS := 42.0
+const SHORT_LEAP_WARNING := 0.46
 const ARMOR_FRACTURE_TIME := 2.25
 const DEEP_SLOW_SPEED := 0.34
 const SMALL_BEAST_RADIUS := 17.0
 const HERD_NEIGHBOR_DISTANCE := 54.0
+const GROUP_JOIN_DISTANCE := 105.0
+const GROUP_LEAVE_DISTANCE := 205.0
+const GROUP_REJOIN_TIME := 1.25
+const BADGER_RETREAT_TIME := 0.46
+const BADGER_TURN_DISTANCE := 146.0
+const LONGHOOF_MUD_SPEED := 1.15
+const SHEEP_LOOKAHEAD := 60.0
 const BRANCH_EDGE_DISTANCE := 32.0
 const BRANCH_CORNER_TRAVEL := 48.0
 const ASHBACK_FISSURE_WARNING := 0.82
@@ -88,6 +99,7 @@ class Enemy:
 	var behavior: String
 	var tier: String
 	var boss_pattern: String
+	var elite_follow_up: String
 	var slowed := 0.0
 	var deep_slowed := 0.0
 	var staggered := 0.0
@@ -115,6 +127,12 @@ class Enemy:
 	var attack_chained := false
 	var formation_leader: Enemy
 	var formation_side := 0.0
+	var group_style: String
+	var group_slot := -1
+	var group_slots := 0
+	var group_rejoin_at := 0.0
+	var group_return_until := 0.0
+	var group_return_direction := Vector2.ZERO
 	var rear_swipe: bool
 	var landing_swipe: bool
 	var shell_duration: float
@@ -132,6 +150,8 @@ class Enemy:
 		behavior = String(spec.behavior)
 		tier = String(spec.get("tier", "normal"))
 		boss_pattern = String(spec.get("boss_pattern", ""))
+		elite_follow_up = String(spec.get("elite_follow_up", ""))
+		group_style = String(spec.get("group_style", ""))
 		rear_swipe = bool(spec.get("rear_swipe", false))
 		landing_swipe = bool(spec.get("landing_swipe", false))
 		shell_duration = float(spec.get("shell_duration", 0.0))
@@ -301,6 +321,7 @@ var _gear := Equipment.new()
 var _refresh_used := false
 var _discount_used := false
 var _camp_materials_spent := 0
+var _resource_costs: Dictionary[String, Array] = {}
 var _route_target_kills := 0
 var _cleave_guard_left := 0.0
 var _trial := _new_trial_summary()
@@ -327,6 +348,7 @@ func start(hunter_index: int = 0, selected_region: int = 0, selected_difficulty:
 	mud_ward_prepared = false
 	_trial = _new_trial_summary()
 	owned_items.clear()
+	_resource_costs.clear()
 	weapons.fill("")
 	weapon_levels.fill(0)
 	weapons[0] = String(Catalog.HUNTERS[selected_hunter].weapon)
@@ -406,6 +428,11 @@ func set_size(new_size: Vector2) -> void:
 	for strike in _pending_strikes:
 		if strike.mode == "aftershock":
 			strike.impact_origin *= scale
+	for hazard in hazards:
+		var rect: Rect2 = hazard.rect
+		hazard.rect = Rect2(rect.position * scale, rect.size * scale)
+	size = new_size
+	player.position = _limit_player(player.position)
 	for enemy in enemies:
 		enemy.attack_target *= scale
 		if enemy.uses_boss_lane() and enemy.attack in [Attack.WINDUP, Attack.STRIKE]:
@@ -413,12 +440,9 @@ func set_size(new_size: Vector2) -> void:
 			enemy.position = enemy.position.clamp(margin, new_size - margin)
 			enemy.attack_target = enemy.attack_target.clamp(margin, new_size - margin)
 			_align_boss_lane(enemy)
+		elif enemy.attack_lands and enemy.attack == Attack.WINDUP:
+			_lock_leap_landing(enemy)
 		enemy.follow_up_target *= scale
-	for hazard in hazards:
-		var rect: Rect2 = hazard.rect
-		hazard.rect = Rect2(rect.position * scale, rect.size * scale)
-	size = new_size
-	player.position = _limit_player(player.position)
 
 
 func toggle_pause() -> void:
@@ -468,6 +492,10 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 		else:
 			var old_max := player.max_hp
 			owned_items.append(id)
+			if is_resalable_resource(id):
+				var costs: Array = _resource_costs.get(id, [])
+				costs.append(cost)
+				_resource_costs[id] = costs
 			_rebuild_stats()
 			player.hp += player.max_hp - old_max
 	_spend_camp_materials(cost)
@@ -535,6 +563,10 @@ func _ember_potential(first_camp: int, deposit: int) -> int:
 
 static func is_consumable_item(id: String) -> bool:
 	return Catalog.item_data(id).get("stat", "") in ["instant_heal", "mud_ward"]
+
+
+static func is_resalable_resource(id: String) -> bool:
+	return bool(Catalog.item_data(id).get("resalable", false))
 
 
 func weapon_purchase_cost(index: int, slot: int) -> int:
@@ -614,6 +646,37 @@ func sell_weapon(slot: int) -> bool:
 	materials += value
 	weapons[slot] = ""
 	weapon_levels[slot] = 0
+	_write_checkpoint()
+	return true
+
+
+func resource_sell_value(id: String) -> int:
+	if not _can_trade() or id not in owned_items or not is_resalable_resource(id):
+		return -1
+	var costs: Array = _resource_costs.get(id, [])
+	if costs.is_empty() or int(costs[0]) <= 1:
+		return -1
+	var paid := int(costs[0])
+	var refund := mini(paid - 1, maxi(1, roundi(float(paid) * 0.30)) + int(_gear.amount("resource_sale_bonus")))
+	return refund if materials + refund <= 1000000 else -1
+
+
+func sell_resource(id: String, expected_refund: int = -1) -> bool:
+	var refund := resource_sell_value(id)
+	if refund < 0 or (expected_refund >= 0 and expected_refund != refund):
+		return false
+	var costs: Array = _resource_costs[id]
+	costs.pop_front()
+	if costs.is_empty():
+		_resource_costs.erase(id)
+	owned_items.erase(id)
+	if id not in owned_items:
+		for offer in offers:
+			if offer.kind == "item" and offer.id == id and offer.purchased:
+				offer.resold = true
+				break
+	materials += refund
+	_rebuild_stats()
 	_write_checkpoint()
 	return true
 
@@ -1786,6 +1849,8 @@ func _remove_defeated() -> void:
 			if enemy.tier == "elite" and not metrics.elite_kinds.has(enemy.kind):
 				metrics.elite_kinds.append(enemy.kind)
 			drops.append(Drop.new(enemy.position, amount))
+		if enemy.group_slot >= 0:
+			_leave_ordinary_group(enemy)
 		enemies.remove_at(index)
 		cue_played.emit(&"kill")
 	if boss_defeated:
@@ -1810,12 +1875,15 @@ func _update_enemies(delta: float) -> void:
 			return
 	for index in range(enemies.size()):
 		var enemy := enemies[index]
+		var can_group := not enemy.group_style.is_empty() and enemy.formation_leader == null and _wave_elapsed >= enemy.group_rejoin_at
 		for partner in range(index + 1, enemies.size()):
 			var other := enemies[partner]
 			if enemy.tier == "boss" or other.tier == "boss":
 				continue
 			var offset := enemy.position - other.position
 			var gap := offset.length()
+			if can_group and enemy.kind == other.kind and gap <= GROUP_JOIN_DISTANCE:
+				_join_ordinary_group(enemy, other)
 			var distance := (enemy.radius + other.radius) * 0.86
 			if gap >= distance:
 				continue
@@ -1832,16 +1900,44 @@ func _update_enemies(delta: float) -> void:
 				return
 
 
+func _join_ordinary_group(leader: Enemy, member: Enemy) -> void:
+	if leader.group_slots == 3 or member.formation_leader != null or member.group_slots > 0 or _wave_elapsed < member.group_rejoin_at:
+		return
+	if _blocking_root(leader.position, member.position, member.radius).has_area():
+		return
+	member.group_slot = 0 if (leader.group_slots & 1) == 0 else 1
+	leader.group_slots |= 1 << member.group_slot
+	member.formation_leader = leader
+
+
+func _leave_ordinary_group(member: Enemy) -> void:
+	var leader := member.formation_leader
+	leader.group_slots &= ~(1 << member.group_slot)
+	if leader.group_slots == 0:
+		leader.group_return_until = 0.0
+	member.group_slot = -1
+	member.formation_leader = null
+	member.group_rejoin_at = _wave_elapsed + GROUP_REJOIN_TIME
+
+
 func _move_enemy(enemy: Enemy, delta: float) -> void:
+	if enemy.group_slot >= 0 and (enemy.formation_leader.hp <= 0
+		or enemy.position.distance_squared_to(enemy.formation_leader.position) > GROUP_LEAVE_DISTANCE * GROUP_LEAVE_DISTANCE):
+		_leave_ordinary_group(enemy)
 	if enemy.staggered > 0.0:
 		return
 	var slow_factor := DEEP_SLOW_SPEED if enemy.deep_slowed > 0.0 else (0.55 if enemy.slowed > 0.0 else 1.0)
 	if enemy.tier != "boss" and _terrain_contains(enemy.position, "mud"):
-		slow_factor *= 0.78
+		var crossing_in_file := enemy.group_style == "file" and (enemy.group_slots > 0 or enemy.group_slot >= 0)
+		slow_factor *= LONGHOOF_MUD_SPEED if crossing_in_file else 0.78
 	if enemy.shell_guard > 0.0:
 		slow_factor *= 0.6
-	if enemy.formation_leader != null and _follow_formation(enemy, delta, slow_factor):
-		return
+	if enemy.formation_leader != null:
+		if enemy.group_slot >= 0:
+			_follow_ordinary_group(enemy, delta, slow_factor)
+			return
+		if _follow_formation(enemy, delta, slow_factor):
+			return
 	var toward_player := enemy.position.direction_to(player.position)
 	enemy.attack_time -= delta
 	match enemy.attack:
@@ -1852,13 +1948,21 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 				_start_windup(enemy, toward_player)
 				return
 			var direction := _steer_enemy(enemy)
-			if enemy.behavior in ["throw", "elite_throw"] and distance < 210.0:
+			if enemy.group_style == "turnback" and enemy.group_slots > 0:
+				if is_zero_approx(enemy.group_return_until) and distance <= BADGER_TURN_DISTANCE and not toward_player.is_zero_approx():
+					enemy.group_return_until = _wave_elapsed + BADGER_RETREAT_TIME
+					enemy.group_return_direction = -toward_player
+				if _wave_elapsed < enemy.group_return_until:
+					direction = enemy.group_return_direction
+			elif enemy.group_style == "flock":
+				direction = _safe_sheep_heading(enemy, direction, _sheep_fissure(enemy, direction))
+			elif enemy.behavior in ["throw", "elite_throw"] and distance < 210.0:
 				direction = -toward_player
 			if enemy.behavior == "armor":
 				if enemy.shell_guard <= 0.0:
 					enemy.angle = rotate_toward(enemy.angle, toward_player.angle(), delta * 2.1)
 			else:
-				enemy.angle = toward_player.angle()
+				enemy.angle = (direction if not enemy.group_style.is_empty() and not direction.is_zero_approx() else toward_player).angle()
 			enemy.position = _move_around_roots(enemy.position, direction * enemy.speed * slow_factor * delta, enemy.radius)
 		Attack.WINDUP:
 			var duration := _windup_duration(enemy)
@@ -1894,6 +1998,64 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 					enemy.attack = Attack.SEEK
 					enemy.attack_time = 0.8 if enemy.tier == "boss" else 2.0
 					enemy.vulnerable = false
+
+
+func _follow_ordinary_group(member: Enemy, delta: float, slow_factor: float) -> void:
+	var leader := member.formation_leader
+	var forward := Vector2.from_angle(leader.angle)
+	var direction := Vector2.ZERO
+	var distance := member.speed * slow_factor * delta
+	if member.group_style == "turnback" and _wave_elapsed < leader.group_return_until:
+		direction = leader.group_return_direction
+	else:
+		var target := leader.position - forward * (34.0 + 26.0 * member.group_slot)
+		if member.group_style != "file":
+			var side := -1.0 if member.group_slot == 0 else 1.0
+			target = leader.position - forward * 24.0 + forward.orthogonal() * side * 25.0
+		direction = member.position.direction_to(target)
+		var blocked := _sheep_fissure(member, direction) if member.group_style == "flock" else Rect2()
+		distance *= 1.18
+		if blocked.has_area():
+			direction = _safe_sheep_heading(member, direction, blocked)
+		else:
+			distance = minf(distance, member.position.distance_to(target))
+	if not direction.is_zero_approx():
+		member.position = _move_around_roots(member.position, direction * distance, member.radius)
+		member.angle = direction.angle()
+
+
+func _safe_sheep_heading(enemy: Enemy, desired: Vector2, blocked: Rect2) -> Vector2:
+	if not blocked.has_area():
+		return desired
+	if blocked.has_point(enemy.position):
+		var at := enemy.position
+		var exits: Array[Vector2] = [
+			Vector2(blocked.position.x - 1.0, at.y), Vector2(blocked.end.x + 1.0, at.y),
+			Vector2(at.x, blocked.position.y - 1.0), Vector2(at.x, blocked.end.y + 1.0),
+		]
+		var nearest := exits[0]
+		for point in exits:
+			if at.distance_squared_to(point) < at.distance_squared_to(nearest):
+				nearest = point
+		return at.direction_to(nearest)
+	for angle in [PI / 3.0, -PI / 3.0, PI * 0.5, -PI * 0.5, PI]:
+		var heading := desired.rotated(angle)
+		if not _sheep_fissure(enemy, heading).has_area():
+			return heading
+	return Vector2.ZERO
+
+
+func _sheep_fissure(enemy: Enemy, direction: Vector2) -> Rect2:
+	var start := enemy.position
+	var middle := start + direction * (SHEEP_LOOKAHEAD * 0.5)
+	var end := start + direction * SHEEP_LOOKAHEAD
+	for hazard in hazards:
+		if hazard.kind != "fissure" or not (hazard.warning or hazard.active):
+			continue
+		var rect: Rect2 = hazard.rect.grow(enemy.radius + 5.0)
+		if rect.has_point(start) or rect.has_point(middle) or rect.has_point(end):
+			return rect
+	return Rect2()
 
 
 func _follow_formation(escort: Enemy, delta: float, slow_factor: float) -> bool:
@@ -1952,6 +2114,8 @@ func _can_wind_up(enemy: Enemy, toward_player: Vector2) -> bool:
 func _windup_duration(enemy: Enemy) -> float:
 	if enemy.warns_with_fissures():
 		return ASHBACK_FISSURE_WARNING + ASHBACK_FISSURE_ACTIVE + maxi(0, hazards.size() - 1) * ASHBACK_FISSURE_STAGGER
+	if enemy.attack_chained and enemy.elite_follow_up == "short_leap":
+		return SHORT_LEAP_WARNING
 	return 0.84 if enemy.tier == "boss" else 0.61 if enemy.attack_is_ground else 0.55
 
 
@@ -1964,6 +2128,7 @@ func _charge_speed(enemy: Enemy) -> float:
 
 
 func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> void:
+	var previous_landing := enemy.attack_target
 	enemy.attack_hit = false
 	enemy.attack_chained = chained
 	enemy.attack = Attack.WINDUP
@@ -2001,6 +2166,10 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 		enemy.attack_is_ground = true
 		enemy.attack_lands = enemy.behavior in ["leap", "elite_leap"]
 		enemy.attack_range = 56.0 if enemy.tier == "elite" else 43.0
+		if not enemy.elite_follow_up.is_empty():
+			_plan_elite_landing(enemy, previous_landing)
+		if enemy.attack_lands:
+			_lock_leap_landing(enemy)
 	elif enemy.tier == "elite" and enemy.behavior == "armor":
 		enemy.attack_arc = PI * 0.72
 		enemy.attack_range = 108.0
@@ -2009,6 +2178,62 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 		cue_played.emit(&"boss_warning")
 	elif enemy.tier == "elite":
 		cue_played.emit(&"elite_warning")
+
+
+func _plan_elite_landing(enemy: Enemy, previous_landing: Vector2) -> void:
+	if not enemy.attack_chained:
+		if enemy.elite_follow_up in ["retarget_throw", "adjacent_throw"]:
+			enemy.follow_up_target = _adjacent_landing_site(enemy)
+		return
+	match enemy.elite_follow_up:
+		"adjacent_throw":
+			enemy.attack_target = enemy.follow_up_target
+		"retarget_throw":
+			var separation := enemy.attack_range * 1.5
+			if previous_landing.distance_squared_to(player.position) < separation * separation:
+				enemy.attack_target = enemy.follow_up_target
+		"short_leap":
+			enemy.attack_range = SHORT_LEAP_RADIUS
+			return
+	_aim_at_landing(enemy)
+
+
+func _lock_leap_landing(enemy: Enemy) -> void:
+	var motion := enemy.attack_target - enemy.position
+	if enemy.attack_chained and enemy.elite_follow_up == "short_leap":
+		motion = motion.limit_length(SHORT_LEAP_REACH)
+	var margin := Vector2.ONE * maxf(EDGE, enemy.radius)
+	var landing := _move_around_roots(enemy.position, motion, enemy.radius).clamp(margin, size - margin)
+	# Resizing can leave even the scaled fallback position inside root padding.
+	enemy.attack_target = _nearest_open_landing(landing, enemy.radius, margin) if _terrain_contains(landing, "roots", enemy.radius) else landing
+	_aim_at_landing(enemy)
+
+
+func _nearest_open_landing(landing: Vector2, radius: float, margin: Vector2) -> Vector2:
+	var xs := [landing.x, margin.x, size.x - margin.x]
+	var ys := [landing.y, margin.y, size.y - margin.y]
+	for hazard in hazards:
+		if hazard.kind == "roots" and hazard.active:
+			var bounds: Rect2 = hazard.rect.grow(radius + 0.1)
+			xs.append_array([bounds.position.x, bounds.end.x])
+			ys.append_array([bounds.position.y, bounds.end.y])
+	var closest := landing
+	var distance := INF
+	for x in xs:
+		for y in ys:
+			var candidate := Vector2(x, y).clamp(margin, size - margin)
+			var gap := candidate.distance_squared_to(landing)
+			if gap < distance and not _terrain_contains(candidate, "roots", radius):
+				closest = candidate
+				distance = gap
+	return closest
+
+
+func _aim_at_landing(enemy: Enemy) -> void:
+	var aim := enemy.position.direction_to(enemy.attack_target)
+	if not aim.is_zero_approx():
+		enemy.attack_direction = aim
+		enemy.angle = aim.angle()
 
 
 func _plan_boss_attack(enemy: Enemy, chained: bool) -> void:
@@ -2028,7 +2253,7 @@ func _plan_boss_attack(enemy: Enemy, chained: bool) -> void:
 						enemy.attack_direction = aim
 						enemy.angle = aim.angle()
 				elif second_phase:
-					enemy.follow_up_target = _ape_follow_up_target(enemy)
+					enemy.follow_up_target = _adjacent_landing_site(enemy)
 		"bite":
 			if enemy.attack_count % 3 == 0 and not chained:
 				enemy.angle += PI
@@ -2054,7 +2279,7 @@ func _plan_boss_attack(enemy: Enemy, chained: bool) -> void:
 		enemy.charge_remaining = 1
 
 
-func _ape_follow_up_target(enemy: Enemy) -> Vector2:
+func _adjacent_landing_site(enemy: Enemy) -> Vector2:
 	var across := enemy.attack_direction.orthogonal() * (enemy.attack_range * 1.5)
 	if enemy.attack_count % 2 == 0:
 		across = -across
@@ -2154,10 +2379,11 @@ func _ground_attack(enemy: Enemy) -> void:
 	if enemy.warns_with_fissures():
 		return
 	if enemy.attack_target.distance_squared_to(player.position) <= enemy.attack_range * enemy.attack_range:
+		if enemy.elite_follow_up == "short_leap":
+			enemy.charge_remaining = 0
 		_damage_player(enemy, enemy.attack_target.direction_to(player.position), false)
 	if enemy.attack_lands:
-		var landing := _move_around_roots(enemy.position, enemy.attack_target - enemy.position, enemy.radius)
-		enemy.position = landing
+		enemy.position = enemy.attack_target
 
 
 func _sweep_enemy(enemy: Enemy) -> void:
@@ -2252,6 +2478,7 @@ func _write_checkpoint() -> void:
 			"refunded_families": _camp_weapon_families(),
 		},
 		"owned_items": owned_items.duplicate(),
+		"resource_costs": _resource_costs.duplicate(true),
 		"offers": offers.duplicate(true),
 		"heal_available": heal_available,
 		"route_chosen_after": _route_chosen_after,
@@ -2306,6 +2533,7 @@ func restore(data: Dictionary) -> bool:
 	_refresh_used = data.equipment.refresh_used
 	_discount_used = data.equipment.discount_used
 	owned_items.assign(data.owned_items)
+	_resource_costs.assign(data.get("resource_costs", {}).duplicate(true))
 	offers.assign(data.offers.duplicate(true))
 	heal_available = data.heal_available
 	_route_chosen_after = data.route_chosen_after
@@ -2396,6 +2624,8 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 			return false
 		if item.stat == "max_hp":
 			max_hp += int(item.value)
+	if not _valid_resource_costs(data.get("resource_costs", {}), data.owned_items):
+		return false
 	if data.hp <= 0 or data.hp > max_hp or not _valid_saved_route(data, routes):
 		return false
 	if data.phase == Phase.PLAY:
@@ -2410,14 +2640,32 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 		if not _valid_saved_offer(offer) or seen.has(offer.id):
 			return false
 		seen[offer.id] = true
+		var resold: bool = offer.get("resold", false)
+		if resold and (not data.has("resource_costs") or offer.id in data.owned_items):
+			return false
 		if offer.purchased and offer.kind == "item":
-			if not is_consumable_item(offer.id) and offer.id not in data.owned_items:
+			if not resold and not is_consumable_item(offer.id) and offer.id not in data.owned_items:
 				return false
 			if Catalog.item_data(offer.id).stat == "mud_ward":
 				prepared = true
 	if prepared != bool(data.get("mud_ward_prepared", false)):
 		return false
 	return not routes.has(data.wave + 1) or data.route_chosen_after == data.wave + 1
+
+
+static func _valid_resource_costs(state: Variant, items: Array) -> bool:
+	if not state is Dictionary or state.size() > items.size():
+		return false
+	for id in state:
+		if not id is String or not is_resalable_resource(id):
+			return false
+		var costs: Variant = state[id]
+		if not costs is Array or costs.is_empty() or costs.size() > items.count(id):
+			return false
+		for cost in costs:
+			if not cost is int or cost < 1 or cost > MAX_OFFER_PRICE:
+				return false
+	return true
 
 
 static func _valid_equipment(state: Variant, ids: Array) -> bool:
@@ -2548,7 +2796,10 @@ static func _valid_saved_offer(offer: Variant) -> bool:
 		return false
 	if typeof(offer.get("id")) != TYPE_STRING or typeof(offer.get("kind")) != TYPE_STRING or typeof(offer.get("price")) != TYPE_INT or typeof(offer.get("purchased")) != TYPE_BOOL:
 		return false
-	if offer.price <= 0 or offer.price > 1000:
+	if offer.price <= 0 or offer.price > MAX_OFFER_PRICE:
+		return false
+	var resold: Variant = offer.get("resold", false)
+	if not resold is bool or (resold and (not offer.purchased or offer.kind != "item" or not is_resalable_resource(offer.id))):
 		return false
 	match offer.kind:
 		"weapon": return Catalog.WEAPONS.has(offer.id)
