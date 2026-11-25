@@ -463,14 +463,32 @@ func _save_and_return() -> void:
 
 
 func _request_quit(save_progress := false) -> void:
-	if _quitting:
+	if _quitting or _confirmation.visible:
 		return
-	if save_progress or game.phase == Combat.Phase.CAMP:
-		var checkpoint_error := _save_checkpoint()
-		if checkpoint_error != OK and save_progress:
+	var phase := game.phase
+	if phase in [Combat.Phase.WON, Combat.Phase.LOST]:
+		if not _checkpoint_error.is_empty():
+			_retry_result_save()
+		if progress.last_save_error != OK:
+			_confirm_quit_without_save("无法保存本局结算。直接退出会丢失这次结算。")
 			return
-	if not _checkpoint_error.is_empty() and game.phase in [Combat.Phase.WON, Combat.Phase.LOST]:
-		_retry_result_save()
+	else:
+		var active_save_failed := not _checkpoint_error.is_empty() and phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]
+		if (save_progress or phase == Combat.Phase.CAMP or active_save_failed) and _save_checkpoint() != OK:
+			if not save_progress:
+				_confirm_quit_without_save("无法保存当前进度。直接退出会丢失未保存的狩猎进度。")
+			return
+	_finish_quit()
+
+
+func _confirm_quit_without_save(message: String) -> void:
+	if game.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
+		game.toggle_pause()
+	_confirm("退出游戏", message, "直接退出", _finish_quit)
+	_confirmation.get_cancel_button().grab_focus()
+
+
+func _finish_quit() -> void:
 	_quitting = true
 	set_physics_process(false)
 	_save_best_record()
