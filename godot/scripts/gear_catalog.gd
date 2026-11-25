@@ -122,10 +122,10 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 0, "slow": 0.0, "velocity": 960,
 	},
 	"bramble_root": {
-		"name": "缠根种球", "description": "留下更大、持续更久的减速区。",
+		"name": "缠根种球", "description": "优先投向密集兽群，留下更大、更持久的减速区。",
 		"family": "bramble", "mode": "zone", "price": 13,
 		"damage": 13, "interval": 1.29, "range": 302.0, "radius": 109.0,
-		"pierce": 0, "slow": 1.5, "duration": 2.28, "tick": 0.48,
+		"pierce": 0, "slow": 1.5, "duration": 2.28, "tick": 0.48, "target_cluster": true,
 	},
 	"bramble_berry": {
 		"name": "苦浆荚", "description": "形成小范围高频伤害区，等待兽群经过。",

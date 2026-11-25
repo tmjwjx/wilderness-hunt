@@ -105,7 +105,6 @@
   "翎羽镖": "Fletched Dart",
   "飞行快且射程远，适合提前处理包抄的快兽。": "Fast and long-ranged. Pick off flankers before they close in.",
   "缠根种球": "Rootball",
-  "留下更大、持续更久的减速区。": "Leaves a wider slowing patch that lasts longer.",
   "苦浆荚": "Bitter Pod",
   "形成小范围高频伤害区，等待兽群经过。": "Leaves a small patch that deals rapid damage to passing beasts.",
   "刺壳种囊": "Barb Pouch",
@@ -251,5 +250,9 @@
   "火山": "Volcano",
   "看清发亮的裂隙，提早为下一次喷发留出撤离路线。": "Glowing fissures warn of eruptions. Plan an escape before they burst.",
   "左右两侧来兽，地形左右对调。": "Beasts favor the left and right edges. Terrain is mirrored.",
-  "上下两侧来兽，地形改变朝向。": "Beasts favor the top and bottom edges. Terrain is rotated."
+  "上下两侧来兽，地形改变朝向。": "Beasts favor the top and bottom edges. Terrain is rotated.",
+  "姜草丸": "Ginger Pill",
+  "抵消下一波第一次泥地减速，离开营地后生效。": "Cancels the first mud slow of the next wave after leaving camp.",
+  "每波首次受到至少 20 点基础伤害时，额外减伤 6 点。": "Each wave, take 6 less damage from the first hit with at least 20 base damage.",
+  "优先投向密集兽群，留下更大、更持久的减速区。": "Targets tight groups to leave a larger, longer lasting slow zone."
 }

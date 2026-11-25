@@ -210,5 +210,8 @@
   "最终武器 · %s": "Final Weapons · %s",
   "受伤来源 · %s": "Damage Taken · %s",
   "初始货架平均可买 %.1f 件": "%.1f affordable offers per initial stock",
-  "计时、路线和购物统计从续玩开始。": "Time, route, and shop totals start at resume."
+  "计时、路线和购物统计从续玩开始。": "Time, route, and shop totals start at resume.",
+  "姜草丸已备好": "Ginger Pill Ready",
+  "已备好姜草丸，下波抵消一次泥地减速。": "Ginger Pill ready. It cancels the first mud slow next wave.",
+  "带两只灰鬃兽一起冲锋。横移躲开队伍，趁它们分开时攻击头兽。": "Charges with two Ashmanes. Step sideways out of their path, then strike the leader after they split up."
 }

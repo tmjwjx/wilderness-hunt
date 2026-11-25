@@ -117,6 +117,8 @@ func _list_beasts() -> void:
 			if beast.tier == "boss":
 				advice = tr(Ui.BOSS_GUIDANCE[beast.boss_pattern])
 				advice += "\n\n" + tr("首领生命低于一半时，部分招式会连击。躲过最后一击，再趁它露出弱点反击。")
+			elif beast.has("escort_kind"):
+				advice = tr("带两只灰鬃兽一起冲锋。横移躲开队伍，趁它们分开时攻击头兽。")
 			else:
 				advice = tr(BEAST_NOTES[beast.behavior])
 			var details := "%s\n\n%s" % [tr(TIER_NAMES[beast.tier]), advice]

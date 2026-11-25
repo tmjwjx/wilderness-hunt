@@ -44,7 +44,7 @@ func shop(combat: Combat, purchases: Array[String]) -> void:
 			if offer.purchased or int(offer.price) > combat.materials:
 				continue
 			if offer.kind == "item":
-				var data: Dictionary = Catalog.ITEMS[offer.id]
+				var data := Catalog.item_data(offer.id)
 				var rank := _item_score(data, combat)
 				if rank > priority:
 					selected = index

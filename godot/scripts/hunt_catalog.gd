@@ -116,6 +116,21 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 		"name": "冻湿草结", "description": "武器造成的减速延长 0.35 秒。",
 		"price": 9, "stat": "slow", "value": 0.35,
 	},
+	"ginger_pill": {
+		"name": "姜草丸", "description": "抵消下一波第一次泥地减速，离开营地后生效。",
+		"price": 6, "stat": "mud_ward", "value": 1,
+	},
+	"bone_ward": {
+		"name": "旧骨护符", "description": "每波首次受到至少 20 点基础伤害时，额外减伤 6 点。",
+		"price": 6, "stat": "heavy_guard", "value": 6, "max_stacks": 1,
+	},
+	"binding": {
+		"name": "锤柄缚带", "description": "武器出手频率 +17%。",
+		"price": 13, "stat": "attack_speed", "value": 0.17,
+	},
+}
+
+const LEGACY_ITEMS: Dictionary[String, Dictionary] = {
 	"supply_stone": {
 		"name": "压袋石", "description": "此后每次波次结算多获得 2 份营地补给。",
 		"price": 9, "stat": "interest", "value": 2,
@@ -123,10 +138,6 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	"bone_charm": {
 		"name": "旧骨护符", "description": "生命上限 +10，并恢复 10 点生命。",
 		"price": 6, "stat": "max_hp", "value": 10,
-	},
-	"binding": {
-		"name": "锤柄缚带", "description": "武器出手频率 +17%。",
-		"price": 13, "stat": "attack_speed", "value": 0.17,
 	},
 }
 
@@ -314,6 +325,10 @@ const DRY_VALLEY: Dictionary = {
 	"waves": WAVES, "routes": ROUTES, "boss": EnemyKind.BOSS,
 }
 const REGIONS: Array[Dictionary] = [DRY_VALLEY] + RegionCatalog.REGIONS
+
+
+static func item_data(id: String) -> Dictionary:
+	return ITEMS.get(id, LEGACY_ITEMS.get(id, {}))
 
 
 static func enemy(index: int) -> Dictionary:

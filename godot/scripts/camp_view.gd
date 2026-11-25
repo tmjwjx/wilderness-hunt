@@ -212,8 +212,9 @@ func _refresh_inventory() -> void:
 	for id in game.owned_items:
 		counts[id] = counts.get(id, 0) + 1
 	for id in counts:
-		var name_text := tr(String(Catalog.ITEMS[id]["name"]))
-		var limit := int(Catalog.ITEMS[id].get("max_stacks", 0))
+		var item := Catalog.item_data(id)
+		var name_text := tr(String(item["name"]))
+		var limit := int(item.get("max_stacks", 0))
 		var count := int(counts[id])
 		var caption := "%s  %d/%d" % [name_text, count, limit] if limit > 0 else "%s × %d" % [name_text, count]
 		Ui.label(_inventory, caption, 15)
@@ -279,7 +280,8 @@ func _show_shop() -> Button:
 	for index in range(game.offers.size()):
 		var offer: Dictionary = game.offers[index]
 		var is_weapon: bool = offer["kind"] == "weapon"
-		var data: Dictionary = (Catalog.WEAPONS if is_weapon else Catalog.ITEMS)[offer["id"]]
+		var id := String(offer["id"])
+		var data: Dictionary = Catalog.WEAPONS[id] if is_weapon else Catalog.item_data(id)
 		var card := Ui.panel(Color("fff0d0"), EDGE, 10)
 		card.custom_minimum_size = Vector2(0, 152)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -289,8 +291,7 @@ func _show_shop() -> Button:
 		var detail := Ui.label(group, tr(String(data["description"])), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var consumable: bool = not is_weapon and data["stat"] == "instant_heal"
-		var at_limit := false
+		var consumable := not is_weapon and Combat.is_consumable_item(id)
 		if is_weapon:
 			var stats := tr("基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d") % [
 				data["damage"], data["interval"], data["range"],
@@ -298,22 +299,19 @@ func _show_shop() -> Button:
 			Ui.label(group, stats, 12, MUTED)
 		else:
 			var limit := int(data.get("max_stacks", 0))
-			var owned := game.owned_items.count(String(offer.id))
-			at_limit = limit > 0 and owned >= limit
+			var owned := game.owned_items.count(id)
 			var stack_rule := tr("已拥有 %d/%d") % [owned, limit] if limit > 0 else tr("可叠加")
 			Ui.label(group, tr("消耗品") if consumable else stack_rule, 12, MUTED)
 		var caption := tr("购买 · %d 材料") % int(offer["price"])
-		var full_health := consumable and game.player.hp >= game.player.max_hp
+		var blocked := "" if is_weapon else game.item_purchase_block(id)
 		if offer["purchased"]:
 			caption = "已购"
-		elif full_health:
-			caption = "生命已满"
-		elif at_limit:
-			caption = "已达上限"
+		elif not blocked.is_empty():
+			caption = blocked
 		elif game.materials < int(offer["price"]):
 			caption = tr("需 %d 材料") % int(offer["price"])
 		var button := Ui.button(group, caption, _buy.bind(index))
-		button.disabled = _replacement >= 0 or offer["purchased"] or full_health or at_limit or game.materials < int(offer["price"])
+		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < int(offer["price"])
 		if not button.disabled and first == null:
 			first = button
 	return first
@@ -339,7 +337,10 @@ func _replace(slot: int) -> void:
 
 
 func _complete_buy(index: int, slot: int) -> void:
-	_message = "已购买。" if game.buy_offer(index, slot) else "当前无法购买，请确认材料与装备槽。"
+	if game.buy_offer(index, slot):
+		_message = "已备好姜草丸，下波抵消一次泥地减速。" if game.offers[index].id == "ginger_pill" else "已购买。"
+	else:
+		_message = "当前无法购买，请确认材料与装备槽。"
 	_replacement = -1
 	_refresh()
 

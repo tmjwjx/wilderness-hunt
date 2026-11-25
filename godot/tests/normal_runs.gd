@@ -10,7 +10,13 @@ const RUN_PROFILES := [
 	{"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0]},
 	{"difficulty": 0, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
 	{"difficulty": 1, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
-	{"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2]},
+	{
+		"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2],
+		"plans": {
+			1: {"routes": [0, 1, 0]},
+			3: {"routes": [1, 1, 0], "swaps": {7: {"slot": 3, "weapon": "hammer_flat"}}},
+		},
+	},
 ]
 
 var _policy := Policy.new()
@@ -34,13 +40,14 @@ func _run() -> void:
 			return
 		for region in range(region_count):
 			attempts += 1
-			if _hunt(region, profile.seeds[region], profile.hunters[region], profile.difficulty):
+			var plan: Dictionary = profile.get("plans", {}).get(region, {})
+			if _hunt(region, profile.seeds[region], profile.hunters[region], profile.difficulty, plan):
 				clears += 1
 	print("Deterministic hunt runs cleared: %d/%d" % [clears, attempts])
 	quit(0 if clears == attempts else 1)
 
 
-func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int) -> bool:
+func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, plan: Dictionary) -> bool:
 	# The driver reads enemy movement and warnings to choose input. It never
 	# overrides health, equipment, currency, wave time, or combat outcomes.
 	var combat := Combat.new()
@@ -52,6 +59,8 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int) ->
 	var camp_count := 0
 	var camp_hp: Array[int] = []
 	var purchase_log: Array[String] = []
+	var route_choices: Array = plan.get("routes", [])
+	var swaps: Dictionary = plan.get("swaps", {})
 	var preferred_direction := 0
 	var last_decision := 0
 	var heading := Vector2.DOWN
@@ -63,10 +72,13 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int) ->
 				break
 			camp_hp.append(combat.player.hp)
 			if not combat.route_options.is_empty():
-				var route_index := (region + camp_count + 1) % combat.route_options.size()
+				var route_index := int(route_choices[routes.size()]) if routes.size() < route_choices.size() else (region + camp_count + 1) % combat.route_options.size()
 				routes.append(String(combat.route_options[route_index].id))
 				if not combat.choose_route(route_index):
 					break
+			if swaps.has(camp_count) and not _buy_planned_weapon(combat, swaps[camp_count], purchase_log):
+				printerr("Planned weapon not available at camp ", camp_count)
+				break
 			_policy.shop(combat, purchase_log)
 			if not combat.continue_hunt():
 				break
@@ -94,3 +106,12 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int) ->
 		"weapons": combat.weapons, "levels": combat.weapon_levels, "purchases": purchase_log, "damage_taken": combat.damage_taken,
 	}))
 	return complete
+
+
+func _buy_planned_weapon(game: Combat, swap: Dictionary, purchases: Array[String]) -> bool:
+	for index in range(game.offers.size()):
+		var offer := game.offers[index]
+		if offer.kind == "weapon" and offer.id == swap.weapon and game.buy_offer(index, swap.slot):
+			purchases.append("swap:%d:%s@%d" % [swap.slot, swap.weapon, game.wave + 1])
+			return true
+	return false

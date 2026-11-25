@@ -1,9 +1,11 @@
 extends RefCounted
 
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const HEAVY_HIT_THRESHOLD := 20
 
 var recovered_at_camp := false
 var _camp_guard := false
+var _heavy_guard_available := false
 var _exit_armor_until := 0.0
 var _values: Dictionary[String, float] = {}
 var _walking_time := 0.0
@@ -19,7 +21,7 @@ var _exit_healed := false
 func rebuild(items: Array[String]) -> void:
 	_values.clear()
 	for id in items:
-		var spec: Dictionary = Catalog.ITEMS[id]
+		var spec := Catalog.item_data(id)
 		var key := _key(String(spec.stat), String(spec.get("family", "")))
 		_values[key] = _values.get(key, 0.0) + float(spec.value)
 
@@ -34,13 +36,15 @@ func family_amount(stat: String, family: String) -> float:
 
 
 func can_add(id: String, items: Array[String]) -> bool:
-	var cap := int(Catalog.ITEMS[id].get("max_stacks", 0))
-	return cap == 0 or items.count(id) < cap
+	var spec := Catalog.item_data(id)
+	var cap := int(spec.get("max_stacks", 0))
+	return not spec.is_empty() and (cap == 0 or items.count(id) < cap)
 
 
 func begin_wave(healed: bool) -> void:
 	recovered_at_camp = healed
 	_camp_guard = healed and amount("camp_guard") > 0.0
+	_heavy_guard_available = amount("heavy_guard") > 0.0
 	_exit_armor_until = 0.0
 	_walking_time = 0.0
 	_boost_until = 0.0
@@ -96,7 +100,7 @@ func on_dodge(now: float) -> void:
 	_trigger_speed("dodge_haste", now)
 
 
-func on_hurt(now: float, terrain: bool, low_life: bool) -> int:
+func on_hurt(now: float, terrain: bool, low_life: bool, incoming_damage: int) -> int:
 	_trigger_speed("hurt_speed", now)
 	var armor := amount("terrain_armor") if terrain else 0.0
 	if low_life:
@@ -107,6 +111,9 @@ func on_hurt(now: float, terrain: bool, low_life: bool) -> int:
 	if _camp_guard:
 		armor += amount("camp_guard")
 		_camp_guard = false
+	if _heavy_guard_available and incoming_damage >= HEAVY_HIT_THRESHOLD:
+		armor += amount("heavy_guard")
+		_heavy_guard_available = false
 	return int(armor)
 
 

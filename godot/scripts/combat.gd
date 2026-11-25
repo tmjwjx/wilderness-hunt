@@ -81,6 +81,8 @@ class Enemy:
 	var vulnerable := false
 	var charge_remaining := 0
 	var attack_count := 0
+	var formation_leader: Enemy
+	var formation_side := 0.0
 
 	func _init(at: Vector2, type: int, spec: Dictionary) -> void:
 		position = at
@@ -169,6 +171,7 @@ var kills := 0
 var materials := 0
 var wave_pickup_materials := 0
 var camp_supply_materials := 0
+var mud_ward_prepared := false
 var seconds_left := 45.0
 var selected_hunter := 0
 var region_index := 0
@@ -204,6 +207,7 @@ var _heal_guard_available := false
 var _gap_ready := false
 var _hazard_ready := false
 var _mud_stride_left := 0.0
+var _mud_ward_active := false
 var _gear := Equipment.new()
 var _refresh_used := false
 var _discount_used := false
@@ -231,6 +235,7 @@ func start(hunter_index: int = 0, selected_region: int = 0, selected_difficulty:
 	wave = 0
 	kills = 0
 	materials = 0
+	mud_ward_prepared = false
 	_trial = _new_trial_summary()
 	owned_items.clear()
 	weapons.fill("")
@@ -358,14 +363,14 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 		weapons[slot] = id
 		weapon_levels[slot] = 1
 	else:
-		var item: Dictionary = Catalog.ITEMS[id]
+		if not item_purchase_block(id).is_empty():
+			return false
+		var item := Catalog.item_data(id)
 		if item.stat == "instant_heal":
-			if player.hp == player.max_hp:
-				return false
 			_restore_hp(int(item.value))
+		elif item.stat == "mud_ward":
+			mud_ward_prepared = true
 		else:
-			if not _gear.can_add(id, owned_items):
-				return false
 			var old_max := player.max_hp
 			owned_items.append(id)
 			_rebuild_stats()
@@ -375,6 +380,20 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 	_camp_spent = true
 	_write_checkpoint()
 	return true
+
+
+func item_purchase_block(id: String) -> String:
+	var item := Catalog.item_data(id)
+	match item.get("stat", ""):
+		"instant_heal":
+			return "生命已满" if player.hp == player.max_hp else ""
+		"mud_ward":
+			return "姜草丸已备好" if mud_ward_prepared else ""
+	return "" if _gear.can_add(id, owned_items) else "已达上限"
+
+
+static func is_consumable_item(id: String) -> bool:
+	return Catalog.item_data(id).get("stat", "") in ["instant_heal", "mud_ward"]
 
 
 func weapon_purchase_cost(index: int, slot: int) -> int:
@@ -517,6 +536,8 @@ func step(delta: float, move: Vector2) -> void:
 	var previous_move := _move
 	_move = move.limit_length()
 	var start_position := player.position
+	if mud_ward_prepared or _mud_ward_active:
+		_update_mud_ward(start_position)
 	var speed := player.speed + _gear.movement_bonus(_move, previous_move, _wave_elapsed, delta)
 	player.position = _move_around_roots(start_position, _move * speed * _player_speed_factor(start_position) * delta, 12.0)
 	_update_player_terrain(start_position, delta)
@@ -565,7 +586,7 @@ func _rebuild_stats() -> void:
 	player.pierce = 0
 	player.slow = 0.0
 	for id in owned_items:
-		var item: Dictionary = Catalog.ITEMS[id]
+		var item := Catalog.item_data(id)
 		if item.has("family"):
 			continue
 		var value: float = float(item.value)
@@ -610,6 +631,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_wave_elapsed = 0.0
 	_spawn_group = 0
 	_mud_stride_left = 0.0
+	_mud_ward_active = false
 	_gap_ready = false
 	_hazard_ready = false
 	_cleave_guard_left = 0.0
@@ -630,6 +652,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 
 func _enter_camp() -> void:
 	var next := wave + 1
+	mud_ward_prepared = false
 	if player.hp * 2 < player.max_hp:
 		_restore_hp(int(_gear.amount("wave_heal")))
 	_record_survived_heal()
@@ -684,11 +707,8 @@ func _count_initial_stock() -> void:
 	for offer in offers:
 		if not _valid_saved_offer(offer) or offer.purchased:
 			continue
-		if offer.kind == "item":
-			var id := String(offer.id)
-			var eligible := player.hp < player.max_hp if Catalog.ITEMS[id].stat == "instant_heal" else _gear.can_add(id, owned_items)
-			if not eligible:
-				continue
+		if offer.kind == "item" and not item_purchase_block(String(offer.id)).is_empty():
+			continue
 		has_eligible_offer = true
 		if int(offer.price) <= materials:
 			affordable += 1
@@ -700,7 +720,10 @@ func _count_initial_stock() -> void:
 func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
 	var pool := catalog.keys()
 	if type == "item":
-		pool = pool.filter(func(id: String): return _gear.can_add(id, owned_items))
+		var has_mud: bool = region().terrain == "mud"
+		pool = pool.filter(func(id: String):
+			return _gear.can_add(id, owned_items) and (Catalog.item_data(id).stat != "mud_ward" or has_mud)
+		)
 	for offer in offers:
 		pool.erase(offer.id)
 	for i in range(mini(count, pool.size())):
@@ -710,7 +733,7 @@ func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
 
 
 func _add_offer(id: String, type: String, starter_price: bool = false) -> void:
-	var spec: Dictionary = Catalog.WEAPONS[id] if type == "weapon" else Catalog.ITEMS[id]
+	var spec: Dictionary = Catalog.WEAPONS[id] if type == "weapon" else Catalog.item_data(id)
 	var multiplier := 1.0 if starter_price else 1.0 + wave * CAMP_PRICE_GROWTH
 	offers.append({"id": id, "kind": type, "price": roundi(float(spec.price) * multiplier), "purchased": false})
 
@@ -830,15 +853,26 @@ func _terrain_contains(position: Vector2, kind: String, padding: float = 0.0) ->
 
 func _player_speed_factor(position: Vector2) -> float:
 	if _terrain_contains(position, "mud"):
+		if _mud_ward_active:
+			return 1.0
 		var base := 0.86 if _hunter_perk() == "mud_stride" else 0.68
 		return minf(1.0, base + _gear.amount("mud_speed"))
 	return 1.22 if _mud_stride_left > 0.0 else 1.0
+
+
+func _update_mud_ward(position: Vector2) -> void:
+	if not _terrain_contains(position, "mud"):
+		_mud_ward_active = false
+	elif mud_ward_prepared and not _move.is_zero_approx() and _player_speed_factor(position) < 1.0:
+		mud_ward_prepared = false
+		_mud_ward_active = true
 
 
 func _update_player_terrain(previous: Vector2, delta: float) -> void:
 	_mud_stride_left = maxf(0.0, _mud_stride_left - delta)
 	var perk := _hunter_perk()
 	if _terrain_contains(previous, "mud") and not _terrain_contains(player.position, "mud"):
+		_mud_ward_active = false
 		_restore_hp(_gear.leave_mud(_wave_elapsed))
 		if perk == "mud_stride":
 			_mud_stride_left = 1.3
@@ -913,10 +947,15 @@ func _restore_hp(amount: int) -> void:
 
 
 func _plan_spawn() -> void:
+	var slots := _available_spawn_slots()
+	if slots <= 0:
+		return
 	var pool := _spawn_pool(wave)
 	if pool.is_empty():
 		return
-	var kind: int = pool[rng.randi_range(0, pool.size() - 1)]
+	var kind := _pick_spawn_kind(pool, slots)
+	if kind < 0:
+		return
 	var candidates: Array[Vector2] = [
 		Vector2(rng.randf_range(SPAWN_MARGIN, size.x - SPAWN_MARGIN), SPAWN_MARGIN),
 		Vector2(rng.randf_range(SPAWN_MARGIN, size.x - SPAWN_MARGIN), size.y - SPAWN_MARGIN),
@@ -928,13 +967,16 @@ func _plan_spawn() -> void:
 	if first < 0:
 		return
 	spawns.append(Spawn.new(candidates[first], kind))
+	slots -= _spawn_footprint(kind)
 	_spawn_group += 1
-	if difficulty_index == 0 or _is_boss_wave() or enemies.size() + spawns.size() >= 85:
+	if difficulty_index == 0 or _is_boss_wave() or slots <= 0:
 		return
 	var pair_interval := 4 if difficulty_index == 1 else 3
 	if _spawn_group % pair_interval != 0:
 		return
-	var second_kind: int = pool[rng.randi_range(0, pool.size() - 1)]
+	var second_kind := _pick_spawn_kind(pool, slots)
+	if second_kind < 0:
+		return
 	# Prefer opposite approaches on Hard. Primal favors crossing lanes.
 	# Unsafe edges still yield to the legal alternatives.
 	var pairing := 1 << (first ^ 1)
@@ -947,6 +989,15 @@ func _plan_spawn() -> void:
 		spawns.append(Spawn.new(candidates[second], second_kind))
 
 
+func _pick_spawn_kind(pool: Array, slots: int) -> int:
+	var first := rng.randi_range(0, pool.size() - 1)
+	for offset in range(pool.size()):
+		var kind: int = pool[(first + offset) % pool.size()]
+		if _spawn_footprint(kind) <= slots:
+			return kind
+	return -1
+
+
 func _preferred_spawn_edges() -> int:
 	match _active_route(wave).get("spawn_axis", ""):
 		"horizontal": return HORIZONTAL_EDGES
@@ -957,12 +1008,16 @@ func _preferred_spawn_edges() -> int:
 func _pick_spawn_edge(candidates: Array[Vector2], kind: int, preferred: int, excluded_edge: int = -1) -> int:
 	var best_rank := -1
 	var valid: Array[int] = []
-	var radius := float(Catalog.enemy(kind).radius)
+	var beast := Catalog.enemy(kind)
+	var radius := float(beast.radius)
+	var escort_kind := int(beast.get("escort_kind", -1))
 	for edge in range(candidates.size()):
 		var point := candidates[edge]
 		if edge == excluded_edge or (excluded_edge >= 0 and point.distance_squared_to(candidates[excluded_edge]) < 85.0 * 85.0):
 			continue
 		if _terrain_contains(point, "roots", radius):
+			continue
+		if escort_kind >= 0 and _escort_positions(point, escort_kind).is_empty():
 			continue
 		var distant := point.distance_squared_to(player.position) >= SPAWN_CLEARANCE * SPAWN_CLEARANCE
 		if not distant and excluded_edge >= 0:
@@ -980,40 +1035,95 @@ func _update_spawns(delta: float) -> void:
 	_spawn_in -= delta
 	var boss_vulnerable := _is_boss_wave() and not enemies.is_empty() and enemies[0].vulnerable
 	if _spawn_in <= 0.0 and not boss_vulnerable:
-		var cap := 5 if _is_boss_wave() else 85
-		if enemies.size() + spawns.size() < cap:
-			_plan_spawn()
+		_plan_spawn()
 		_spawn_in = float(_wave_spec(wave).interval) * SPAWN_PRESSURE[difficulty_index] * rng.randf_range(0.8, 1.22)
 	for index in range(spawns.size() - 1, -1, -1):
 		var spawn := spawns[index]
 		spawn.left = maxf(0.0, spawn.left - delta)
 		if spawn.left <= 0.0 and not boss_vulnerable:
-			_spawn_enemy(spawn.position, spawn.kind)
 			spawns.remove_at(index)
+			_spawn_enemy(spawn.position, spawn.kind)
+
+
+func _spawn_footprint(kind: int) -> int:
+	return 3 if Catalog.enemy(kind).has("escort_kind") else 1
+
+
+func _available_spawn_slots() -> int:
+	var slots := (5 if _is_boss_wave() else 85) - enemies.size()
+	for spawn in spawns:
+		slots -= _spawn_footprint(spawn.kind)
+	return slots
 
 
 func _spawn_enemy(at: Vector2, kind: int) -> void:
+	if _spawn_footprint(kind) > _available_spawn_slots():
+		return
 	var beast := Catalog.enemy(kind)
-	enemies.append(Enemy.new(at, kind, beast))
+	var escort_kind := int(beast.get("escort_kind", -1))
+	var positions: Array[Vector2] = []
+	if escort_kind >= 0:
+		positions = _escort_positions(at, escort_kind)
+		if positions.is_empty():
+			return
+	var leader := Enemy.new(at, kind, beast)
+	enemies.append(leader)
+	for index in range(positions.size()):
+		var escort := Enemy.new(positions[index], escort_kind, Catalog.enemy(escort_kind))
+		escort.formation_leader = leader
+		escort.formation_side = -1.0 if index == 0 else 1.0
+		enemies.append(escort)
 	beast_encountered.emit(String(beast.id))
+	for _position in positions:
+		beast_encountered.emit(String(Catalog.enemy(escort_kind).id))
 
 
-func _find_target(distance: float) -> Enemy:
+func _escort_positions(at: Vector2, kind: int) -> Array[Vector2]:
+	var forward := at.direction_to(size * 0.5)
+	if forward.is_zero_approx():
+		forward = Vector2.DOWN
+	var beast := Catalog.enemy(kind)
+	var positions: Array[Vector2] = []
+	for side in [-1.0, 1.0]:
+		var position := _limit_player(at + forward * 23.0 + forward.orthogonal() * side * 36.0)
+		if _terrain_contains(position, "roots", float(beast.radius)):
+			return []
+		positions.append(position)
+	return positions
+
+
+func _find_target(distance: float, area: float = 0.0) -> Enemy:
 	var closest: Enemy
 	var sight := distance * (0.63 if _terrain_contains(player.position, "dust") else 1.0)
-	var closest_distance := sight * sight
+	var sight_squared := sight * sight
+	var closest_distance := sight_squared
+	var area_squared := area * area
+	var best_coverage := 0
 	for enemy in enemies:
 		if enemy.hp <= 0:
 			continue
 		var gap := player.position.distance_squared_to(enemy.position)
-		if gap > sight * sight or _blocking_root(player.position, enemy.position).has_area():
+		if gap > sight_squared or _blocking_root(player.position, enemy.position).has_area():
 			continue
 		if enemy.tier == "boss" and enemy.vulnerable:
 			return enemy
-		if gap <= closest_distance:
+		var coverage := 0
+		if area_squared > 0.0:
+			for neighbor in enemies:
+				if neighbor.hp > 0 and enemy.position.distance_squared_to(neighbor.position) <= area_squared:
+					coverage += 1
+		if coverage > best_coverage or (coverage == best_coverage and gap <= closest_distance):
 			closest = enemy
 			closest_distance = gap
+			best_coverage = coverage
 	return closest
+
+
+func _zone_radius(spec: Dictionary, family: String) -> float:
+	var radius := float(spec.radius) + _gear.amount("area", family)
+	if _terrain_contains(player.position, "roots", 40.0) or _terrain_contains(player.position, "fissure", 40.0):
+		radius += _gear.amount("hazard_area", family)
+	return radius
 
 
 func _fire(delta: float) -> void:
@@ -1038,7 +1148,8 @@ func _fire(delta: float) -> void:
 		var family := Equipment.family_of(id)
 		var level := weapon_levels[slot]
 		var reach := float(spec.range) + _gear.amount("range", family)
-		var target := _find_target(reach)
+		var area := _zone_radius(spec, family) if mode == "zone" else 0.0
+		var target := _find_target(reach, area if spec.get("target_cluster", false) else 0.0)
 		if target == null:
 			continue
 		var direction := player.position.direction_to(target.position)
@@ -1072,9 +1183,7 @@ func _fire(delta: float) -> void:
 			"zone":
 				var slow_bonus := player.slow + (0.6 if perk == "bramble_slow" and family == "bramble" else 0.0)
 				var zone := Zone.new(target.position, spec, power, slow_bonus)
-				zone.radius += _gear.amount("area", family)
-				if _terrain_contains(player.position, "roots", 40.0) or _terrain_contains(player.position, "fissure", 40.0):
-					zone.radius += _gear.amount("hazard_area", family)
+				zone.radius = area
 				zones.append(zone)
 			_:
 				_melee(spec, mode, direction, power, pierce, reach, family)
@@ -1276,11 +1385,13 @@ func _update_enemies(delta: float) -> void:
 
 
 func _move_enemy(enemy: Enemy, delta: float) -> void:
-	var toward_player := enemy.position.direction_to(player.position)
-	enemy.attack_time -= delta
 	var slow_factor := 0.55 if enemy.slowed > 0.0 else 1.0
 	if enemy.tier != "boss" and _terrain_contains(enemy.position, "mud"):
 		slow_factor *= 0.78
+	if enemy.formation_leader != null and _follow_formation(enemy, delta, slow_factor):
+		return
+	var toward_player := enemy.position.direction_to(player.position)
+	enemy.attack_time -= delta
 	match enemy.attack:
 		Attack.SEEK:
 			var distance := enemy.position.distance_to(player.position)
@@ -1323,6 +1434,39 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 					enemy.attack = Attack.SEEK
 					enemy.attack_time = 0.8 if enemy.tier == "boss" else 2.0
 					enemy.vulnerable = false
+
+
+func _follow_formation(escort: Enemy, delta: float, slow_factor: float) -> bool:
+	# Leaders enter the enemy list first, so both warnings use the same updated timer.
+	var leader := escort.formation_leader
+	if leader.hp <= 0:
+		escort.formation_leader = null
+		escort.attack = Attack.SEEK
+		escort.attack_time = 0.6
+		escort.attack_progress = 0.0
+		return false
+	if leader.attack == Attack.SEEK:
+		var forward := Vector2.from_angle(leader.angle)
+		var position := leader.position - forward * 19.0 + forward.orthogonal() * escort.formation_side * 36.0
+		var motion := (position - escort.position).limit_length(escort.speed * 1.25 * slow_factor * delta)
+		escort.position = _move_around_roots(escort.position, motion, escort.radius)
+		escort.angle = leader.angle
+		return true
+	if escort.attack == Attack.STRIKE:
+		var distance := _charge_speed(leader) * slow_factor * minf(delta, escort.attack_time)
+		escort.position = _move_around_roots(escort.position, escort.attack_direction * distance, escort.radius)
+	if leader.attack == Attack.RECOVER:
+		escort.formation_leader = null
+		escort.attack_progress = 0.0
+		_start_recovery(escort)
+		return true
+	escort.attack = leader.attack
+	escort.attack_direction = leader.attack_direction
+	escort.attack_progress = leader.attack_progress
+	escort.attack_time = leader.attack_time
+	escort.attack_range = leader.attack_range
+	escort.angle = leader.angle
+	return true
 
 
 func _attack_trigger_range(enemy: Enemy) -> float:
@@ -1445,10 +1589,11 @@ func _damage_player(enemy: Enemy, direction: Vector2) -> void:
 func _injure(damage: int, direction: Vector2, kind: int) -> void:
 	if player.invincible > 0.0 or phase != Phase.PLAY:
 		return
+	var incoming_damage := damage
 	if _heal_guard_available:
 		damage = roundi(float(damage) * 0.65)
 		_heal_guard_available = false
-	var armor := player.armor + _gear.on_hurt(_wave_elapsed, kind == -1, player.hp * 3 <= player.max_hp)
+	var armor := player.armor + _gear.on_hurt(_wave_elapsed, kind == -1, player.hp * 3 <= player.max_hp, incoming_damage)
 	if _cleave_guard_left > 0.0:
 		armor += 4
 	var lost := mini(player.hp, maxi(1, damage - armor))
@@ -1494,6 +1639,7 @@ func _write_checkpoint() -> void:
 		"materials": materials,
 		"wave_pickup_materials": wave_pickup_materials,
 		"camp_supply_materials": camp_supply_materials,
+		"mud_ward_prepared": mud_ward_prepared,
 		"weapons": weapons.duplicate(),
 		"equipment": {
 			"levels": weapon_levels.duplicate(),
@@ -1544,6 +1690,8 @@ func restore(data: Dictionary) -> bool:
 	var unknown := -1 if data.phase == Phase.CAMP else 0
 	wave_pickup_materials = data.get("wave_pickup_materials", unknown)
 	camp_supply_materials = data.get("camp_supply_materials", unknown)
+	mud_ward_prepared = data.get("mud_ward_prepared", false)
+	_mud_ward_active = false
 	weapons.assign(data.weapons)
 	weapon_levels.assign(data.equipment.levels)
 	_refresh_used = data.equipment.refresh_used
@@ -1619,6 +1767,8 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 		return false
 	if not _valid_trial_checkpoint(data, routes):
 		return false
+	if not data.get("mud_ward_prepared", false) is bool:
+		return false
 	if typeof(data.get("heal_available")) != TYPE_BOOL or typeof(data.get("weapons")) != TYPE_ARRAY or typeof(data.get("owned_items")) != TYPE_ARRAY or typeof(data.get("offers")) != TYPE_ARRAY:
 		return false
 	if data.weapons.size() != SLOT_COUNT or data.weapons.count("") == SLOT_COUNT or data.owned_items.size() > 60:
@@ -1630,9 +1780,11 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 		return false
 	var max_hp := int(Catalog.HUNTERS[data.selected_hunter].hp)
 	for id in data.owned_items:
-		if typeof(id) != TYPE_STRING or not Catalog.ITEMS.has(id):
+		if typeof(id) != TYPE_STRING:
 			return false
-		var item: Dictionary = Catalog.ITEMS[id]
+		var item := Catalog.item_data(id)
+		if item.is_empty() or item.stat == "mud_ward":
+			return false
 		if item.stat == "max_hp":
 			max_hp += int(item.value)
 	if data.hp <= 0 or data.hp > max_hp or not _valid_saved_route(data, routes):
@@ -1640,16 +1792,22 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 	if data.phase == Phase.PLAY:
 		return data.offers.is_empty() and not data.heal_available
 	if data.offers.is_empty():
-		return routes.has(data.wave + 1) and data.route_chosen_after == 0 and data.heal_available
+		return routes.has(data.wave + 1) and data.route_chosen_after == 0 and data.heal_available and not data.get("mud_ward_prepared", false)
 	if data.offers.size() != OFFER_COUNT:
 		return false
 	var seen := {}
+	var prepared := false
 	for offer in data.offers:
 		if not _valid_saved_offer(offer) or seen.has(offer.id):
 			return false
 		seen[offer.id] = true
-		if offer.purchased and offer.kind == "item" and offer.id not in data.owned_items and Catalog.ITEMS[offer.id].stat != "instant_heal":
-			return false
+		if offer.purchased and offer.kind == "item":
+			if not is_consumable_item(offer.id) and offer.id not in data.owned_items:
+				return false
+			if Catalog.item_data(offer.id).stat == "mud_ward":
+				prepared = true
+	if prepared != bool(data.get("mud_ward_prepared", false)):
+		return false
 	return not routes.has(data.wave + 1) or data.route_chosen_after == data.wave + 1
 
 
@@ -1768,5 +1926,5 @@ static func _valid_saved_offer(offer: Variant) -> bool:
 		return false
 	match offer.kind:
 		"weapon": return Catalog.WEAPONS.has(offer.id)
-		"item": return Catalog.ITEMS.has(offer.id)
+		"item": return not Catalog.item_data(offer.id).is_empty()
 	return false

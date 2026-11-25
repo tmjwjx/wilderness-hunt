@@ -101,7 +101,7 @@ const ENEMIES: Array[Dictionary] = [
 	{
 		"id": "charred_mane", "name": "焦鬃头兽", "behavior": "elite_dash", "tier": "elite", "art": 4,
 		"hp": 249, "speed": 98.0, "radius": 24.0, "damage": 30,
-		"color": Color("87422d"), "accent": Color("ec9d57"),
+		"color": Color("87422d"), "accent": Color("ec9d57"), "escort_kind": Kind.ASH_MANE,
 	},
 	{
 		"id": "copper_lizard", "name": "铜壳蜥", "behavior": "armor", "tier": "elite", "art": 5,
