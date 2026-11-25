@@ -8,12 +8,13 @@
 
 ## 回归检查
 
-先导入资源，再执行旱谷的内容、营地交易、波次和存档测试。
+先导入资源，再执行猎场、营地交易、波次、存档和模拟手柄测试。
 
 ```sh
 godot --headless --path godot --editor --import --quit
 godot --headless --path godot --script res://tests/first_hunt.gd
 godot --headless --path godot --script res://tests/world_hunt.gd
+godot --headless --path godot --script res://tests/controller_input.gd
 ```
 
 macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` 替换命令中的 `godot`。

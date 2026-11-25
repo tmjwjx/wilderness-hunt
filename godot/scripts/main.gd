@@ -24,6 +24,7 @@ var profile_path := "user://hunt_progress.cfg"
 var _confirmation := ConfirmationDialog.new()
 var _confirmed_action: Callable
 var _checkpoint_error := ""
+var _controller := -1
 var _result_recorded := false
 var _unlocks := PackedStringArray()
 var _last_health := Vector2i(-1, -1)
@@ -58,6 +59,10 @@ func _ready() -> void:
 	_saved_best = best
 	best_label.text = str(best)
 	progress.load_from(profile_path)
+	Input.joy_connection_changed.connect(_on_controller_connection)
+	var controllers := Input.get_connected_joypads()
+	if not controllers.is_empty():
+		_set_controller(controllers[0])
 	arena.attach(game)
 	game.phase_changed.connect(_on_phase_changed)
 	game.cue_played.connect(sound_bank.play)
@@ -111,9 +116,31 @@ func _physics_process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		_set_controller(event.device)
+	elif event is InputEventJoypadMotion and absf(event.axis_value) >= 0.35:
+		_set_controller(event.device)
+	elif (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed():
+		_set_controller(-1)
 	if event.is_action_pressed(&"pause_run") and game.phase in [Combat.Phase.PLAY, Combat.Phase.PAUSE, Combat.Phase.COLLECT]:
 		get_viewport().set_input_as_handled()
 		game.toggle_pause()
+
+
+func _set_controller(device: int) -> void:
+	if device == _controller:
+		return
+	_controller = device
+	var using_controller := device >= 0
+	home.set_controller_hints(using_controller)
+	%Controls.text = "左摇杆 / 方向键  移动      菜单键  暂停" if using_controller else "WASD / 方向键  移动      Esc  暂停"
+
+
+func _on_controller_connection(device: int, connected: bool) -> void:
+	if not connected and device == _controller:
+		_set_controller(-1)
+		if game.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
+			game.toggle_pause()
 
 
 func _notification(what: int) -> void:

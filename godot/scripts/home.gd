@@ -59,7 +59,14 @@ func sync_preferences(percent: int, fullscreen: bool) -> void:
 	_windowed.set_pressed_no_signal(not fullscreen)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+func set_controller_hints(enabled: bool) -> void:
+	$Menu/Navigation.text = "方向键或左摇杆  选择     A  确认" if enabled else "↑ ↓  选择     Enter  确认"
+	$Settings/SettingsKeys.text = "B  返回" if enabled else "Esc  返回"
+	$Guide/Rule1/Detail.text = "用左摇杆或方向键移动，绕开兽群。" if enabled else "WASD 或方向键移动，绕开兽群。"
+	$Guide/Rule4/Detail.text = "按手柄菜单键暂停战斗。" if enabled else "按 Esc 或 P 暂停战斗。"
+
+
+func _unhandled_input(event: InputEvent) -> void:
 	if visible and not _menu.visible and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_back()

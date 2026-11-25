@@ -10,12 +10,12 @@ enum Kind {
 const ENEMIES: Array[Dictionary] = [
 	{
 		"name": "斑纹豹", "behavior": "leap", "tier": "normal", "art": 1,
-		"hp": 36, "speed": 119.0, "radius": 13.0, "damage": 14,
+		"hp": 34, "speed": 114.0, "radius": 13.0, "damage": 12,
 		"color": Color("b08547"), "accent": Color("51401f"),
 	},
 	{
 		"name": "树根猿", "behavior": "throw", "tier": "normal", "art": 0,
-		"hp": 57, "speed": 78.0, "radius": 17.0, "damage": 13,
+		"hp": 52, "speed": 78.0, "radius": 17.0, "damage": 11,
 		"color": Color("7c5943"), "accent": Color("d0b17a"),
 	},
 	{
@@ -117,12 +117,12 @@ const ENEMIES: Array[Dictionary] = [
 
 # Stage durations follow the sixteen-wave plan. Repeated kinds weight the spawn draw.
 const FOREST_WAVES: Array[Dictionary] = [
-	{"seconds": 45.0, "interval": 1.26, "pool": [Kind.BADGER, Kind.BADGER, Kind.LEOPARD]},
-	{"seconds": 45.0, "interval": 1.21, "pool": [Kind.BADGER, Kind.LEOPARD, Kind.ROOT_APE]},
-	{"seconds": 45.0, "interval": 1.12, "pool": [Kind.BADGER, Kind.BADGER, Kind.LEOPARD, Kind.ROOT_APE]},
-	{"seconds": 45.0, "interval": 1.06, "pool": [Kind.SPIKETAIL, Kind.BADGER, Kind.LEOPARD, Kind.ROOT_APE]},
-	{"seconds": 55.0, "interval": 1.02, "pool": [Kind.LEOPARD, Kind.LEOPARD, Kind.SPIKETAIL, Kind.BADGER, Kind.ROOT_APE]},
-	{"seconds": 55.0, "interval": 0.98, "pool": [Kind.ROOT_APE, Kind.ROOT_APE, Kind.BADGER, Kind.LEOPARD, Kind.SPIKETAIL]},
+	{"seconds": 45.0, "interval": 1.40, "pool": [Kind.BADGER]},
+	{"seconds": 45.0, "interval": 1.33, "pool": [Kind.BADGER, Kind.BADGER, Kind.BADGER, Kind.LEOPARD]},
+	{"seconds": 45.0, "interval": 1.26, "pool": [Kind.BADGER, Kind.BADGER, Kind.BADGER, Kind.LEOPARD, Kind.ROOT_APE]},
+	{"seconds": 45.0, "interval": 1.16, "pool": [Kind.SPIKETAIL, Kind.BADGER, Kind.BADGER, Kind.LEOPARD, Kind.ROOT_APE]},
+	{"seconds": 55.0, "interval": 1.10, "pool": [Kind.LEOPARD, Kind.SPIKETAIL, Kind.BADGER, Kind.BADGER, Kind.ROOT_APE]},
+	{"seconds": 55.0, "interval": 1.04, "pool": [Kind.ROOT_APE, Kind.BADGER, Kind.BADGER, Kind.LEOPARD, Kind.SPIKETAIL]},
 	{"seconds": 55.0, "interval": 0.94, "pool": [Kind.BADGER, Kind.BADGER, Kind.LEOPARD, Kind.ROOT_APE, Kind.SPIKETAIL, Kind.BRANCH_LEOPARD]},
 	{"seconds": 55.0, "interval": 0.90, "pool": [Kind.LEOPARD, Kind.BADGER, Kind.ROOT_APE, Kind.SPIKETAIL, Kind.BRANCH_LEOPARD]},
 	{"seconds": 65.0, "interval": 0.86, "pool": [Kind.ROOT_APE, Kind.ROOT_APE, Kind.LEOPARD, Kind.BADGER, Kind.SPIKETAIL, Kind.LONG_ARM_APE]},
