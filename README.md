@@ -58,4 +58,15 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 将测试 ZIP 与清单放在同一目录，在目标系统用 `python3 tools/verify_desktop_launch.py "<构建清单>"` 复跑独立启动检查。Windows 可用 `py -3` 替换 `python3`。两端都使用新建的隔离档案，结果标明无窗口模式。当前 Mac 候选包采用本地临时签名，按对外发行渠道另行验收签名、公证和安装。
 
+## 商店实拍
+
+在 Mac 使用与清单一致的 Godot 编辑器，从编号候选包的应用目录录制素材。命令会打开原生游戏窗口，在独立档案中运行，输出 1080p 截图、MP4 实录和记录候选包及素材指纹的清单。
+
+```sh
+python3 tools/capture_release_media.py --godot "<编辑器可执行文件>" \
+  --manifest "<应用旁的构建清单>" --output "<新素材目录>"
+```
+
+通过 `--check` 可以无窗口复跑取景场景和实际游戏流程，输出场景检查记录。
+
 音乐的原始音轨随源码提交。需要重制时运行 `python3 tools/generate_music.py`，然后在 Godot 重新导入。
