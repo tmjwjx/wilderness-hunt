@@ -7,6 +7,7 @@ const HomeScreen = preload("res://scripts/home.gd")
 const CampView = preload("res://scripts/camp_view.gd")
 const HunterSelect = preload("res://scripts/hunter_select.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Ui = preload("res://scripts/hunt_ui.gd")
 const RunStore = preload("res://scripts/run_store.gd")
 const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Localization = preload("res://scripts/localization.gd")
@@ -23,7 +24,7 @@ var preferences_path := "user://settings.cfg"
 var hunt_path := "user://active_hunt.cfg"
 var profile_path := "user://hunt_progress.cfg"
 var tutorial_path := "user://tutorial_seen.cfg"
-var _confirmation := ConfirmationDialog.new()
+var _confirmation := Ui.confirmation_dialog()
 var _confirmed_action: Callable
 var _checkpoint_error := ""
 var _saved_hunt: Dictionary = {}

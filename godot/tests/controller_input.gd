@@ -55,6 +55,7 @@ func verify() -> void:
 	Input.joy_connection_changed.emit(DEVICE, false)
 	_check(scene.game.phase == Combat.Phase.PAUSE and scene._controller == -1, "disconnection pauses and restores keyboard hints")
 	await _verify_camp_abilities(scene)
+	await _verify_confirmation_focus(scene)
 
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
@@ -115,13 +116,51 @@ func _verify_camp_abilities(scene: Control) -> void:
 
 
 func _click(position: Vector2) -> void:
+	var window_position := position * Vector2(root.size) / Vector2(root.content_scale_size)
 	for pressed: bool in [true, false]:
 		var event := InputEventMouseButton.new()
-		event.position = position
-		event.global_position = position
+		event.position = window_position
+		event.global_position = window_position
 		event.button_index = MOUSE_BUTTON_LEFT
 		event.pressed = pressed
-		root.push_input(event, true)
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+func _verify_confirmation_focus(scene: Control) -> void:
+	var camp = scene.camp
+	var game: Combat = scene.game
+	var next_wave := camp._footer.get_child(-1) as Button
+	var sale_button := camp._resource_sell_buttons["material_bag"] as Button
+	var balance := game.materials
+	sale_button.grab_focus()
+	_button(JOY_BUTTON_A)
+	await _click_outside(next_wave)
+	_check(camp._sell_dialog.visible and camp._sell_dialog.has_focus(), "an outside click returns focus to the sale confirmation")
+	_button(JOY_BUTTON_B)
+	await process_frame
+	_check(not camp._sell_dialog.visible and game.phase == Combat.Phase.CAMP
+		and game.materials == balance and game.owned_items.has("material_bag"), "B cancels the sale without changing the hunt")
+	await process_frame
+	next_wave.pressed.emit()
+	_button(JOY_BUTTON_START)
+	var end := scene.get_node("%EndRun") as Button
+	end.grab_focus()
+	_button(JOY_BUTTON_A)
+	var saved := Store.read(scene.hunt_path)
+	scene._confirmation.get_cancel_button().grab_focus()
+	await _click_outside(scene.pause_button)
+	_check(scene._confirmation.visible and scene._confirmation.has_focus(), "an outside click returns focus to the end hunt confirmation")
+	_button(JOY_BUTTON_B)
+	await process_frame
+	_check(not scene._confirmation.visible and game.phase == Combat.Phase.PAUSE
+		and Store.read(scene.hunt_path) == saved, "B leaves the paused hunt and its checkpoint intact")
+
+
+func _click_outside(control: Control) -> void:
+	_click(control.get_global_rect().get_center())
+	await process_frame
+	await process_frame
 
 
 func _button(index: JoyButton) -> void:

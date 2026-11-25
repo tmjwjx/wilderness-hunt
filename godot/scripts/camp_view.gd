@@ -123,7 +123,7 @@ func _ready() -> void:
 	_footer.add_theme_constant_override(&"separation", 12)
 	layout.add_child(_footer)
 	_build_abilities_overlay()
-	_sell_dialog = ConfirmationDialog.new()
+	_sell_dialog = Ui.confirmation_dialog()
 	_sell_dialog.confirmed.connect(_confirm_sell)
 	_sell_dialog.canceled.connect(_cancel_sell)
 	_sell_dialog.window_input.connect(_sale_input)
