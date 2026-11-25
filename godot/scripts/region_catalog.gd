@@ -20,8 +20,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "spiketail", "name": "刺尾兽", "behavior": "armor", "tier": "normal", "art": 2,
+		"advice": "尾部会预告扇形横扫。从侧面绕向头部，避开厚甲和尾巴。",
 		"hp": 104, "speed": 67.0, "radius": 22.0, "damage": 21,
-		"color": Color("657237"), "accent": Color("a7a760"),
+		"color": Color("657237"), "accent": Color("a7a760"), "rear_swipe": true,
 	},
 	{
 		"id": "badger", "name": "尖耳獾", "behavior": "chase", "tier": "normal", "art": 3,
@@ -65,8 +66,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "turning_croc", "name": "翻泥鳄", "behavior": "elite_leap", "tier": "elite", "art": 5,
+		"advice": "先扑向落点，再转身扫尾。从落点侧方撤离，等尾扫过后还击。",
 		"hp": 246, "speed": 76.0, "radius": 29.0, "damage": 28,
-		"color": Color("495d41"), "accent": Color("c2bf80"),
+		"color": Color("495d41"), "accent": Color("c2bf80"), "landing_swipe": true,
 	},
 	{
 		"id": "cheek_frog", "name": "大颊蛙", "behavior": "elite_throw", "tier": "elite", "art": 4,
@@ -90,8 +92,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "lava_lizard", "name": "熔壳蜥", "behavior": "armor", "tier": "normal", "art": 2,
+		"advice": "受到重创后会短暂缩身。亮弧标出护壳，绕到露出的背后或等它舒展。",
 		"hp": 114, "speed": 71.0, "radius": 23.0, "damage": 22,
-		"color": Color("75594e"), "accent": Color("c78452"),
+		"color": Color("75594e"), "accent": Color("c78452"), "shell_duration": 0.78,
 	},
 	{
 		"id": "rock_sheep", "name": "岩腹羊", "behavior": "chase", "tier": "normal", "art": 3,
@@ -105,8 +108,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "copper_lizard", "name": "铜壳蜥", "behavior": "armor", "tier": "elite", "art": 5,
+		"advice": "受到重创后全身缩入硬壳。先清旁边的小兽，等亮环消失再集中打击。",
 		"hp": 322, "speed": 63.0, "radius": 29.0, "damage": 31,
-		"color": Color("91634b"), "accent": Color("d49e66"),
+		"color": Color("91634b"), "accent": Color("d49e66"), "shell_duration": 1.10,
 	},
 	{
 		"id": "ash_giant", "name": "灰脊巨兽", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "eruption",

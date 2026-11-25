@@ -32,6 +32,10 @@ const TRIAL_SECONDS_LIMIT := 604800.0
 const DIFFICULTY_COUNT := 3
 const ELITE_AFTER := [7, 5, 3]
 const SPAWN_PRESSURE := [1.0, 0.84, 0.69]
+const SHELL_OPEN_TIME := 1.65
+const SHELL_TRIGGER_DAMAGE := 10
+const ARMOR_FACING_DOT := 0.55
+const REAR_SWIPE_ARC := PI * 0.78
 
 
 class Player:
@@ -83,6 +87,11 @@ class Enemy:
 	var attack_count := 0
 	var formation_leader: Enemy
 	var formation_side := 0.0
+	var rear_swipe: bool
+	var landing_swipe: bool
+	var shell_duration: float
+	var shell_guard := 0.0
+	var shell_rearm := 0.0
 
 	func _init(at: Vector2, type: int, spec: Dictionary) -> void:
 		position = at
@@ -95,6 +104,9 @@ class Enemy:
 		behavior = String(spec.behavior)
 		tier = String(spec.get("tier", "normal"))
 		boss_pattern = String(spec.get("boss_pattern", ""))
+		rear_swipe = bool(spec.get("rear_swipe", false))
+		landing_swipe = bool(spec.get("landing_swipe", false))
+		shell_duration = float(spec.get("shell_duration", 0.0))
 		attack_time = 1.15 if tier == "boss" else 0.6
 
 
@@ -111,7 +123,6 @@ class Spawn:
 class Projectile:
 	var position: Vector2
 	var velocity: Vector2
-	var origin: Vector2
 	var damage: int
 	var passes: int
 	var radius: float
@@ -125,7 +136,6 @@ class Projectile:
 
 	func _init(at: Vector2, direction: Vector2, power: int, hits: int, reach: float, size: float, speed: float = 695.0) -> void:
 		position = at
-		origin = at
 		velocity = direction * speed
 		damage = power
 		passes = hits
@@ -143,6 +153,31 @@ class Drop:
 		amount = value
 
 
+class MeleeStrike:
+	var mode: String
+	var family: String
+	var direction: Vector2
+	var power: int
+	var pierce: int
+	var reach: float
+	var arc: float
+	var width: float
+	var push: float
+	var left := 0.0
+	var impact_origin := Vector2.ZERO
+
+	func _init(spec: Dictionary, weapon_family: String, aim: Vector2, damage: int, passes: int, distance: float) -> void:
+		mode = String(spec.mode)
+		family = weapon_family
+		direction = aim
+		power = damage
+		pierce = passes
+		reach = distance
+		arc = float(spec.get("arc", TAU if mode == "slam" else 2.25))
+		width = float(spec.radius)
+		push = float(spec.get("push", 18.0 if mode == "slam" else 0.0))
+
+
 class Zone:
 	var position: Vector2
 	var radius: float
@@ -152,6 +187,8 @@ class Zone:
 	var slow: float
 	var interval: float
 	var cooldown := 0.0
+	var dormant: bool
+	var arming: float
 
 	func _init(at: Vector2, spec: Dictionary, power: int, slow_bonus: float) -> void:
 		position = at
@@ -161,6 +198,10 @@ class Zone:
 		damage = power
 		slow = float(spec.slow) + slow_bonus
 		interval = float(spec.get("tick", 0.4))
+		arming = float(spec.get("arm_delay", 0.0))
+		dormant = arming > 0.0
+		if dormant:
+			left = 2.2
 
 
 var phase := Phase.TITLE
@@ -194,6 +235,7 @@ var hazards: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 
 var _weapon_cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var _pending_strikes: Array[MeleeStrike] = []
 var _checkpoint: Dictionary = {}
 var _route_chosen_after := 0
 var _chosen_route := -1
@@ -312,8 +354,9 @@ func set_size(new_size: Vector2) -> void:
 	for bodies in [enemies, spawns, projectiles, drops, zones]:
 		for body in bodies:
 			body.position *= scale
-	for projectile in projectiles:
-		projectile.origin *= scale
+	for strike in _pending_strikes:
+		if strike.mode == "aftershock":
+			strike.impact_origin *= scale
 	for enemy in enemies:
 		enemy.attack_target *= scale
 	for hazard in hazards:
@@ -569,6 +612,7 @@ func step(delta: float, move: Vector2) -> void:
 		spawns.clear()
 		projectiles.clear()
 		zones.clear()
+		_pending_strikes.clear()
 		seconds_left = COLLECT_TIME
 		_set_phase(Phase.COLLECT)
 
@@ -613,6 +657,7 @@ func _clear_field() -> void:
 	enemies.clear()
 	spawns.clear()
 	projectiles.clear()
+	_pending_strikes.clear()
 	drops.clear()
 	zones.clear()
 	hazards.clear()
@@ -1092,13 +1137,13 @@ func _escort_positions(at: Vector2, kind: int) -> Array[Vector2]:
 	return positions
 
 
-func _find_target(distance: float, area: float = 0.0) -> Enemy:
+func _find_target(distance: float, targeting: String, radius: float) -> Enemy:
 	var closest: Enemy
 	var sight := distance * (0.63 if _terrain_contains(player.position, "dust") else 1.0)
 	var sight_squared := sight * sight
 	var closest_distance := sight_squared
-	var area_squared := area * area
-	var best_coverage := 0
+	var best_priority := -INF
+	var binary_priority := targeting == "aligned" or targeting == "isolated"
 	for enemy in enemies:
 		if enemy.hp <= 0:
 			continue
@@ -1107,16 +1152,54 @@ func _find_target(distance: float, area: float = 0.0) -> Enemy:
 			continue
 		if enemy.tier == "boss" and enemy.vulnerable:
 			return enemy
-		var coverage := 0
-		if area_squared > 0.0:
-			for neighbor in enemies:
-				if neighbor.hp > 0 and enemy.position.distance_squared_to(neighbor.position) <= area_squared:
-					coverage += 1
-		if coverage > best_coverage or (coverage == best_coverage and gap <= closest_distance):
+		if binary_priority and best_priority == 1.0 and gap > closest_distance:
+			continue
+		var priority := 0.0 if targeting.is_empty() else _target_priority(enemy, targeting, sight, radius)
+		if priority > best_priority or (priority == best_priority and gap <= closest_distance):
 			closest = enemy
 			closest_distance = gap
-			best_coverage = coverage
+			best_priority = priority
 	return closest
+
+
+func _target_priority(enemy: Enemy, targeting: String, sight: float, radius: float) -> float:
+	match targeting:
+		"tough", "armored":
+			if enemy.tier == "boss":
+				return 0.0
+			return INF if targeting == "armored" and enemy.behavior == "armor" else float(enemy.max_hp)
+		"fast":
+			return enemy.speed
+		"isolated":
+			for neighbor in enemies:
+				if neighbor != enemy and neighbor.hp > 0 and enemy.position.distance_squared_to(neighbor.position) <= 72.0 * 72.0:
+					return 0.0
+			return 1.0
+		"aligned":
+			var direction := player.position.direction_to(enemy.position)
+			if direction.is_zero_approx():
+				return 0.0
+			for neighbor in enemies:
+				if neighbor == enemy or neighbor.hp <= 0:
+					continue
+				var offset := neighbor.position - player.position
+				var along := offset.dot(direction)
+				if along <= 0.0:
+					continue
+				var cross := offset.cross(direction)
+				var past_end := maxf(0.0, along - sight)
+				var hit_radius := radius + neighbor.radius
+				var closest := player.position + direction * minf(along, sight)
+				if cross * cross + past_end * past_end <= hit_radius * hit_radius and not _blocking_root(player.position, closest).has_area():
+					return 1.0
+		"cluster":
+			var coverage := 0.0
+			var radius_squared := radius * radius
+			for neighbor in enemies:
+				if neighbor.hp > 0 and enemy.position.distance_squared_to(neighbor.position) <= radius_squared:
+					coverage += 1.0
+			return coverage
+	return 0.0
 
 
 func _zone_radius(spec: Dictionary, family: String) -> float:
@@ -1127,6 +1210,7 @@ func _zone_radius(spec: Dictionary, family: String) -> float:
 
 
 func _fire(delta: float) -> void:
+	_update_pending_strikes(delta)
 	var perk := _hunter_perk()
 	var haste := player.attack_speed
 	if perk == "varied_kit":
@@ -1149,7 +1233,7 @@ func _fire(delta: float) -> void:
 		var level := weapon_levels[slot]
 		var reach := float(spec.range) + _gear.amount("range", family)
 		var area := _zone_radius(spec, family) if mode == "zone" else 0.0
-		var target := _find_target(reach, area if spec.get("target_cluster", false) else 0.0)
+		var target := _find_target(reach, String(spec.get("targeting", "")), area if mode == "zone" else float(spec.radius))
 		if target == null:
 			continue
 		var direction := player.position.direction_to(target.position)
@@ -1186,7 +1270,7 @@ func _fire(delta: float) -> void:
 				zone.radius = area
 				zones.append(zone)
 			_:
-				_melee(spec, mode, direction, power, pierce, reach, family)
+				_attack_melee(spec, direction, power, pierce, reach, family)
 				if family == "axe":
 					_gap_ready = false
 		var speed_bonus := 1.2 if perk == "moving_shot" and mode == "projectile" and _move.length_squared() > 0.10 else 1.0
@@ -1194,46 +1278,87 @@ func _fire(delta: float) -> void:
 		cue_played.emit(&"shot")
 
 
-func _melee(spec: Dictionary, mode: String, direction: Vector2, power: int, pierce: int, reach: float, family: String) -> void:
+func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String) -> void:
+	var strike := MeleeStrike.new(spec, family, direction, power, pierce, reach)
 	var trail_bonus := 0.55 if family == "axe" and _gap_ready else 0.0
-	var arc := minf(TAU, float(spec.get("arc", TAU if mode == "slam" else 2.25)) + _gear.amount("angle", family) + trail_bonus)
-	var dual := bool(spec.get("dual", false))
+	strike.arc = minf(TAU, strike.arc + _gear.amount("angle", family) + trail_bonus)
+	strike.width += _gear.amount("area", family)
+	strike.push += _gear.amount("push", family)
+	if _hunter_perk() == "hammer_shove" and family == "hammer":
+		strike.push *= 1.5
+	var origin := player.position
+	var landed := _melee(strike, origin)
+	if spec.has("backswing") and landed:
+		strike.direction = -direction
+		strike.left = float(spec.backswing)
+		if not _melee_targets(strike, origin).is_empty():
+			_pending_strikes.append(strike)
+	elif landed and spec.has("aftershock"):
+		strike.mode = "aftershock"
+		strike.left = float(spec.aftershock)
+		strike.power = maxi(1, roundi(power * 0.4))
+		strike.reach += float(spec.aftershock_range) - float(spec.range)
+		strike.push = 0.0
+		strike.impact_origin = origin
+		_pending_strikes.append(strike)
+
+
+func _update_pending_strikes(delta: float) -> void:
+	var index := 0
+	while index < _pending_strikes.size():
+		var strike := _pending_strikes[index]
+		strike.left -= delta
+		if strike.left > 0.0:
+			index += 1
+			continue
+		_pending_strikes.remove_at(index)
+		var origin := strike.impact_origin if strike.mode == "aftershock" else player.position
+		_melee(strike, origin)
+		if strike.mode != "aftershock":
+			cue_played.emit(&"shot")
+
+
+func _melee_targets(strike: MeleeStrike, origin: Vector2) -> Array[Enemy]:
+	var direction := strike.direction
+	var linear := strike.mode == "pierce" or strike.mode == "strip"
+	var reach_squared := strike.reach * strike.reach
+	var facing_limit := cos(strike.arc * 0.5)
 	var hits: Array[Enemy] = []
 	for enemy in enemies:
-		var offset := enemy.position - player.position
-		if offset.length_squared() > reach * reach or enemy.hp <= 0 or _blocking_root(player.position, enemy.position).has_area():
+		var offset := enemy.position - origin
+		if offset.length_squared() > reach_squared or enemy.hp <= 0:
 			continue
-		if mode == "pierce":
-			if offset.dot(direction) >= 0.0 and absf(offset.cross(direction)) <= float(spec.radius) + _gear.amount("area", family) + enemy.radius:
-				hits.append(enemy)
-		elif arc >= TAU or offset.is_zero_approx() or _in_swing(offset, direction, arc, dual):
+		var in_shape := offset.dot(direction) >= 0.0 and absf(offset.cross(direction)) <= strike.width + enemy.radius if linear else (
+			strike.arc >= TAU or offset.is_zero_approx() or offset.normalized().dot(direction) >= facing_limit
+		)
+		if in_shape and not _blocking_root(origin, enemy.position).has_area():
 			hits.append(enemy)
+	return hits
+
+
+func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
+	var hits := _melee_targets(strike, origin)
+	var mode := strike.mode
+	var family := strike.family
 	if mode == "pierce":
-		var origin := player.position
 		hits.sort_custom(func(a: Enemy, b: Enemy): return a.position.distance_squared_to(origin) < b.position.distance_squared_to(origin))
-		hits.resize(mini(hits.size(), 1 + pierce))
-		arc = 0.0
+		hits.resize(mini(hits.size(), 1 + strike.pierce))
+	var aftershock := mode == "aftershock"
+	var armor_breaking := not aftershock and family in ["spear", "hammer"]
+	var shatter := 0.0 if aftershock else _gear.amount("shatter", family)
 	for enemy in hits:
-		_hit_enemy(enemy, power, player.position, family in ["spear", "hammer"])
+		_hit_enemy(enemy, strike.power, origin, armor_breaking, not aftershock)
 		if enemy.hp > 0:
-			enemy.fracture = maxf(enemy.fracture, _gear.amount("shatter", family))
+			enemy.fracture = maxf(enemy.fracture, shatter)
 		if family == "axe" and enemy.hp == 0:
 			metrics.sweep_kills += 1
 			if _hunter_perk() == "cleave_guard":
 				_cleave_guard_left = 0.85
-		var push := _gear.amount("push", family) + float(spec.get("push", 18.0 if mode == "slam" else 0.0))
-		if _hunter_perk() == "hammer_shove" and family == "hammer":
-			push *= 1.5
-		if push > 0.0 and enemy.tier != "boss":
-			enemy.position = _move_around_roots(enemy.position, player.position.direction_to(enemy.position) * push, enemy.radius)
-	melee_swing.emit(player.position, direction.angle(), reach, arc, mode)
-	if dual:
-		melee_swing.emit(player.position, direction.angle() + PI, reach, arc, mode)
-
-
-func _in_swing(offset: Vector2, direction: Vector2, arc: float, dual: bool) -> bool:
-	var facing := offset.normalized().dot(direction)
-	return (absf(facing) if dual else facing) >= cos(arc * 0.5)
+		if strike.push > 0.0 and enemy.tier != "boss":
+			enemy.position = _move_around_roots(enemy.position, origin.direction_to(enemy.position) * strike.push, enemy.radius)
+	var shape := strike.width if mode == "strip" else (0.0 if mode == "pierce" else strike.arc)
+	melee_swing.emit(origin, strike.direction.angle(), strike.reach, shape, mode)
+	return not hits.is_empty()
 
 
 func _update_projectiles(delta: float) -> void:
@@ -1261,9 +1386,10 @@ func _update_projectiles(delta: float) -> void:
 				hits.append(enemy)
 		if hits.size() > 1:
 			hits.sort_custom(func(a: Enemy, b: Enemy): return from.distance_squared_to(a.position) < from.distance_squared_to(b.position))
+		var incoming := projectile.velocity.normalized()
 		for enemy in hits:
 			var damage := roundi(projectile.damage * (1.0 + projectile.slow_damage)) if enemy.slowed > 0.0 else projectile.damage
-			_hit_enemy(enemy, damage, projectile.origin)
+			_hit_enemy(enemy, damage, enemy.position - incoming)
 			if enemy.hp > 0 and projectile.burn > 0:
 				enemy.burn_damage = maxi(enemy.burn_damage, projectile.burn)
 				enemy.burn_left = 1.5
@@ -1304,31 +1430,52 @@ func _update_zones(delta: float) -> void:
 	for index in range(zones.size() - 1, -1, -1):
 		var zone := zones[index]
 		zone.left -= delta
-		zone.cooldown -= delta
 		if zone.left <= 0.0:
 			zones.remove_at(index)
 			continue
+		if zone.dormant:
+			zone.arming -= delta
+			if zone.arming > 0.0:
+				continue
+			for enemy in enemies:
+				if enemy.hp > 0 and enemy.position.distance_squared_to(zone.position) <= zone.radius * zone.radius:
+					zone.dormant = false
+					zone.left = zone.duration
+					break
+			if zone.dormant:
+				continue
+		else:
+			zone.cooldown -= delta
 		if zone.cooldown > 0.0:
 			continue
 		zone.cooldown += zone.interval
 		for enemy in enemies:
 			if enemy.hp > 0 and enemy.position.distance_squared_to(zone.position) <= zone.radius * zone.radius:
-				_hit_enemy(enemy, zone.damage, zone.position)
+				_hit_enemy(enemy, zone.damage, zone.position, false, false)
 				if enemy.tier != "boss":
 					enemy.slowed = maxf(enemy.slowed, zone.slow)
 
 
-func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = false) -> void:
+func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = false, direct: bool = true) -> void:
 	var damage := roundi(float(power) * (1.0 + enemy.fracture))
 	enemy.fracture = 0.0
-	var frontal := enemy.position.direction_to(origin).dot(Vector2.from_angle(enemy.angle)) >= 0.55
 	if enemy.tier == "boss":
 		damage = roundi(damage * (1.5 if enemy.vulnerable else 0.32))
-	elif enemy.behavior == "armor" and frontal and not breaks_armor:
+	elif not breaks_armor and enemy.behavior == "armor" and _blocks_armor_hit(enemy, origin):
 		damage = roundi(damage * 0.48)
 	enemy.hp = maxi(0, enemy.hp - maxi(1, damage))
 	enemy.hit = 0.085
+	if direct and not breaks_armor and damage >= SHELL_TRIGGER_DAMAGE and enemy.hp > 0 and enemy.shell_duration > 0.0 and enemy.shell_rearm <= 0.0:
+		enemy.shell_guard = enemy.shell_duration
+		enemy.shell_rearm = enemy.shell_duration + SHELL_OPEN_TIME
 	impact.emit(enemy.position, enemy.kind, enemy.hp == 0)
+
+
+func _blocks_armor_hit(enemy: Enemy, origin: Vector2) -> bool:
+	var facing := enemy.position.direction_to(origin).dot(Vector2.from_angle(enemy.angle))
+	if enemy.shell_duration > 0.0:
+		return enemy.shell_guard > 0.0 and (enemy.tier == "elite" or facing >= ARMOR_FACING_DOT)
+	return (-facing if enemy.rear_swipe else facing) >= ARMOR_FACING_DOT
 
 
 func _remove_defeated() -> void:
@@ -1357,6 +1504,9 @@ func _update_enemies(delta: float) -> void:
 	for enemy in enemies:
 		enemy.hit = maxf(0.0, enemy.hit - delta)
 		enemy.slowed = maxf(0.0, enemy.slowed - delta)
+		if enemy.shell_rearm > 0.0:
+			enemy.shell_guard = maxf(0.0, enemy.shell_guard - delta)
+			enemy.shell_rearm = maxf(0.0, enemy.shell_rearm - delta)
 		_move_enemy(enemy, delta)
 		if phase != Phase.PLAY:
 			return
@@ -1388,6 +1538,8 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 	var slow_factor := 0.55 if enemy.slowed > 0.0 else 1.0
 	if enemy.tier != "boss" and _terrain_contains(enemy.position, "mud"):
 		slow_factor *= 0.78
+	if enemy.shell_guard > 0.0:
+		slow_factor *= 0.6
 	if enemy.formation_leader != null and _follow_formation(enemy, delta, slow_factor):
 		return
 	var toward_player := enemy.position.direction_to(player.position)
@@ -1396,14 +1548,15 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 		Attack.SEEK:
 			var distance := enemy.position.distance_to(player.position)
 			var trigger := _attack_trigger_range(enemy)
-			if trigger > 0.0 and enemy.attack_time <= 0.0 and distance <= trigger:
+			if trigger > 0.0 and enemy.attack_time <= 0.0 and distance <= trigger and _can_wind_up(enemy, toward_player):
 				_start_windup(enemy, toward_player)
 				return
 			var direction := _steer_enemy(enemy)
 			if enemy.behavior in ["throw", "elite_throw"] and distance < 210.0:
 				direction = -toward_player
 			if enemy.behavior == "armor":
-				enemy.angle = rotate_toward(enemy.angle, toward_player.angle(), delta * 2.1)
+				if enemy.shell_guard <= 0.0:
+					enemy.angle = rotate_toward(enemy.angle, toward_player.angle(), delta * 2.1)
 			else:
 				enemy.angle = toward_player.angle()
 			enemy.position = _move_around_roots(enemy.position, direction * enemy.speed * slow_factor * delta, enemy.radius)
@@ -1478,9 +1631,15 @@ func _attack_trigger_range(enemy: Enemy) -> float:
 		return 290.0
 	if enemy.behavior in ["dash", "elite_dash"]:
 		return 210.0
+	if enemy.rear_swipe:
+		return 95.0
 	if enemy.tier == "elite" and enemy.behavior == "armor":
 		return 125.0
 	return 0.0
+
+
+func _can_wind_up(enemy: Enemy, toward_player: Vector2) -> bool:
+	return not enemy.rear_swipe or -Vector2.from_angle(enemy.angle).dot(toward_player) >= cos(REAR_SWIPE_ARC * 0.5)
 
 
 func _windup_duration(enemy: Enemy) -> float:
@@ -1501,7 +1660,10 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 	enemy.vulnerable = false
 	enemy.attack_progress = 0.001
 	enemy.attack_direction = direction if not direction.is_zero_approx() else Vector2.from_angle(enemy.angle)
-	enemy.angle = enemy.attack_direction.angle()
+	if enemy.rear_swipe:
+		enemy.attack_direction = -Vector2.from_angle(enemy.angle)
+	else:
+		enemy.angle = enemy.attack_direction.angle()
 	enemy.attack_arc = 0.0
 	enemy.attack_is_ground = false
 	enemy.attack_lands = false
@@ -1514,6 +1676,13 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 		enemy.charge_remaining = 1 if enemy.behavior in ["elite_dash", "elite_throw", "elite_leap"] else 0
 	if enemy.tier == "boss":
 		_plan_boss_attack(enemy, chained)
+	elif enemy.rear_swipe:
+		enemy.attack_arc = REAR_SWIPE_ARC
+		enemy.attack_range = 103.0
+	elif enemy.landing_swipe and chained:
+		enemy.angle += PI
+		enemy.attack_arc = PI * 0.86
+		enemy.attack_range = 115.0
 	elif enemy.behavior in ["throw", "elite_throw", "leap", "elite_leap"]:
 		enemy.attack_is_ground = true
 		enemy.attack_lands = enemy.behavior in ["leap", "elite_leap"]
@@ -1615,6 +1784,7 @@ func _record_survived_heal() -> void:
 
 func _finish(outcome: Phase, cue: StringName) -> void:
 	_checkpoint.clear()
+	_pending_strikes.clear()
 	phase = outcome
 	phase_changed.emit()
 	checkpoint_changed.emit()

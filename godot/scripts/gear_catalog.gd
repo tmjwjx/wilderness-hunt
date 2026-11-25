@@ -56,16 +56,16 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 0, "slow": 0.0, "shots": 2, "spread": 0.17,
 	},
 	"sling_sharp": {
-		"name": "尖砾投索", "description": "射出的尖砾可浅穿一只野兽。",
+		"name": "尖砾投索", "description": "优先瞄准同线的野兽，一发可击中前后两只。",
 		"family": "sling", "mode": "projectile", "price": 12,
 		"damage": 26, "interval": 0.55, "range": 590.0, "radius": 4.0,
-		"pierce": 1, "slow": 0.0, "velocity": 780,
+		"pierce": 1, "slow": 0.0, "velocity": 780, "targeting": "aligned",
 	},
 	"sling_ember": {
-		"name": "余烬飞石", "description": "投出慢速炽石，命中后短时间持续灼伤。",
+		"name": "余烬飞石", "description": "优先投向耐打的野兽，命中后短时间持续灼伤。",
 		"family": "sling", "mode": "projectile", "price": 14,
 		"damage": 27, "interval": 0.68, "range": 515.0, "radius": 5.0,
-		"pierce": 0, "slow": 0.0, "velocity": 580, "burn": 8,
+		"pierce": 0, "slow": 0.0, "velocity": 580, "burn": 8, "targeting": "tough",
 	},
 	"axe_wide": {
 		"name": "枝柄宽斧", "description": "挥击角度更宽，适合围着兽群边缘走。",
@@ -80,10 +80,10 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 0, "slow": 0.0, "arc": 1.72,
 	},
 	"axe_twin": {
-		"name": "兽脊双斧", "description": "同时扫过身前和身后两个窄扇面，保护前后出口。",
+		"name": "兽脊双斧", "description": "前后都有野兽时分两次横扫，第二斧跟随你的走位。",
 		"family": "axe", "mode": "sweep", "price": 15,
 		"damage": 39, "interval": 0.84, "range": 115.0, "radius": 115.0,
-		"pierce": 0, "slow": 0.0, "arc": 1.42, "dual": true,
+		"pierce": 0, "slow": 0.0, "arc": 1.42, "backswing": 0.24,
 	},
 	"spear_reed": {
 		"name": "芦绳尖矛", "description": "射程更远，窄线出手，适合在干地隔泥还击。",
@@ -98,10 +98,10 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 1, "slow": 0.0,
 	},
 	"spear_heavy": {
-		"name": "刻痕重矛", "description": "长间隔重刺前后排，穿过的目标更多。",
+		"name": "刻痕重矛", "description": "优先直刺厚甲野兽，可穿过更多目标。",
 		"family": "spear", "mode": "pierce", "price": 15,
 		"damage": 59, "interval": 1.02, "range": 245.0, "radius": 20.0,
-		"pierce": 4, "slow": 0.0,
+		"pierce": 4, "slow": 0.0, "targeting": "armored",
 	},
 	"dart_return": {
 		"name": "回旋骨镖", "description": "骨镖回返时再度伤害经过的野兽。",
@@ -116,16 +116,16 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 0, "slow": 0.0, "shots": 3, "spread": 0.19,
 	},
 	"dart_feather": {
-		"name": "翎羽镖", "description": "飞行快且射程远，适合提前处理包抄的快兽。",
+		"name": "翎羽镖", "description": "远距离优先投向跑得快的野兽。",
 		"family": "dart", "mode": "projectile", "price": 12,
 		"damage": 14, "interval": 0.27, "range": 465.0, "radius": 3.0,
-		"pierce": 0, "slow": 0.0, "velocity": 960,
+		"pierce": 0, "slow": 0.0, "velocity": 960, "targeting": "fast",
 	},
 	"bramble_root": {
 		"name": "缠根种球", "description": "优先投向密集兽群，留下更大、更持久的减速区。",
 		"family": "bramble", "mode": "zone", "price": 13,
 		"damage": 13, "interval": 1.29, "range": 302.0, "radius": 109.0,
-		"pierce": 0, "slow": 1.5, "duration": 2.28, "tick": 0.48, "target_cluster": true,
+		"pierce": 0, "slow": 1.5, "duration": 2.28, "tick": 0.48, "targeting": "cluster",
 	},
 	"bramble_berry": {
 		"name": "苦浆荚", "description": "形成小范围高频伤害区，等待兽群经过。",
@@ -134,10 +134,10 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 0, "slow": 0.64, "duration": 1.45, "tick": 0.25,
 	},
 	"bramble_pod": {
-		"name": "刺壳种囊", "description": "接近时迅速铺一小片强减速区。",
+		"name": "刺壳种囊", "description": "种囊落地后短暂蓄势，有野兽靠近才散开并强力减速。",
 		"family": "bramble", "mode": "zone", "price": 10,
 		"damage": 12, "interval": 0.67, "range": 165.0, "radius": 73.0,
-		"pierce": 0, "slow": 1.6, "duration": 1.26, "tick": 0.38,
+		"pierce": 0, "slow": 1.6, "duration": 1.26, "tick": 0.38, "arm_delay": 0.24,
 	},
 	"hammer_shove": {
 		"name": "火砾槌", "description": "重击并把近处野兽推得更远，让出侧移空间。",
@@ -146,16 +146,16 @@ const WEAPONS: Dictionary[String, Dictionary] = {
 		"pierce": 0, "slow": 0.0, "push": 40.0,
 	},
 	"hammer_flat": {
-		"name": "扁岩重槌", "description": "把重击集中在身前扇面，适合狭道内的厚甲兽。",
-		"family": "hammer", "mode": "sweep", "price": 15,
-		"damage": 104, "interval": 1.45, "range": 150.0, "radius": 150.0,
-		"pierce": 0, "slow": 0.0, "arc": 1.18,
+		"name": "扁岩重槌", "description": "沿身前短线重砸，适合狭道内的厚甲兽。",
+		"family": "hammer", "mode": "strip", "price": 15,
+		"damage": 104, "interval": 1.45, "range": 150.0, "radius": 24.0,
+		"pierce": 0, "slow": 0.0,
 	},
 	"hammer_ripple": {
-		"name": "震脊槌", "description": "更大的圆形砸击覆盖身边的小怪堆。",
+		"name": "震脊槌", "description": "重击命中后，从原落点扩出一圈较轻的余震。",
 		"family": "hammer", "mode": "slam", "price": 17,
-		"damage": 69, "interval": 1.53, "range": 160.0, "radius": 160.0,
-		"pierce": 0, "slow": 0.0, "push": 24.0,
+		"damage": 69, "interval": 1.53, "range": 116.0, "radius": 116.0,
+		"pierce": 0, "slow": 0.0, "push": 24.0, "aftershock": 0.26, "aftershock_range": 160.0,
 	},
 }
 

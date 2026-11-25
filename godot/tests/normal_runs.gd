@@ -7,14 +7,25 @@ const DT := 1.0 / 60.0
 const MAX_BOSS_TICKS := 240 * 60
 const MAX_HUNT_TICKS := 1200 * 60
 const RUN_PROFILES := [
-	{"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0]},
+	{
+		"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0],
+		"plans": {
+			3: {"routes": [0, 1, 0], "swaps": {15: {"slot": 3, "weapon": "hammer"}}},
+		},
+	},
 	{"difficulty": 0, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
 	{"difficulty": 1, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
 	{
 		"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2],
 		"plans": {
 			1: {"routes": [0, 1, 0]},
-			3: {"routes": [1, 1, 0], "swaps": {7: {"slot": 3, "weapon": "hammer_flat"}}},
+			3: {
+				"routes": [0, 1, 1],
+				"swaps": {
+					6: {"slot": 3, "weapon": "hammer_ripple"},
+					7: {"slot": 3, "weapon": "spear_fast"},
+				},
+			},
 		},
 	},
 ]

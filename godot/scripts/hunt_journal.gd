@@ -120,7 +120,7 @@ func _list_beasts() -> void:
 			elif beast.has("escort_kind"):
 				advice = tr("带两只灰鬃兽一起冲锋。横移躲开队伍，趁它们分开时攻击头兽。")
 			else:
-				advice = tr(BEAST_NOTES[beast.behavior])
+				advice = tr(beast.get("advice", BEAST_NOTES[beast.behavior]))
 			var details := "%s\n\n%s" % [tr(TIER_NAMES[beast.tier]), advice]
 			_add_entry(tr(String(beast.name)), details)
 	if discovered == 0:

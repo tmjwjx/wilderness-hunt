@@ -60,7 +60,7 @@ const BASE_WEAPONS: Dictionary[String, Dictionary] = {
 		"description": "快速投向近处的单只野兽，适合沿外圈扫掉落单目标。",
 		"price": 10, "mode": "projectile",
 		"damage": 12, "interval": 0.21, "range": 380.0,
-		"radius": 3.0, "pierce": 0, "slow": 0.0,
+		"radius": 3.0, "pierce": 0, "slow": 0.0, "targeting": "isolated",
 	},
 	"bramble": {
 		"name": "裂口刺果",

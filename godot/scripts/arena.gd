@@ -155,6 +155,10 @@ func _draw() -> void:
 		_draw_hazard(hazard)
 	for zone in game.zones:
 		_place(zone.position)
+		if zone.dormant:
+			draw_circle(Vector2.ZERO, 7.0, Color("a9a371"), true, -1.0, true)
+			draw_arc(Vector2.ZERO, zone.radius, 0.0, TAU, 44, Color("9e9a647d"), 1.5, true)
+			continue
 		draw_circle(Vector2.ZERO, zone.radius, Color("65713f46"), true, -1.0, true)
 		draw_arc(Vector2.ZERO, zone.radius, 0.0, TAU, 44, Color("596434c8"), 2.0, true)
 		for index in range(10):
@@ -180,6 +184,10 @@ func _draw() -> void:
 		else:
 			_place(enemy.position, 1.0, facing < 0.0)
 			_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind))
+		if enemy.shell_guard > 0.0:
+			_place(enemy.position, 1.0, false, enemy.angle)
+			var half_arc := PI if enemy.tier == "elite" else acos(Combat.ARMOR_FACING_DOT)
+			draw_arc(Vector2.ZERO, enemy.radius + 7.0, -half_arc, half_arc, 24, Color("ffc16d"), 3.0, true)
 		if enemy.vulnerable:
 			_place(enemy.position)
 			draw_arc(Vector2.ZERO, enemy.radius + 11.0, 0.0, TAU, 44, Color("fff1b8"), 3.0, true)
@@ -355,6 +363,17 @@ func _draw_swing(swing: Swing) -> void:
 	elif swing.kind == "slam":
 		draw_arc(Vector2.ZERO, swing.radius, 0.0, TAU, 32, color, 4.0, true)
 		draw_arc(Vector2.ZERO, swing.radius * 0.78, 0.0, TAU, 28, Color(1.0, 0.82, 0.46, alpha * 0.65), 1.7, true)
+	elif swing.kind == "strip":
+		var half_width := minf(swing.arc, swing.radius)
+		var end := sqrt(swing.radius * swing.radius - half_width * half_width)
+		var corners := PackedVector2Array([
+			Vector2(0.0, -half_width), Vector2(end, -half_width), Vector2(swing.radius, 0.0),
+			Vector2(end, half_width), Vector2(0.0, half_width),
+		])
+		draw_colored_polygon(corners, Color(1.0, 0.89, 0.54, alpha * 0.24))
+		draw_line(Vector2(6.0, 0.0), Vector2(swing.radius, 0.0), color, 5.0, true)
+	elif swing.kind == "aftershock":
+		draw_arc(Vector2.ZERO, swing.radius, 0.0, TAU, 44, Color(1.0, 0.82, 0.46, alpha * 0.72), 2.0, true)
 	else:
 		var ends := _fan(swing.radius, swing.arc)
 		draw_polyline(ends, color, 5.0, true)

@@ -133,6 +133,14 @@ func _verify() -> void:
 	_press_joy(JOY_BUTTON_B)
 	home.get_node("%OpenJournal").pressed.emit()
 	_check(journal._list.get_item_text(0) == "Boar", "encounter appears localized in the journal")
+	scene.progress.discover_beast("turning_croc")
+	journal._tabs[0].pressed.emit()
+	for index in range(journal._list.item_count):
+		if journal._list.get_item_text(index) == "Mudbreaker Croc":
+			journal._show_entry(index)
+			break
+	_check("dodge sideways" in journal._details.text.to_lower() and "tail" in journal._details.text,
+		"regional counterplay uses the localized landing and sweep advice")
 	journal._tabs[2].pressed.emit()
 	_check(journal._list.item_count == Catalog.REGIONS.size() + 1 and "1 Clears" in journal._summary.text, "record tab presents each ground and recent hunts")
 	journal._show_entry(Catalog.REGIONS.size())
