@@ -49,11 +49,13 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "mud_croc", "name": "伏泥鳄", "behavior": "leap", "tier": "normal", "art": 2,
+		"advice": "水面先冒泡，再沿水纹冲咬。从干路边缘横移，避开整条冲线。", "lane_attack": "mud_lunge",
 		"hp": 70, "speed": 82.0, "radius": 18.0, "damage": 18,
 		"color": Color("586640"), "accent": Color("a9ae78"),
 	},
 	{
 		"id": "reed_bird", "name": "苇翎鸟", "behavior": "dash", "tier": "normal", "art": 1,
+		"advice": "会先横向绕行，再沿短线急掠。远投截击，或等它停下转身时贴近。", "lane_attack": "reed_dash",
 		"hp": 27, "speed": 126.0, "radius": 11.0, "damage": 12,
 		"color": Color("647d75"), "accent": Color("d9c68a"),
 	},
@@ -87,11 +89,13 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "ash_mane", "name": "灰鬃兽", "behavior": "dash", "tier": "normal", "art": 0,
+		"advice": "短冲后遇到即将喷发或正在喷发的裂口，会从侧边绕回。留意它回身的方向。", "fissure_return": true,
 		"hp": 65, "speed": 106.0, "radius": 17.0, "damage": 17,
 		"color": Color("8d5243"), "accent": Color("d49467"),
 	},
 	{
 		"id": "red_bird", "name": "赤喙鸟", "behavior": "leap", "tier": "normal", "art": 1,
+		"advice": "从侧面逼近，再沿标出的斜线扑击。看到进路后横向闪开。", "lane_attack": "red_pounce",
 		"hp": 35, "speed": 127.0, "radius": 12.0, "damage": 13,
 		"color": Color("b56944"), "accent": Color("e3b060"),
 	},

@@ -177,8 +177,8 @@ func _draw() -> void:
 	for enemy in game.enemies:
 		if enemy.attack_progress > 0.0:
 			_draw_warning(enemy)
-		elif enemy.attack_bite and enemy.attack == Combat.Attack.STRIKE:
-			_draw_bite_lane(enemy)
+		elif (enemy.attack_bite or enemy.lane_attack == "mud_lunge") and enemy.attack == Combat.Attack.STRIKE:
+			_draw_water_lane(enemy)
 	for enemy in game.enemies:
 		var facing := cos(enemy.angle)
 		if _atlas == null:
@@ -207,6 +207,12 @@ func _draw() -> void:
 		var bob := sin(hunter.position.x * 0.065 + hunter.position.y * 0.055) * 0.85
 		var position := hunter.position + Vector2(0, bob)
 		var facing := cos(hunter.angle)
+		if game.hunter_guard_active() or game.hunter_attack_prepared():
+			_place(hunter.position + Vector2(0.0, 10.0))
+			if game.hunter_guard_active():
+				draw_arc(Vector2.ZERO, 31.0, 0.0, TAU, 24, Color("91c3a4d0"), 2.5, true)
+			else:
+				draw_arc(Vector2.ZERO, 31.0, PI * 0.15, PI * 0.85, 12, Color("ffd383e0"), 3.0, true)
 		if _atlas == null:
 			_draw_hunter(position, facing, 1.05, hunter.invincible > 0.56)
 		else:
@@ -322,8 +328,8 @@ func _draw_hazard(hazard: Dictionary) -> void:
 func _draw_warning(enemy: Combat.Enemy) -> void:
 	if enemy.warns_with_fissures():
 		return
-	if enemy.attack_bite:
-		_draw_bite_lane(enemy)
+	if enemy.attack_bite or enemy.lane_attack == "mud_lunge":
+		_draw_water_lane(enemy)
 		return
 	var angle := enemy.attack_direction.angle()
 	_place(enemy.position, 1.0, false, angle)
@@ -346,7 +352,7 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 		boundary.append(Vector2.ZERO)
 		draw_polyline(boundary, border, 2.5, true)
 	else:
-		var frames := _lane_outline(enemy.attack_range, enemy.radius + Combat.HUNTER_CONTACT_RADIUS) if enemy.tier == "boss" else PackedVector2Array([
+		var frames := _lane_outline(enemy.attack_range, enemy.lane_half_width()) if enemy.uses_locked_lane() or enemy.fissure_return else PackedVector2Array([
 			Vector2(0, -enemy.radius), Vector2(enemy.attack_range - 15.0, -enemy.radius),
 			Vector2(enemy.attack_range, 0), Vector2(enemy.attack_range - 15.0, enemy.radius),
 			Vector2(0, enemy.radius),
@@ -360,9 +366,9 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 			]), border, 1.8, true)
 
 
-func _draw_bite_lane(enemy: Combat.Enemy) -> void:
+func _draw_water_lane(enemy: Combat.Enemy) -> void:
 	var length := enemy.attack_range
-	var width := Combat.GREATJAW_BITE_HALF_WIDTH
+	var width := enemy.lane_half_width()
 	_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
 	var strength := lerpf(0.18, 0.40, enemy.attack_progress) if enemy.attack == Combat.Attack.WINDUP else 0.24
 	var fill := Color(0.15, 0.47, 0.43, strength)

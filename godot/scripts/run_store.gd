@@ -41,7 +41,7 @@ static func save(path: String, data: Dictionary) -> Error:
 	return write_config(path, _checkpoint_config(data))
 
 
-static func replace_checkpoint(path: String, expected: Dictionary, data: Dictionary) -> Error:
+static func replace_checkpoint(path: String, expected: Dictionary, data: Dictionary, saved_state: Dictionary = {}) -> Error:
 	var error := begin_update(path)
 	if error != OK:
 		return error
@@ -55,8 +55,14 @@ static func replace_checkpoint(path: String, expected: Dictionary, data: Diction
 		error = ERR_ALREADY_IN_USE
 	elif data.is_empty():
 		error = _clear_locked(path)
+		if error == OK:
+			saved_state.clear()
 	else:
-		error = write_locked(path, _checkpoint_config(data))
+		var decoded := ConfigFile.new()
+		error = write_locked(path, _checkpoint_config(data), decoded)
+		if error == OK:
+			# Future comparisons use the exact snapshot decoded from the published bytes.
+			saved_state.assign(_read_snapshot(decoded))
 	end_update(path)
 	return error
 
@@ -77,7 +83,7 @@ static func write_config(path: String, file: ConfigFile) -> Error:
 	return error
 
 
-static func write_locked(path: String, file: ConfigFile) -> Error:
+static func write_locked(path: String, file: ConfigFile, decoded: ConfigFile = null) -> Error:
 	if not _owners.has(path):
 		return ERR_LOCKED
 	var previous := ConfigFile.new()
@@ -88,7 +94,7 @@ static func write_locked(path: String, file: ConfigFile) -> Error:
 			return backup_error
 	elif read_error not in RECOVERABLE_READ_ERRORS:
 		return read_error
-	return _publish(path, file)
+	return _publish(path, file, decoded)
 
 
 static func clear(path: String) -> Error:
@@ -136,8 +142,12 @@ static func _load_file(path: String, file: ConfigFile) -> Error:
 	return file.parse(contents)
 
 
-static func _publish(path: String, file: ConfigFile) -> Error:
+static func _publish(path: String, file: ConfigFile, decoded: ConfigFile = null) -> Error:
 	var payload := file.encode_to_text()
+	if decoded != null:
+		var parse_error := decoded.parse(payload)
+		if parse_error != OK:
+			return parse_error
 	var bytes := ("%s%s\n%s" % [SAVE_HEADER, payload.sha256_text(), payload]).to_utf8_buffer()
 	var temporary := "%s.tmp-%d-%d" % [path, OS.get_process_id(), Time.get_ticks_usec()]
 	var writer := FileAccess.open(temporary, FileAccess.WRITE)

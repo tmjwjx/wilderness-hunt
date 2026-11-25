@@ -144,9 +144,10 @@ func pick_direction(combat: Combat, heading: Vector2, preferred_direction: int) 
 			if danger < 110.0 and not (enemy.vulnerable and Catalog.is_boss(enemy.kind)):
 				var crowd := (110.0 - danger) / 64.0
 				score -= crowd * crowd * (23.0 if Catalog.is_boss(enemy.kind) else 15.5)
-			if enemy.attack_bite and enemy.attack in [Combat.Attack.WINDUP, Combat.Attack.STRIKE]:
+			var marked_lane := enemy.uses_locked_lane() and (enemy.attack_bite or not enemy.uses_boss_lane())
+			if marked_lane and enemy.attack in [Combat.Attack.WINDUP, Combat.Attack.STRIKE]:
 				var near := Geometry2D.get_closest_point_to_segment(next, enemy.position, enemy.attack_target)
-				var escape := maxf(0.0, Combat.GREATJAW_BITE_HALF_WIDTH + 15.0 - next.distance_to(near))
+				var escape := maxf(0.0, enemy.lane_half_width() + 15.0 - next.distance_to(near))
 				score -= escape * (8.0 + enemy.attack_progress * 9.0)
 			elif enemy.attack_progress > 0.0 and not enemy.warns_with_fissures():
 				if enemy.attack_is_ground:

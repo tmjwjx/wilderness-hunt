@@ -135,6 +135,10 @@ func has_weapon(id: String) -> bool:
 	return _weapons.has(id)
 
 
+func has_recorded_result(run_id: String) -> bool:
+	return _recent.has(run_id)
+
+
 func recent_hunts() -> Array[Dictionary]:
 	var hunts := _journal.duplicate(true)
 	hunts.reverse()

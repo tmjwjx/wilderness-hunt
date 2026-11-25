@@ -66,6 +66,7 @@ func _verify() -> void:
 		"locale, volume settings, and shake are independently persisted"
 	)
 	home.get_node("%SettingsBack").pressed.emit()
+	await _verify_hunter_previews(scene)
 	home.get_node("%OpenJournal").pressed.emit()
 	_check(journal.visible and journal._tabs[0].has_focus(), "journal opens and focuses beast tab")
 	_check(journal._list.item_count == 1 and journal._list.get_item_text(0) == "No Beasts Seen Yet", "new journal shows undiscovered beasts")
@@ -271,6 +272,28 @@ func _verify_boss_briefings(scene: Control) -> void:
 		_check(name in scene.camp._summary.text and advice == scene.camp._boss_briefing.text, "the final camp shows the boss and a single copy of its advice")
 	scene.hunter_select.hide()
 	scene.camp.hide()
+
+
+func _verify_hunter_previews(scene: Control) -> void:
+	var picker = scene.hunter_select
+	scene.home.get_node("%Start").pressed.emit()
+	await process_frame
+	_check("Available from the start" in picker._hunter_detail.text and not picker._start.disabled, "starter profile shows availability")
+	_press_joy(JOY_BUTTON_DPAD_RIGHT)
+	for _row in range(3):
+		_press_joy(JOY_BUTTON_DPAD_DOWN)
+		await process_frame
+	_press_joy(JOY_BUTTON_A)
+	await process_frame
+	var hunter: Dictionary = Catalog.HUNTERS[9]
+	var weapon: Dictionary = Catalog.WEAPONS[hunter.weapon]
+	var details: String = picker._hunter_detail.text
+	_check(picker.selected_hunter == 9 and picker._start.disabled, "pad reaches the locked hunter and leaves the start button disabled")
+	_check("Starts with %s" % TranslationServer.translate(weapon.name) in details and "Passive · %s" % TranslationServer.translate(hunter.description) in details,
+		"locked hunter shows the localized starting weapon and passive")
+	_check("Trade-off ·" in details and scene.progress.hunter_hint(9) in details, "locked hunter shows the trade-off and actual unlock condition")
+	_press_joy(JOY_BUTTON_B)
+	_check(scene.home.visible and not picker.visible, "pad cancel returns from the locked profile to the home screen")
 
 
 func _verify_resource_sale(scene: Control) -> void:

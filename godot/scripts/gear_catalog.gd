@@ -3,17 +3,17 @@ extends RefCounted
 const HUNTERS: Array[Dictionary] = [
 	{
 		"id": "ridge_roamer", "name": "砾坡游猎者",
-		"description": "不断走位时投射武器出手更快。", "weapon": "dart", "hp": 95,
+		"description": "保持移动并连续两次变向后，投射武器短暂加快 20%。", "weapon": "dart", "hp": 95,
 		"speed": 224.0, "pickup": 43.0, "damage_scale": 1.0, "perk": "moving_shot",
 	},
 	{
 		"id": "hide_worker", "name": "兽皮工",
-		"description": "石斧击倒野兽后短暂减伤，适合贴近清群。", "weapon": "axe", "hp": 116,
+		"description": "短时间内用石斧击倒三只野兽，获得短暂防护，每次受伤减 4 点。", "weapon": "axe", "hp": 116,
 		"speed": 202.0, "pickup": 36.0, "damage_scale": 1.0, "perk": "cleave_guard",
 	},
 	{
 		"id": "trail_guard", "name": "林径巡守",
-		"description": "绕开树根后下一次石斧横扫更宽。", "weapon": "axe_wide", "hp": 108,
+		"description": "沿同一片树根绕过转角后，下一次石斧横扫更宽。", "weapon": "axe_wide", "hp": 108,
 		"speed": 211.0, "pickup": 40.0, "damage_scale": 1.0, "perk": "gap_sweep",
 	},
 	{
@@ -28,12 +28,12 @@ const HUNTERS: Array[Dictionary] = [
 	},
 	{
 		"id": "herbalist", "name": "苦叶草药师",
-		"description": "在营地补给后，下一波开场有一次减伤。", "weapon": "bramble_root", "hp": 112,
+		"description": "在营地补给后，下一波首次普通接触受伤减少 35%。", "weapon": "bramble_root", "hp": 112,
 		"speed": 207.0, "pickup": 54.0, "damage_scale": 0.96, "perk": "heal_guard",
 	},
 	{
 		"id": "stone_forger", "name": "火山锻石人",
-		"description": "岩槌更容易推开野兽，为下一次挥击留出空间。", "weapon": "hammer_shove", "hp": 112,
+		"description": "岩槌把野兽推得更远。重击厚甲目标时伤害额外增加 25%。", "weapon": "hammer_shove", "hp": 112,
 		"speed": 205.0, "pickup": 39.0, "damage_scale": 1.03, "perk": "hammer_shove",
 	},
 	{

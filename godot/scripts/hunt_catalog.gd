@@ -10,7 +10,7 @@ const BASE_HUNTERS: Array[Dictionary] = [
 	{
 		"id": "slinger",
 		"name": "投石手",
-		"description": "起手旧皮投索。目标位于射程外半段时，投索伤害提高 25%。",
+		"description": "目标位于射程外半段时，投索伤害提高 25%。",
 		"weapon": "sling",
 		"hp": 100, "speed": 217.0, "pickup": 42.0, "damage_scale": 1.0,
 		"perk": "distance_sling",
@@ -18,7 +18,7 @@ const BASE_HUNTERS: Array[Dictionary] = [
 	{
 		"id": "fang_hunter",
 		"name": "掠牙猎人",
-		"description": "起手兽骨长矛。骨矛可多穿过一只野兽，适合把兽群引成一线。",
+		"description": "骨矛可多穿过一只野兽。",
 		"weapon": "spear",
 		"hp": 110, "speed": 212.0, "pickup": 38.0, "damage_scale": 1.0,
 		"perk": "extra_pierce",
@@ -26,7 +26,7 @@ const BASE_HUNTERS: Array[Dictionary] = [
 	{
 		"id": "forager",
 		"name": "采果人",
-		"description": "起手裂口刺果。拾取范围更大，刺果减速延长 0.6 秒，基础伤害略低。",
+		"description": "拾取范围更大，刺果减速延长 0.6 秒。",
 		"weapon": "bramble",
 		"hp": 105, "speed": 217.0, "pickup": 66.0, "damage_scale": 0.9,
 		"perk": "bramble_slow",

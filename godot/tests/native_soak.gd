@@ -90,7 +90,7 @@ func _run() -> void:
 	_drive(Vector2.ZERO)
 	var profile := Progress.new()
 	profile.load_from(_scene.profile_path)
-	var checkpoint_cleared := not Combat.is_valid_snapshot(Store.read(_scene.hunt_path))
+	var checkpoint_cleared := _checkpoint_gone()
 	var passed := cleared == REGION_COUNT and profile.clear_count == REGION_COUNT and profile.run_count == REGION_COUNT and checkpoint_cleared
 	_event("terminal", {
 		"clear": cleared, "attempts": profile.run_count, "persisted_clears": profile.clear_count,
@@ -107,7 +107,13 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 	if _scene.get_node("%HuntGuide").visible:
 		_scene.get_node("%GuideAction").pressed.emit()
 	if combat.phase != Combat.Phase.PLAY:
-		_event("error", {"message": "Unable to start the selected region.", "region": region})
+		_event("error", {
+			"message": "Unable to start the selected region.", "region": region,
+			"phase": int(combat.phase), "checkpoint_error": _scene._checkpoint_error,
+			"pending_confirmation": _scene._confirmed_action.is_valid(),
+		})
+		return false
+	if not _check_saved_wave(combat, Combat.Phase.PLAY):
 		return false
 
 	var heading := Vector2.DOWN
@@ -137,6 +143,8 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 					routes.append(String(combat.route_options[route_index].id))
 					_scene.camp._choose_route(route_index)
 				_policy.shop(combat, purchases)
+				if not _check_saved_wave(combat, Combat.Phase.CAMP):
+					break
 				_event("camp", {
 					"region": region_id, "wave": camps, "hp": combat.player.hp, "materials": combat.materials,
 					"draws": Engine.get_frames_drawn() - start_draws, "elapsed_ms": Time.get_ticks_msec() - started,
@@ -145,6 +153,8 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 				await create_timer(0.35).timeout
 				if not combat.continue_hunt():
 					_event("error", {"message": "Unable to continue from camp.", "region": region_id, "wave": camps})
+					break
+				if not _check_saved_wave(combat, Combat.Phase.PLAY):
 					break
 			Combat.Phase.PLAY, Combat.Phase.COLLECT:
 				if ticks >= 6 and ticks % 6 == 0:
@@ -155,9 +165,10 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 				ticks += 1
 	_drive(Vector2.ZERO)
 	var draws := Engine.get_frames_drawn() - start_draws
-	var completed := (
+	var completed: bool = (
 		combat.phase == Combat.Phase.WON and combat.wave == combat.wave_count() - 1
 		and camps == combat.wave_count() - 1 and routes.size() == 3 and boss_ticks > 0 and draws >= ticks * 0.5
+		and _scene._checkpoint_error.is_empty() and _checkpoint_gone()
 	)
 	_event("result", {
 		"region": region_id, "won": combat.phase == Combat.Phase.WON, "complete": completed, "wave": combat.wave + 1,
@@ -165,6 +176,27 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 		"hp": combat.player.hp, "draws": draws, "focus_pauses": focus_pauses, "elapsed_ms": Time.get_ticks_msec() - started,
 	})
 	return completed
+
+
+func _check_saved_wave(combat: Combat, expected_phase: Combat.Phase) -> bool:
+	var stored := Store.read(_scene.hunt_path)
+	var passed: bool = (
+		_scene._checkpoint_error.is_empty() and Combat.is_valid_snapshot(stored)
+		and stored.phase == expected_phase and stored.wave == combat.wave and stored.run_id == combat.run_id
+		and stored.materials == combat.materials and stored.weapons == combat.weapons
+		and stored.owned_items == combat.owned_items
+	)
+	if not passed:
+		_event("error", {
+			"message": "Checkpoint differs from the current hunt.", "region": combat.region().id,
+			"wave": combat.wave + 1, "phase": int(expected_phase), "checkpoint_error": _scene._checkpoint_error,
+			"saved_wave": stored.get("wave", -1), "saved_phase": stored.get("phase", -1),
+		})
+	return passed
+
+
+func _checkpoint_gone() -> bool:
+	return not FileAccess.file_exists(_scene.hunt_path) and not FileAccess.file_exists(_scene.hunt_path + ".previous")
 
 
 func _drive(direction: Vector2) -> void:

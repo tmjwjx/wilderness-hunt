@@ -25,6 +25,7 @@ func _verify() -> void:
 		quit(1)
 		return
 	_verify_interruption(folder)
+	_verify_checkpoint_receipt(folder)
 	await _verify_processes(folder)
 	for pid in _children:
 		if OS.is_process_running(pid):
@@ -68,6 +69,30 @@ func _verify_interruption(folder: String) -> void:
 		_check(false, "open the fixture for truncation")
 	_check(Store.read(path) == initial, "checksum rejects the truncated file and recovers the previous checkpoint")
 	_check(Store.replace_checkpoint(path, initial, {}) == OK and Store.read(path).is_empty(), "successful clear retires the recovery copy")
+
+
+func _verify_checkpoint_receipt(folder: String) -> void:
+	var path := folder.path_join("clock.cfg")
+	var elapsed := 0.0
+	for tick in range(5640):
+		elapsed += 1.0 / 60.0
+	var proposal := {"wave": 1, "trial": {"battle_seconds": elapsed, "shop_seconds": 1.05}}
+	var saved := {}
+	_check(Store.replace_checkpoint(path, {}, proposal, saved) == OK and saved == Store.read(path),
+		"A timed checkpoint returns the exact decoded data published under the lock.")
+	var later := proposal.duplicate(true)
+	later.wave = 2
+	later.trial.battle_seconds += 1.0 / 60.0
+	var later_saved := {}
+	_check(Store.replace_checkpoint(path, saved, later, later_saved) == OK and later_saved == Store.read(path),
+		"A follow-up write uses the published receipt even if float parsing changes the input value.")
+	var unchanged := {"marker": 1}
+	_check(Store.replace_checkpoint(path, saved, {}, unchanged) == ERR_ALREADY_IN_USE
+		and unchanged == {"marker": 1} and Store.read(path) == later_saved,
+		"A failed transaction leaves the published receipt and output intact.")
+	_check(Store.replace_checkpoint(path, later_saved, {}, unchanged) == OK and unchanged.is_empty()
+		and not FileAccess.file_exists(path) and not FileAccess.file_exists(path + ".previous"),
+		"A finished hunt clears both copies and publishes an empty receipt.")
 
 
 func _verify_processes(folder: String) -> void:

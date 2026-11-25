@@ -11,20 +11,28 @@ const RUN_PROFILES := [
 		"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0],
 		"plans": {
 			0: {"routes": Policy.STARTER_DRY_ROUTES},
-			3: {"routes": [0, 0, 1], "swaps": {12: {"slot": 3, "weapon": "hammer"}}},
+			3: {"routes": [0, 1, 1], "swaps": {12: {"slot": 3, "weapon": "hammer"}}},
 		},
 	},
 	{"difficulty": 0, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
-	{"difficulty": 1, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
+	{
+		"difficulty": 1, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2],
+		"plans": {
+			3: {"routes": [0, 0, 1], "swaps": {12: {"slot": 3, "weapon": "hammer"}}},
+		},
+	},
 	{
 		"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2],
 		"plans": {
 			0: {"routes": [0, 0, 0]},
 			1: {"routes": [0, 0, 0], "swaps": {8: {"slot": 3, "weapon": "hammer"}}},
-			2: {"routes": [0, 1, 0]},
+			2: {"routes": [0, 1, 1]},
 			3: {
 				"routes": [0, 1, 1],
-				"swaps": {12: {"slot": 3, "weapon": "hammer"}},
+				"swaps": {
+					5: {"slot": 3, "weapon": "hammer"},
+					10: {"slot": 3, "weapon": "spear_heavy"},
+				},
 			},
 		},
 	},

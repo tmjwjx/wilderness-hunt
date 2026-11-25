@@ -110,6 +110,7 @@ func _ready() -> void:
 	_confirmation.confirmed.connect(_run_confirmed_action)
 	_confirmation.canceled.connect(func(): _confirmed_action = Callable())
 	_load_preferences()
+	_retire_finished_checkpoint()
 	_on_phase_changed()
 
 
@@ -308,6 +309,15 @@ func _has_checkpoint() -> bool:
 	return Combat.is_valid_snapshot(RunStore.read(hunt_path))
 
 
+func _retire_finished_checkpoint() -> void:
+	var saved := RunStore.read(hunt_path)
+	if not Combat.is_valid_snapshot(saved) or not progress.has_recorded_result(String(saved.get("run_id", ""))):
+		return
+	var error := RunStore.replace_checkpoint(hunt_path, saved, {})
+	if error != OK and error != ERR_ALREADY_IN_USE:
+		_show_checkpoint_error("无法清除已结束的狩猎进度。")
+
+
 func _show_home() -> void:
 	home.show_menu(best, _has_checkpoint(), progress)
 	if not _checkpoint_error.is_empty():
@@ -323,7 +333,8 @@ func _save_checkpoint() -> Error:
 		var message := "狩猎结果未写入，已保留可继续的狩猎进度。" if _has_checkpoint() else "狩猎结果未写入，请重试。"
 		_show_checkpoint_error(message)
 		return progress.last_save_error
-	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, data)
+	var saved_state := {}
+	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, data, saved_state)
 	var message := ""
 	if error == ERR_ALREADY_IN_USE:
 		message = "狩猎进度已在另一窗口更新。"
@@ -331,7 +342,7 @@ func _save_checkpoint() -> Error:
 		message = "无法清除已结束的狩猎进度。" if data.is_empty() else "进度未保存，请重试保存。"
 		push_warning("Could not save hunt: %s" % error_string(error))
 	else:
-		_saved_hunt = data
+		_saved_hunt = saved_state
 	_show_checkpoint_error(message)
 	return error
 
