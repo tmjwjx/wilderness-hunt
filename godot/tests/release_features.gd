@@ -66,6 +66,7 @@ func _verify() -> void:
 		"locale, volume settings, and shake are independently persisted"
 	)
 	home.get_node("%SettingsBack").pressed.emit()
+	await _verify_route_cache_layout(scene)
 	await _verify_hunter_previews(scene)
 	home.get_node("%OpenJournal").pressed.emit()
 	_check(journal.visible and journal._tabs[0].has_focus(), "journal opens and focuses beast tab")
@@ -274,6 +275,92 @@ func _verify_boss_briefings(scene: Control) -> void:
 	scene.camp.hide()
 
 
+func _verify_route_cache_layout(scene: Control) -> void:
+	var previous_size := root.size
+	root.size = Vector2i(720, 450)
+	scene.home.hide()
+	var model := Combat.new()
+	model.rng.seed = 3912
+	model.start(0, 3, 2)
+	model.wave = 11
+	model.weapons.assign(["sling", "axe", "spear", "dart"])
+	model.weapon_levels.fill(3)
+	model.owned_items.assign(["trail_stone", "ember_purse"])
+	model.materials = 70
+	model._rebuild_stats()
+	model._enter_camp()
+	var camp = scene.camp
+	camp.present(model)
+	camp.show_save_error("进度未保存，请重试保存。")
+	await process_frame
+	await process_frame
+
+	var route_buttons: Array[Node] = camp._stock.find_children("*", "Button", true, false)
+	_check(root.size == Vector2i(720, 450) and route_buttons.size() == 2, "both Volcano route choices are laid out at minimum window size")
+	if route_buttons.size() == 2:
+		var first := route_buttons[0] as Button
+		var second := route_buttons[1] as Button
+		var bounds: Rect2 = camp.get_global_rect()
+		var briefings := first.get_parent().find_children("*", "Label", false, false)
+		var preview := "\n".join(briefings.map(func(label: Label): return label.text))
+		_check("Field Cache Each Wave" in preview and "Trail Marker" in preview, "the route fixture shows both field rewards")
+		_check(bounds.encloses(first.get_global_rect()) and bounds.encloses(second.get_global_rect())
+			and bounds.encloses(camp._footer.get_global_rect()), "route cache and Trail Marker leave both choices and footer entirely visible")
+		_check(first.has_focus(), "first route has initial focus")
+		_press_key(KEY_RIGHT)
+		_check(second.has_focus(), "keyboard reaches the other route")
+		var save_button := camp._footer.get_child(2) as Button
+		var steps_to_footer := 0
+		for _step in range(camp._footer.get_child_count()):
+			if save_button.has_focus():
+				break
+			_press_key(KEY_TAB)
+			steps_to_footer += 1
+		_check(save_button.has_focus(), "keyboard can continue to the footer before choosing")
+		for _step in range(steps_to_footer):
+			_press_key(KEY_TAB, true)
+		_press_joy(JOY_BUTTON_DPAD_LEFT)
+		_check(first.has_focus(), "pad returns to the route with the cache")
+		_press_joy(JOY_BUTTON_A)
+		await process_frame
+		await process_frame
+		_check(model.route_options.is_empty() and "Field Cache" in camp._summary.text
+			and bounds.encloses(camp._footer.get_global_rect()), "pad chooses the cache route and the shop footer stays visible")
+		var shop_scroll := camp._stock.get_parent() as ScrollContainer
+		_check(model.offers.size() == Combat.OFFER_COUNT and shop_scroll.get_v_scroll_bar().visible,
+			"four offers overflow the stock panel without clipping the footer")
+		var continue_button := camp._footer.get_child(3) as Button
+		for _step in range(12):
+			if continue_button.has_focus():
+				break
+			_press_key(KEY_TAB)
+		_check(not continue_button.disabled and continue_button.has_focus(), "keyboard can reach Continue after choosing the route")
+
+		var long_offers := model.offers.duplicate(true)
+		_check(model.continue_hunt(), "starts the route to reach the next camp with a Trail Marker receipt")
+		model._route_target_kills = Combat.ROUTE_CHALLENGE_KILLS
+		model._enter_camp()
+		model.offers.assign(long_offers)
+		camp.present(model)
+		await process_frame
+		await process_frame
+		var shop_buttons: Array[Node] = camp._stock.find_children("*", "Button", true, false)
+		_check(shop_buttons.size() == Combat.OFFER_COUNT + 1 and bounds.encloses(camp._footer.get_global_rect()),
+			"the Trail Marker receipt and boss briefing keep the footer outside the stock scroll")
+		if shop_buttons.size() == Combat.OFFER_COUNT + 1:
+			var hidden_buy := shop_buttons[3] as Button
+			_check(hidden_buy.get_global_rect().position.y >= shop_scroll.get_global_rect().end.y, "a lower purchase starts fully below the viewport")
+			_press_joy(JOY_BUTTON_DPAD_DOWN)
+			await process_frame
+			_check(hidden_buy.has_focus() and shop_scroll.get_global_rect().encloses(hidden_buy.get_global_rect()),
+				"pad down scrolls an entirely hidden purchase into view")
+
+	camp.show_save_error("")
+	camp.hide()
+	scene.home.show()
+	root.size = previous_size
+
+
 func _verify_hunter_previews(scene: Control) -> void:
 	var picker = scene.hunter_select
 	scene.home.get_node("%Start").pressed.emit()
@@ -374,6 +461,16 @@ func _press_joy(index: JoyButton) -> void:
 		var event := InputEventJoypadButton.new()
 		event.device = 2
 		event.button_index = index
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+func _press_key(code: Key, shifted := false) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.shift_pressed = shifted
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		Input.flush_buffered_events()

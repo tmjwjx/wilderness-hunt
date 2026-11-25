@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Combat = preload("res://scripts/combat.gd")
+const Arena = preload("res://scripts/arena.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
 const RunStore = preload("res://scripts/run_store.gd")
@@ -91,6 +92,7 @@ func verify() -> void:
 	terrain._wave_elapsed = 8.0
 	terrain._update_hazards()
 	check(terrain.metrics.fissures_avoided == 0, "touched fissure not credited")
+	verify_dust_sight()
 	verify_route_approaches()
 	verify_paired_approaches()
 	verify_warning_cues()
@@ -107,6 +109,27 @@ func check_enemy_present(hunt: Combat) -> bool:
 	var present := not hunt.enemies.is_empty()
 	check(present, "a regional boss appears on the last wave")
 	return present
+
+
+func verify_dust_sight() -> void:
+	var hunt := Combat.new()
+	hunt.start()
+	hunt.wave = 2
+	hunt._prepare_hazards()
+	hunt.player.position = hunt.hazards[0].rect.get_center()
+	hunt._wave_elapsed = 5.0
+	hunt._update_hazards()
+	check(hunt.hazards[0].warning and not hunt.hunter_in_dust() and hunt._target_sight(500.0) == 500.0,
+		"Dust warning leaves the hunter's visibility unchanged.")
+	hunt._wave_elapsed = 6.0
+	hunt._update_hazards()
+	check(hunt.hunter_in_dust() and is_equal_approx(hunt._target_sight(500.0), 315.0),
+		"Active dust shortens auto-aim sight from a hunter inside the band.")
+	check(Arena.dust_beast_tint(180.0, false) == Color.WHITE
+		and Arena.dust_beast_tint(550.0, true) == Color.WHITE
+		and Arena.dust_beast_tint(270.0, false).a > Arena.dust_beast_tint(500.0, false).a
+		and Arena.dust_beast_tint(500.0, false).a >= 0.5,
+		"The arena keeps nearby beasts and the boss clear while reducing distant silhouettes.")
 
 
 func verify_route_approaches() -> void:

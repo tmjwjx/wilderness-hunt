@@ -166,7 +166,9 @@ func _draw() -> void:
 			var thorn := direction * zone.radius * 0.7
 			draw_line(thorn, thorn + Vector2(2.0, -6.0), Color("596434c8"), 1.0, true)
 	for drop in game.drops:
-		if _atlas == null:
+		if drop.route_cache:
+			_draw_route_cache(drop.position, drop.healing > 0)
+		elif _atlas == null:
 			_draw_material(drop.position, drop.amount)
 		else:
 			_place(drop.position, 1.25 if drop.amount > 1 else 1.0)
@@ -179,13 +181,15 @@ func _draw() -> void:
 			_draw_warning(enemy)
 		elif (enemy.attack_bite or enemy.lane_attack == "mud_lunge") and enemy.attack == Combat.Attack.STRIKE:
 			_draw_water_lane(enemy)
+	var dusted := game.hunter_in_dust()
 	for enemy in game.enemies:
 		var facing := cos(enemy.angle)
+		var tint := dust_beast_tint(enemy.position.distance_to(game.player.position), enemy.tier == "boss") if dusted else Color.WHITE
 		if _atlas == null:
-			_draw_beast(enemy.position, enemy.kind, facing, 1.0, enemy.hit > 0.0)
+			_draw_beast(enemy.position, enemy.kind, facing, 1.0, enemy.hit > 0.0, tint)
 		else:
 			_place(enemy.position, 1.0, facing < 0.0)
-			_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind))
+			_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind), tint)
 		if enemy.shell_guard > 0.0:
 			_place(enemy.position, 1.0, false, enemy.angle)
 			var half_arc := PI if enemy.tier == "elite" else acos(Combat.ARMOR_FACING_DOT)
@@ -231,6 +235,12 @@ func _draw() -> void:
 		else:
 			_place(spark.position, color.a)
 			_draw_sprite(material_cell() + 2, SPARK_FRAME, color)
+
+
+static func dust_beast_tint(distance: float, boss: bool) -> Color:
+	if boss or distance <= 180.0:
+		return Color.WHITE
+	return Color.WHITE.lerp(Color(0.92, 0.84, 0.70, 0.52), smoothstep(180.0, 380.0, distance))
 
 
 static func atlas_size() -> Vector2i:
@@ -279,6 +289,30 @@ func _draw_material(at: Vector2, amount: int) -> void:
 		Vector2(7, 1), Vector2(2, 6),
 	]), Color("edb04c"), 1.4)
 	draw_line(Vector2(-2, -5), Vector2(3, -3), Color("fff2b1"), 1.6, true)
+
+
+func _draw_route_cache(at: Vector2, heals: bool) -> void:
+	_place(at)
+	var marker := PackedVector2Array([Vector2(0, -29), Vector2(32, 0), Vector2(0, 29), Vector2(-32, 0)])
+	draw_colored_polygon(marker, Color("fce5b233"))
+	marker.append(marker[0])
+	draw_polyline(marker, OUTLINE, 4.0, true)
+	draw_polyline(marker, BONE, 1.5, true)
+	_oval(Vector2(0, 12), Vector2(16, 6), SHADOW)
+	_shape(PackedVector2Array([
+		Vector2(-7, -10), Vector2(-11, -18), Vector2(10, -18), Vector2(7, -10),
+		Vector2(15, -2), Vector2(15, 10), Vector2(8, 16), Vector2(-8, 16),
+		Vector2(-15, 10), Vector2(-15, -2),
+	]), Color("9e6b40"), 2.4)
+	draw_line(Vector2(-8, -10), Vector2(8, -10), BONE, 2.5, true)
+	if heals:
+		draw_circle(Vector2(0, 3), 8.0, Color("41583e"), true, -1.0, true)
+		draw_line(Vector2(-4, 3), Vector2(4, 3), BONE, 2.3, true)
+		draw_line(Vector2(0, -1), Vector2(0, 7), BONE, 2.3, true)
+	else:
+		_shape(PackedVector2Array([
+			Vector2(0, -4), Vector2(5, 0), Vector2(4, 7), Vector2(-4, 7), Vector2(-5, 0),
+		]), Color("eeb04d"), 1.5)
 
 
 func _draw_hazard(hazard: Dictionary) -> void:
@@ -515,11 +549,13 @@ func _draw_hunter(at: Vector2, facing: float, factor: float, damaged := false) -
 			_oval(Vector2(26, 9), Vector2(4.1, 3.0), Color("928367"), 1.1)
 
 
-func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false) -> void:
+func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false, tint := Color.WHITE) -> void:
 	var spec := Catalog.enemy(kind)
 	var art := int(spec.get("art", kind))
 	var body: Color = spec.get("color", Color("b7684a"))
 	var accent: Color = spec.get("accent", body.lightened(0.15))
+	body *= tint
+	accent *= tint
 	_place(at, factor, facing < 0.0)
 	match art:
 		Catalog.EnemyKind.BOAR:

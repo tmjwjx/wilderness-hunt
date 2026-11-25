@@ -50,10 +50,10 @@ const HUNTERS: Array[Dictionary] = [
 
 const WEAPONS: Dictionary[String, Dictionary] = {
 	"sling_pair": {
-		"name": "双股投索", "description": "向目标两侧各投一石，适合覆盖散开的兽群。",
+		"name": "双股投索", "description": "一石投向正面目标，另一石优先投向侧翼野兽。",
 		"family": "sling", "mode": "projectile", "price": 10,
 		"damage": 15, "interval": 0.51, "range": 480.0, "radius": 4.0,
-		"pierce": 0, "slow": 0.0, "shots": 2, "spread": 0.17,
+		"pierce": 0, "slow": 0.0, "shots": 2, "spread": 0.17, "flank_shot": true,
 	},
 	"sling_sharp": {
 		"name": "尖砾投索", "description": "优先瞄准同线的野兽，一发可击中前后两只。",
@@ -163,17 +163,17 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"wrapped_hide": {
 		"name": "缠柄兽皮", "description": "石斧的横扫角度增加 24°。",
 		"price": 9, "stat": "angle", "value": 0.42,
-		"family": "axe",
+		"family": "axe", "max_stacks": 4,
 	},
 	"bone_edge": {
 		"name": "骨刃", "description": "骨矛穿过第一只野兽后，对后排野兽伤害 +18%。",
 		"price": 10, "stat": "rear_damage", "value": 0.18,
-		"family": "spear",
+		"family": "spear", "max_stacks": 3,
 	},
 	"feather_string": {
 		"name": "羽绳", "description": "骨镖射程增加 48。",
 		"price": 9, "stat": "range", "value": 48,
-		"family": "dart",
+		"family": "dart", "max_stacks": 4,
 	},
 	"hammer_rune": {
 		"name": "捣石纹", "description": "每次挥槌击中的第一只厚甲野兽额外承受 24% 伤害。",
@@ -183,7 +183,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"thorn_bunch": {
 		"name": "扎刺草束", "description": "刺果的覆盖半径增加 15。",
 		"price": 10, "stat": "area", "value": 15,
-		"family": "bramble",
+		"family": "bramble", "max_stacks": 3,
 	},
 	"grooved_stone": {
 		"name": "刻沟砾石", "description": "投索命中已减速的野兽时，短时间内进一步减慢它。",
@@ -207,7 +207,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"heavy_boots": {
 		"name": "厚靴纹", "description": "进入浅泥后只在前一小段时间减速。每件再缩短 0.45 秒。",
-		"price": 8, "stat": "mud_time", "value": 0.45,
+		"price": 8, "stat": "mud_time", "value": 0.45, "max_stacks": 3,
 	},
 	"armor_grit": {
 		"name": "碎甲砾", "description": "岩槌命中厚甲兽后短暂留下破甲，另一件武器命中时消耗破甲并提高伤害。",
@@ -216,11 +216,11 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"padded_shoulders": {
 		"name": "缓冲肩垫", "description": "受伤后移动受阻的时间缩短 18%。",
-		"price": 8, "stat": "flinch_time", "value": 0.18,
+		"price": 8, "stat": "flinch_time", "value": 0.18, "max_stacks": 3,
 	},
 	"dried_greaves": {
 		"name": "干泥护腿", "description": "受到地形伤害时减伤 4 点。",
-		"price": 9, "stat": "terrain_armor", "value": 4,
+		"price": 9, "stat": "terrain_armor", "value": 4, "max_stacks": 3,
 	},
 	"shield_shard": {
 		"name": "盾骨残片", "description": "生命不超过三分之一时，每波首次受伤开启 3 秒防护，最多挡 3 次伤害，每次减 3 点。",
@@ -289,7 +289,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"rock_salt": {
 		"name": "岩盐包", "description": "营地补给额外恢复 5 点生命。",
-		"price": 8, "stat": "heal", "value": 5, "resalable": true,
+		"price": 8, "stat": "heal", "value": 5, "resalable": true, "max_stacks": 4,
 	},
 	"reed_root": {
 		"name": "芦根片", "description": "离开浅泥后在干地安全停留片刻，恢复 6 点生命。每波限一次。",

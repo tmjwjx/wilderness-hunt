@@ -12,6 +12,7 @@ func _initialize() -> void:
 
 
 func _verify() -> void:
+	_verify_mice()
 	_verify_badgers()
 	_verify_badger_root_screen()
 	_verify_longhoof()
@@ -44,6 +45,84 @@ func _spawn(hunt: Combat, kind: int, at: Vector2) -> Combat.Enemy:
 
 func _hazard(hunt: Combat, rect: Rect2, kind: String) -> void:
 	hunt._add_hazard(Rect2(rect.position / hunt.size, rect.size / hunt.size), kind, 0.0)
+
+
+func _queue_mouse(hunt: Combat, at: Vector2, wait: float) -> void:
+	var marker := Combat.Spawn.new(at, Combat.EnemyKind.MOUSE)
+	marker.left = wait
+	hunt.spawns.append(marker)
+
+
+func _verify_mice() -> void:
+	var hunt := _hunt(0, Vector2(760, 305))
+	var edge := Combat.SPAWN_MARGIN
+	var selected := Vector2(hunt.size.x - edge, 310)
+	_queue_mouse(hunt, Vector2(edge, 246), 0.0)
+	hunt.step(STEP, Vector2.ZERO)
+	var state := hunt.rng.state
+	var gathered := hunt._mouse_pack_spawn(selected, Combat.SpawnEdge.RIGHT, Combat.ALL_EDGES)
+	_check(is_equal_approx(gathered.x, edge) and absf(gathered.y - 246.0) < 35.0 and hunt.rng.state == state,
+		"An eligible scheduled Mouse uses a nearby entry point without a new random draw.")
+	_check(hunt._mouse_pack_spawn(selected, Combat.SpawnEdge.RIGHT, Combat.VERTICAL_EDGES).is_equal_approx(selected),
+		"Rallying another Mouse does not ignore the route's preferred sides.")
+	hunt.difficulty_index = 1
+	_check(hunt._mouse_pack_spawn(selected, Combat.SpawnEdge.RIGHT, Combat.ALL_EDGES).is_equal_approx(selected),
+		"On higher difficulty, Mouse clustering never changes the already chosen edge.")
+
+	hunt = _hunt(0, Vector2(760, 305))
+	_queue_mouse(hunt, Vector2(edge, 246), 0.0)
+	_queue_mouse(hunt, Vector2(edge, 298), 0.12)
+	_queue_mouse(hunt, Vector2(edge, 333), 0.25)
+	var slots := hunt._available_spawn_slots()
+	var rng_before := hunt.rng.state
+	for _tick in range(19):
+		hunt.step(STEP, Vector2.ZERO)
+	_check(hunt.enemies.size() == 3 and hunt.spawns.is_empty()
+		and hunt._available_spawn_slots() == slots and hunt.rng.state == rng_before,
+		"Committing staggered Mouse arrivals spends their original slots and no new random draws.")
+	if hunt.enemies.size() != 3:
+		return
+	var leader := hunt.enemies[0]
+	var tail := hunt.enemies[2]
+	_check(hunt.enemies[1].formation_leader == leader and tail.formation_leader == leader
+		and leader.group_entry_edge == Combat.SpawnEdge.LEFT,
+		"New Mice entering from the same edge join an existing small pack.")
+	var before := tail.position
+	var gap := tail.position.distance_to(leader.position)
+	for _tick in range(38):
+		hunt.step(STEP, Vector2.ZERO)
+	_check(tail.position.x > before.x + 30.0 and tail.position.distance_to(leader.position) < gap - 20.0,
+		"A following Mouse advances from the edge and closes toward its leader's lane.")
+	hunt.player.position = leader.position + Vector2(75, 0)
+	var flank_before := hunt.enemies[1].position
+	hunt.step(STEP, Vector2.ZERO)
+	_check(hunt.enemies[1].formation_leader == null and tail.formation_leader == null
+		and hunt.enemies[1].position.distance_to(hunt.player.position) < flank_before.distance_to(hunt.player.position),
+		"The pack splits near the hunter and its members pursue independently.")
+	hunt.weapons[0] = "axe"
+	hunt._weapon_cooldowns[0] = 0.0
+	hunt._fire(0.2)
+	var caught := 0
+	for mouse in hunt.enemies:
+		if mouse.hp <= 0:
+			caught += 1
+	_check(caught >= 2, "A close sweep can cut down several still-nearby Mice.")
+
+	hunt = _hunt(0, Vector2(760, 305))
+	_queue_mouse(hunt, Vector2(edge, 102), 0.0)
+	_queue_mouse(hunt, Vector2(118, edge), 0.0)
+	hunt.step(STEP, Vector2.ZERO)
+	_check(hunt.enemies[0].formation_leader == null and hunt.enemies[1].formation_leader == null,
+		"Near neighbors from different arrival edges do not form a Mouse pack.")
+
+	hunt = _hunt(0, Vector2(940, 310))
+	_queue_mouse(hunt, Vector2(edge, 210), 0.0)
+	_queue_mouse(hunt, Vector2(edge, 254), 0.0)
+	hunt.step(STEP, Vector2.ZERO)
+	_check(hunt.enemies[1].formation_leader == hunt.enemies[0], "The expiry check starts with a valid pack.")
+	hunt._wave_elapsed += Combat.MOUSE_PACK_ENTRY_TIME
+	hunt.step(STEP, Vector2.ZERO)
+	_check(hunt.enemies[1].formation_leader == null, "A pack farther from the hunter still expires after its entry window.")
 
 
 func _verify_badgers() -> void:

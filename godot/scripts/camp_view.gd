@@ -97,7 +97,12 @@ func _ready() -> void:
 	var shop_card := Ui.panel(PAPER, EDGE)
 	shop_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(shop_card)
-	_stock = Ui.column(shop_card, 10)
+	var stock_scroll := ScrollContainer.new()
+	stock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	stock_scroll.follow_focus = true
+	shop_card.add_child(stock_scroll)
+	_stock = Ui.column(stock_scroll, 10)
+	_stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status = Ui.label(layout, "", 16, LIGHT)
 	_status.custom_minimum_size.y = 28.0
 	_save_status = Ui.label(layout, "", 16, Color("ffd0aa"))
@@ -137,9 +142,15 @@ func _unhandled_input(event: InputEvent) -> void:
 func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void:
 	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
+	var objectives := PackedStringArray()
 	var route_target := game.route_challenge_enemy(game.wave + 1)
 	if route_target >= 0:
-		_summary.text += "\n" + _route_challenge_text(route_target)
+		objectives.append(_route_challenge_text(route_target))
+	var cache := game.field_cache_for(game.wave + 1)
+	if not cache.is_empty():
+		objectives.append(_field_cache_text(cache))
+	if not objectives.is_empty():
+		_summary.text += "\n" + "   |   ".join(objectives)
 	var completed_wave := game.wave + 1
 	_boss_briefing.visible = completed_wave >= game.wave_count() - 3
 	if _boss_briefing.visible:
@@ -304,12 +315,16 @@ func _weapon_management_row(slot: int, caption: String) -> void:
 func _show_routes() -> Button:
 	Ui.label(_stock, "沿兽迹选择路线", 24)
 	Ui.label(_stock, "决定后两波的敌群和当前营地供货。", 15, MUTED)
+	var cards := HBoxContainer.new()
+	cards.add_theme_constant_override(&"separation", 10)
+	_stock.add_child(cards)
 	var first: Button
 	for index in range(game.route_options.size()):
 		var route: Dictionary = game.route_options[index]
-		var card := Ui.panel(Color("fff0d0"), EDGE, 13)
-		_stock.add_child(card)
-		var group := Ui.column(card, 5)
+		var card := Ui.panel(Color("fff0d0"), EDGE, 10)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cards.add_child(card)
+		var group := Ui.column(card, 4)
 		Ui.label(group, tr(String(route["name"])), 21)
 		var briefing := tr(String(route["detail"]))
 		var approach := String(route.get("approach", ""))
@@ -317,17 +332,35 @@ func _show_routes() -> Button:
 			briefing += "\n" + tr(approach)
 		if "trail_stone" in game.owned_items:
 			briefing += "\n" + _route_challenge_text(int(route.bonus_kind))
-		var detail := Ui.label(group, briefing, 16, MUTED)
+		var detail := Ui.label(group, briefing, 15, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var cache: Dictionary = route.get("field_cache", {})
+		if not cache.is_empty():
+			var cache_note := Ui.label(group, _field_cache_text(cache, true), 15)
+			cache_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var button := Ui.button(group, "选择这条路线", _choose_route.bind(index))
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		if first == null:
 			first = button
+		else:
+			first.focus_neighbor_right = first.get_path_to(button)
+			button.focus_neighbor_left = button.get_path_to(first)
 	return first
 
 
 func _route_challenge_text(kind: int) -> String:
 	return tr("路标石 · 击倒 %d 只%s") % [Combat.ROUTE_CHALLENGE_KILLS, tr(String(Catalog.enemy(kind).name))]
+
+
+func _field_cache_text(cache: Dictionary, each_wave := false) -> String:
+	var rewards := PackedStringArray()
+	if int(cache.materials) > 0:
+		rewards.append(tr("+%d 材料") % int(cache.materials))
+	if int(cache.heal) > 0:
+		rewards.append(tr("+%d 生命") % int(cache.heal))
+	var caption := tr("两波各有场内补给 · %s · %s" if each_wave else "场内补给 · %s · %s")
+	return caption % [tr(String(cache.hint)), " / ".join(rewards)]
 
 
 func _show_shop() -> Button:
@@ -345,6 +378,7 @@ func _show_shop() -> Button:
 	grid.add_theme_constant_override(&"v_separation", 10)
 	_stock.add_child(grid)
 	var first: Button
+	var buy_buttons: Array[Button] = []
 	for index in range(game.offers.size()):
 		var offer: Dictionary = game.offers[index]
 		var is_weapon: bool = offer["kind"] == "weapon"
@@ -369,6 +403,8 @@ func _show_shop() -> Button:
 			var limit := int(data.get("max_stacks", 0))
 			var owned := game.owned_items.count(id)
 			var stack_rule := tr("已拥有 %d/%d") % [owned, limit] if limit > 0 else tr("可叠加")
+			if owned == 0 and limit > 1:
+				stack_rule = tr("最多叠加 %d 件") % limit
 			Ui.label(group, tr("消耗品") if consumable else stack_rule, 12, MUTED)
 		var caption := tr("购买 · %d 材料") % int(offer["price"])
 		var blocked := "" if is_weapon else game.item_purchase_block(id, int(offer["price"]))
@@ -384,6 +420,11 @@ func _show_shop() -> Button:
 				caption = tr("需 %d · 实付 %d") % [int(offer["price"]), quote]
 		var button := Ui.button(group, caption, _buy.bind(index))
 		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < int(offer["price"])
+		if index >= grid.columns:
+			var above := buy_buttons[index - grid.columns]
+			above.focus_neighbor_bottom = above.get_path_to(button)
+			button.focus_neighbor_top = button.get_path_to(above)
+		buy_buttons.append(button)
 		if not button.disabled and first == null:
 			first = button
 	return first

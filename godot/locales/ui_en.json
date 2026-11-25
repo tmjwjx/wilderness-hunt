@@ -225,6 +225,7 @@
   "路标石 · 击倒 %d 只%s": "Trail Marker · Defeat %d × %s",
   "需 %d · 实付 %d": "Need %d · Pay %d",
   "已拥有 %d/%d": "Owned %d/%d",
+  "最多叠加 %d 件": "Stack Limit %d",
   "可叠加": "Stackable",
   "消耗品": "Consumable",
   "已达上限": "At Limit",
@@ -241,5 +242,13 @@
   "计时、路线和购物统计从续玩开始。": "Time, route, and shop totals start at resume.",
   "姜草丸已备好": "Ginger Pill Ready",
   "已备好姜草丸，下波抵消一次泥地减速。": "Ginger Pill ready. It cancels the first mud slow next wave.",
-  "带两只灰鬃兽一起冲锋。横移躲开队伍，趁它们分开时攻击头兽。": "Charges with two Ashmanes. Step sideways out of their path, then strike the leader after they split up."
+  "带两只灰鬃兽一起冲锋。横移躲开队伍，趁它们分开时攻击头兽。": "Charges with two Ashmanes. Step sideways out of their path, then strike the leader after they split up.",
+  "两波各有场内补给 · %s · %s": "Field Cache Each Wave · %s · %s",
+  "场内补给 · %s · %s": "Field Cache · %s · %s",
+  "+%d 材料": "+%d Materials",
+  "+%d 生命": "+%d HP",
+  "西北侧": "Northwest",
+  "东南侧": "Southeast",
+  "东南滩头": "Southeast Shoal",
+  "东侧裂隙外": "Past the East Fissure"
 }

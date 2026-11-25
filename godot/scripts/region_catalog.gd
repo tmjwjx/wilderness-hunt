@@ -258,6 +258,7 @@ const FOREST_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "forest_edge", "name": "绕林缘",
 			"detail": "随后两波尖耳獾增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
+			"field_cache": {"at": Vector2(0.80, 0.70), "hint": "东南侧", "materials": 3, "heal": 0},
 			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.BADGER, "feature_weapon": "axe", "loot_bonus": 1,
 		},
@@ -331,6 +332,7 @@ const MARSH_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "shore_point", "name": "越滩头",
 			"detail": "随后两波长蹄鹿增多。本次营地保证出现圆头岩槌，随后两波补给各 +1。",
+			"field_cache": {"at": Vector2(0.76, 0.77), "hint": "东南滩头", "materials": 3, "heal": 4},
 			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.LONGHOOF, "feature_weapon": "hammer", "loot_bonus": 1,
 		},
@@ -370,6 +372,7 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "cool_window", "name": "趁降温冲过",
 			"detail": "随后两波焦鬃头兽增多。本次营地保证出现碎石镖，随后两波补给各 +2。",
+			"field_cache": {"at": Vector2(0.77, 0.57), "hint": "东侧裂隙外", "materials": 4, "heal": 4},
 			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.CHARRED_MANE, "feature_weapon": "dart", "loot_bonus": 2,
 		},

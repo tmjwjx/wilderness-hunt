@@ -82,19 +82,19 @@ const BASE_WEAPONS: Dictionary[String, Dictionary] = {
 const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	"hard_stone": {
 		"name": "硬石", "description": "投索与骨镖的伤害 +12%。",
-		"price": 8, "stat": "damage_scale", "value": 0.12, "families": ["sling", "dart"],
+		"price": 8, "stat": "damage_scale", "value": 0.12, "families": ["sling", "dart"], "max_stacks": 4,
 	},
 	"light_sling": {
 		"name": "轻投索", "description": "投索出手频率 +11%。",
-		"price": 9, "stat": "attack_speed", "value": 0.11, "family": "sling",
+		"price": 9, "stat": "attack_speed", "value": 0.11, "family": "sling", "max_stacks": 4,
 	},
 	"running_sandals": {
 		"name": "疾行草鞋", "description": "移动速度 +18。",
-		"price": 8, "stat": "speed", "value": 18.0,
+		"price": 8, "stat": "speed", "value": 18.0, "max_stacks": 3,
 	},
 	"hide_guard": {
 		"name": "兽皮护身", "description": "生命上限 +18，并恢复 18 点生命。",
-		"price": 10, "stat": "max_hp", "value": 18,
+		"price": 10, "stat": "max_hp", "value": 18, "max_stacks": 3,
 	},
 	"sharp_stone": {
 		"name": "尖角石", "description": "每波首次投向半程以外的投石可额外穿过一只野兽。",
@@ -102,19 +102,19 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"material_bag": {
 		"name": "材料袋", "description": "材料拾取范围 +24。",
-		"price": 7, "stat": "pickup", "value": 24.0, "resalable": true,
+		"price": 7, "stat": "pickup", "value": 24.0, "resalable": true, "max_stacks": 5,
 	},
 	"vine_plate": {
 		"name": "藤甲片", "description": "受到普通接触伤害时减伤 2 点。",
-		"price": 10, "stat": "contact_armor", "value": 2,
+		"price": 10, "stat": "contact_armor", "value": 2, "max_stacks": 3,
 	},
 	"woven_wrap": {
 		"name": "越壑缠足", "description": "连续移动后急转，短时移速 +26。有触发间隔。",
-		"price": 13, "stat": "turn_stride", "value": 26.0,
+		"price": 13, "stat": "turn_stride", "value": 26.0, "max_stacks": 3,
 	},
 	"thorn_knot": {
 		"name": "冻湿草结", "description": "武器造成的减速延长 0.35 秒。",
-		"price": 9, "stat": "slow", "value": 0.35,
+		"price": 9, "stat": "slow", "value": 0.35, "max_stacks": 4,
 	},
 	"ginger_pill": {
 		"name": "姜草丸", "description": "抵消下一波第一次泥地减速，离开营地后生效。",
@@ -126,7 +126,7 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	},
 	"binding": {
 		"name": "锤柄缚带", "description": "岩槌出手频率 +17%。",
-		"price": 13, "stat": "attack_speed", "value": 0.17, "family": "hammer",
+		"price": 13, "stat": "attack_speed", "value": 0.17, "family": "hammer", "max_stacks": 3,
 	},
 }
 
@@ -175,8 +175,9 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "mouse", "name": "群啮鼠", "behavior": "chase", "tier": "normal", "art": 3,
+		"advice": "从同一侧入场的群啮鼠会短暂结队，靠近后分头追猎。换方向或趁它们成团用快攻清掉。",
 		"hp": 16, "speed": 117.0, "radius": 8.0, "damage": 8,
-		"color": Color("947752"), "accent": Color("c1a784"),
+		"color": Color("947752"), "accent": Color("c1a784"), "group_style": "edge_pack",
 	},
 	{
 		"id": "elite_boar", "name": "裂牙猪", "behavior": "elite_dash", "tier": "elite", "art": 4,
@@ -305,6 +306,7 @@ const ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "rock_gap", "name": "穿缺口",
 			"detail": "随后两波迅爪蜥增多。本次营地保证出现兽骨长矛，随后两波补给各 +1。",
+			"field_cache": {"at": Vector2(0.18, 0.24), "hint": "西北侧", "materials": 3, "heal": 0},
 			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.RAPTOR, "feature_weapon": "spear", "loot_bonus": 1,
 		},
@@ -333,7 +335,7 @@ const ROUTES: Dictionary[int, Array] = {
 
 const DRY_VALLEY: Dictionary = {
 	"id": "dry_valley", "name": "旱谷", "terrain": "dust",
-	"description": "在开阔谷地穿过石脊缺口，沙风到来前看清浮尘预警。",
+	"description": "在开阔谷地穿过石脊缺口。浮尘预告沙风，身处尘带时远处野兽会变模糊。",
 	"waves": WAVES, "routes": ROUTES, "boss": EnemyKind.BOSS,
 }
 const REGIONS: Array[Dictionary] = [DRY_VALLEY] + RegionCatalog.REGIONS

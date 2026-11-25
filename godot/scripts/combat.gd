@@ -35,6 +35,7 @@ const CLEAVE_GUARD_TIME := 1.15
 const COLLECT_TIME := 2.0
 const SPAWN_MARGIN := 33.0
 const SPAWN_CLEARANCE := 190.0
+const SPAWN_WARNING_TIME := 0.58
 const HORIZONTAL_EDGES := (1 << SpawnEdge.LEFT) | (1 << SpawnEdge.RIGHT)
 const VERTICAL_EDGES := (1 << SpawnEdge.TOP) | (1 << SpawnEdge.BOTTOM)
 const ALL_EDGES := HORIZONTAL_EDGES | VERTICAL_EDGES
@@ -57,6 +58,9 @@ const HERD_NEIGHBOR_DISTANCE := 54.0
 const GROUP_JOIN_DISTANCE := 105.0
 const GROUP_LEAVE_DISTANCE := 205.0
 const GROUP_REJOIN_TIME := 1.25
+const MOUSE_PACK_JOIN_DISTANCE := 192.0
+const MOUSE_PACK_ENTRY_TIME := 2.35
+const MOUSE_PACK_SPLIT_DISTANCE := 94.0
 const BADGER_RETREAT_TIME := 0.46
 const BADGER_TURN_DISTANCE := 146.0
 const LONGHOOF_MUD_SPEED := 1.15
@@ -139,6 +143,8 @@ class Enemy:
 	var group_style: String
 	var group_slot := -1
 	var group_slots := 0
+	var group_entry_edge := -1
+	var group_entry_until := 0.0
 	var group_rejoin_at := 0.0
 	var group_return_until := 0.0
 	var group_return_direction := Vector2.ZERO
@@ -188,7 +194,7 @@ class Enemy:
 class Spawn:
 	var position: Vector2
 	var kind: int
-	var left := 0.58
+	var left := SPAWN_WARNING_TIME
 
 	func _init(at: Vector2, type: int) -> void:
 		position = at
@@ -223,10 +229,14 @@ class Projectile:
 class Drop:
 	var position: Vector2
 	var amount: int
+	var route_cache: bool
+	var healing: int
 
-	func _init(at: Vector2, value: int) -> void:
+	func _init(at: Vector2, value: int, recovery: int = 0, is_cache: bool = false) -> void:
 		position = at
 		amount = value
+		healing = recovery
+		route_cache = is_cache
 
 
 class MeleeStrike:
@@ -460,6 +470,9 @@ func set_size(new_size: Vector2) -> void:
 		hazard.rect = Rect2(rect.position * scale, rect.size * scale)
 	size = new_size
 	player.position = _limit_player(player.position)
+	for drop in drops:
+		if drop.route_cache:
+			drop.position = _field_cache_position(drop.position)
 	for enemy in enemies:
 		enemy.attack_target *= scale
 		if enemy.lane_is_locked():
@@ -913,6 +926,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_weapon_cooldowns.fill(0.18)
 	seconds_left = float(_wave_spec(wave).seconds)
 	_prepare_hazards()
+	_place_field_cache()
 	_spawn_in = 0.15
 	if _is_boss_wave():
 		_spawn_enemy(size * Vector2(0.5, 0.15), int(region().boss))
@@ -1035,6 +1049,25 @@ func _route_bonus(wave_index: int) -> int:
 
 func _active_route(wave_index: int) -> Dictionary:
 	return _routes()[_route_chosen_after][_chosen_route] if _has_route_for(wave_index) else {}
+
+
+func field_cache_for(wave_index: int) -> Dictionary:
+	return _active_route(wave_index).get("field_cache", {})
+
+
+func _place_field_cache() -> void:
+	var cache := field_cache_for(wave)
+	if cache.is_empty():
+		return
+	var normalized: Vector2 = cache.at
+	drops.append(Drop.new(_field_cache_position(normalized * size), int(cache.materials), int(cache.heal), true))
+
+
+func _field_cache_position(at: Vector2) -> Vector2:
+	var position := _limit_player(at)
+	if _terrain_contains(position, "roots", HUNTER_CONTACT_RADIUS):
+		return _nearest_open_landing(position, HUNTER_CONTACT_RADIUS, Vector2.ONE * EDGE)
+	return position
 
 
 func route_challenge_enemy(wave_index: int) -> int:
@@ -1245,13 +1278,19 @@ func _steer_enemy(enemy: Enemy) -> Vector2:
 
 func _collect_drops() -> void:
 	for i in range(drops.size() - 1, -1, -1):
-		if player.position.distance_squared_to(drops[i].position) <= player.pickup * player.pickup:
-			var amount := drops[i].amount
-			var extra := _gear.pick_up(amount, amount >= 3, player.hp * 2 < player.max_hp, _gear_clock())
-			materials += amount + extra.x
-			wave_pickup_materials += amount + extra.x
-			_restore_hp(extra.y)
+		var drop := drops[i]
+		if player.position.distance_squared_to(drop.position) <= player.pickup * player.pickup:
+			if drop.route_cache and _blocking_root(player.position, drop.position).has_area():
+				continue
 			drops.remove_at(i)
+			var elite_drop := not drop.route_cache and drop.amount >= 3
+			var extra := _gear.pick_up(drop.amount, elite_drop, player.hp * 2 < player.max_hp, _gear_clock())
+			var reward := drop.amount + extra.x
+			materials += reward
+			wave_pickup_materials += reward
+			_restore_hp(drop.healing + extra.y)
+			if drop.route_cache:
+				cue_played.emit(&"upgrade")
 
 
 func _restore_hp(amount: int) -> void:
@@ -1282,13 +1321,15 @@ func _plan_spawn() -> void:
 	var first := _pick_spawn_edge(candidates, kind, preferred)
 	if first < 0:
 		return
-	spawns.append(Spawn.new(candidates[first], kind))
+	var pair_interval := 4 if difficulty_index == 1 else 3
+	var mixed_spawn_due := difficulty_index > 0 and (_spawn_group + 1) % pair_interval == 0
+	var spawn_at := candidates[first]
+	if kind == EnemyKind.MOUSE and not _is_boss_wave() and not mixed_spawn_due:
+		spawn_at = _mouse_pack_spawn(spawn_at, first, preferred)
+	spawns.append(Spawn.new(spawn_at, kind))
 	slots -= _spawn_footprint(kind)
 	_spawn_group += 1
-	if difficulty_index == 0 or _is_boss_wave() or slots <= 0:
-		return
-	var pair_interval := 4 if difficulty_index == 1 else 3
-	if _spawn_group % pair_interval != 0:
+	if not mixed_spawn_due or _is_boss_wave() or slots <= 0:
 		return
 	var second_kind := _pick_spawn_kind(pool, slots)
 	if second_kind < 0:
@@ -1303,6 +1344,34 @@ func _plan_spawn() -> void:
 	var second := _pick_spawn_edge(candidates, second_kind, pairing, first)
 	if second >= 0:
 		spawns.append(Spawn.new(candidates[second], second_kind))
+
+
+func _mouse_pack_spawn(original: Vector2, selected_edge: int, preferred_edges: int) -> Vector2:
+	for mouse in enemies:
+		if mouse.kind != EnemyKind.MOUSE or mouse.hp <= 0 or mouse.formation_leader != null or mouse.group_slots == 3:
+			continue
+		var edge := mouse.group_entry_edge
+		if not _mouse_pack_open(mouse) or mouse.group_entry_until - _wave_elapsed <= SPAWN_WARNING_TIME:
+			continue
+		if (preferred_edges & (1 << edge)) == 0 or (difficulty_index > 0 and edge != selected_edge):
+			continue
+		var point := original
+		if edge in [SpawnEdge.TOP, SpawnEdge.BOTTOM]:
+			var side := 1.0 if original.x >= mouse.position.x else -1.0
+			point.x = clampf(mouse.position.x + side * 29.0, SPAWN_MARGIN, size.x - SPAWN_MARGIN)
+			point.y = SPAWN_MARGIN if edge == SpawnEdge.TOP else size.y - SPAWN_MARGIN
+		else:
+			var side := 1.0 if original.y >= mouse.position.y else -1.0
+			point.x = SPAWN_MARGIN if edge == SpawnEdge.LEFT else size.x - SPAWN_MARGIN
+			point.y = clampf(mouse.position.y + side * 29.0, SPAWN_MARGIN, size.y - SPAWN_MARGIN)
+		var arrival_gap := MOUSE_PACK_JOIN_DISTANCE - mouse.speed * SPAWN_WARNING_TIME
+		if (
+			mouse.position.distance_squared_to(point) <= arrival_gap * arrival_gap
+			and point.distance_squared_to(player.position) >= SPAWN_CLEARANCE * SPAWN_CLEARANCE
+			and not _terrain_contains(point, "roots", mouse.radius)
+		):
+			return point
+	return original
 
 
 func _pick_spawn_kind(pool: Array, slots: int) -> int:
@@ -1383,6 +1452,9 @@ func _spawn_enemy(at: Vector2, kind: int) -> void:
 		if positions.is_empty():
 			return
 	var leader := Enemy.new(at, kind, beast)
+	if leader.group_style == "edge_pack":
+		leader.group_entry_edge = _mouse_entry_edge(at)
+		leader.group_entry_until = _wave_elapsed + MOUSE_PACK_ENTRY_TIME
 	enemies.append(leader)
 	for index in range(positions.size()):
 		var escort := Enemy.new(positions[index], escort_kind, Catalog.enemy(escort_kind))
@@ -1392,6 +1464,17 @@ func _spawn_enemy(at: Vector2, kind: int) -> void:
 	beast_encountered.emit(String(beast.id))
 	for _position in positions:
 		beast_encountered.emit(String(Catalog.enemy(escort_kind).id))
+
+
+func _mouse_entry_edge(at: Vector2) -> int:
+	var gaps := [at.y, size.y - at.y, at.x, size.x - at.x]
+	var edge := -1
+	var nearest := SPAWN_MARGIN + 12.0
+	for index in range(gaps.size()):
+		if gaps[index] <= nearest:
+			edge = index
+			nearest = gaps[index]
+	return edge
 
 
 func _escort_positions(at: Vector2, kind: int) -> Array[Vector2]:
@@ -1408,9 +1491,17 @@ func _escort_positions(at: Vector2, kind: int) -> Array[Vector2]:
 	return positions
 
 
+func hunter_in_dust() -> bool:
+	return _terrain_contains(player.position, "dust")
+
+
+func _target_sight(distance: float) -> float:
+	return distance * (0.63 if hunter_in_dust() else 1.0)
+
+
 func _find_target(distance: float, targeting: String, radius: float) -> Enemy:
 	var closest: Enemy
-	var sight := distance * (0.63 if _terrain_contains(player.position, "dust") else 1.0)
+	var sight := _target_sight(distance)
 	var sight_squared := sight * sight
 	var closest_distance := sight_squared
 	var best_priority := -INF
@@ -1430,6 +1521,33 @@ func _find_target(distance: float, targeting: String, radius: float) -> Enemy:
 			closest = enemy
 			closest_distance = gap
 			best_priority = priority
+	return closest
+
+
+func _find_flank_target(primary: Enemy, forward: Vector2, distance: float, projectile_radius: float) -> Enemy:
+	var closest: Enemy
+	var sight := _target_sight(distance)
+	var closest_distance := sight * sight
+	var primary_radius := primary.radius + projectile_radius
+	var min_alignment := cos(PI / 3.0)
+	var max_alignment := cos(PI / 14.0)
+	for enemy in enemies:
+		if enemy == primary or enemy.hp <= 0:
+			continue
+		var offset := enemy.position - player.position
+		var gap := offset.length_squared()
+		if gap <= 0.0 or gap > closest_distance:
+			continue
+		var alignment := forward.dot(offset.normalized())
+		if alignment < min_alignment or alignment > max_alignment:
+			continue
+		if _blocking_root(player.position, enemy.position).has_area():
+			continue
+		var on_ray := Geometry2D.get_closest_point_to_segment(primary.position, player.position, enemy.position)
+		if primary.position.distance_squared_to(on_ray) <= primary_radius * primary_radius:
+			continue
+		closest = enemy
+		closest_distance = gap
 	return closest
 
 
@@ -1592,13 +1710,11 @@ func _fire(delta: float) -> void:
 		player.angle = direction.angle()
 		var damage_scale := player.damage_scale
 		damage_scale *= (1.0 + 0.23 * (level - 1)) * (1.0 + _gear.family_amount("damage_scale", family))
-		var distant_sling := family == "sling" and player.position.distance_squared_to(target.position) >= reach * reach * 0.25
-		if perk == "distance_sling" and distant_sling:
-			damage_scale *= 1.25
 		if _hazard_ready:
 			damage_scale *= 1.35
 			_hazard_ready = false
-		var power := maxi(1, roundi(float(spec.damage) * damage_scale))
+		var base_power := float(spec.damage) * damage_scale
+		var power := maxi(1, roundi(base_power))
 		var pierce := int(spec.pierce) + player.pierce + (1 if perk == "extra_pierce" and family == "spear" else 0)
 		match mode:
 			"projectile":
@@ -1606,10 +1722,24 @@ func _fire(delta: float) -> void:
 				if perk == "retreat_darts" and family == "dart" and _move.dot(direction) < -0.25:
 					pierce += 1
 				var spread := float(spec.get("spread", 0.18))
+				var radius := float(spec.radius)
+				var paired := bool(spec.get("flank_shot", false))
+				var flank := _find_flank_target(target, direction, reach, radius) if paired else null
 				for shot in range(count):
 					var aim := direction.rotated((shot - (count - 1) * 0.5) * spread)
+					var shot_target := target
+					if paired:
+						if shot == 0:
+							aim = direction
+						elif flank != null:
+							shot_target = flank
+							aim = player.position.direction_to(flank.position)
+						else:
+							aim = direction.rotated(spread)
+					var distant_sling := family == "sling" and player.position.distance_squared_to(shot_target.position) >= reach * reach * 0.25
+					var shot_power := maxi(1, roundi(base_power * 1.25)) if perk == "distance_sling" and distant_sling else power
 					var extra_pass := 1 if distant_sling and _gear.use_sharp_stone() else 0
-					var missile := Projectile.new(player.position, aim, power, 1 + pierce + extra_pass, reach + 18.0, float(spec.radius), float(spec.get("velocity", 695.0)))
+					var missile := Projectile.new(player.position, aim, shot_power, 1 + pierce + extra_pass, reach + 18.0, radius, float(spec.get("velocity", 695.0)))
 					missile.returning = bool(spec.get("returning", false))
 					missile.burn = int(spec.get("burn", 0))
 					missile.deep_slow_duration = _gear.amount("deep_slow", family)
@@ -1960,13 +2090,17 @@ func _update_enemies(delta: float) -> void:
 	for index in range(enemies.size()):
 		var enemy := enemies[index]
 		var can_group := not enemy.group_style.is_empty() and enemy.formation_leader == null and _wave_elapsed >= enemy.group_rejoin_at
+		var edge_pack := enemy.group_style == "edge_pack"
+		if edge_pack:
+			can_group = can_group and _mouse_pack_open(enemy)
+		var join_distance := MOUSE_PACK_JOIN_DISTANCE if edge_pack else GROUP_JOIN_DISTANCE
 		for partner in range(index + 1, enemies.size()):
 			var other := enemies[partner]
 			if enemy.tier == "boss" or other.tier == "boss":
 				continue
 			var offset := enemy.position - other.position
 			var gap := offset.length()
-			if can_group and enemy.kind == other.kind and gap <= GROUP_JOIN_DISTANCE:
+			if can_group and enemy.kind == other.kind and gap <= join_distance:
 				_join_ordinary_group(enemy, other)
 			var distance := (enemy.radius + other.radius) * 0.86
 			if gap >= distance:
@@ -1991,11 +2125,20 @@ func _update_enemies(delta: float) -> void:
 func _join_ordinary_group(leader: Enemy, member: Enemy) -> void:
 	if leader.group_slots == 3 or member.formation_leader != null or member.group_slots > 0 or _wave_elapsed < member.group_rejoin_at:
 		return
+	if leader.group_style == "edge_pack" and (member.group_entry_edge != leader.group_entry_edge or not _mouse_pack_open(member)):
+		return
 	if _blocking_root(leader.position, member.position, member.radius).has_area():
 		return
 	member.group_slot = 0 if (leader.group_slots & 1) == 0 else 1
 	leader.group_slots |= 1 << member.group_slot
 	member.formation_leader = leader
+
+
+func _mouse_pack_open(enemy: Enemy) -> bool:
+	return (
+		enemy.group_entry_edge >= 0 and _wave_elapsed < enemy.group_entry_until
+		and enemy.position.distance_squared_to(player.position) > MOUSE_PACK_SPLIT_DISTANCE * MOUSE_PACK_SPLIT_DISTANCE
+	)
 
 
 func _leave_ordinary_group(member: Enemy) -> void:
@@ -2009,9 +2152,13 @@ func _leave_ordinary_group(member: Enemy) -> void:
 
 
 func _move_enemy(enemy: Enemy, delta: float) -> void:
-	if enemy.group_slot >= 0 and (enemy.formation_leader.hp <= 0
-		or enemy.position.distance_squared_to(enemy.formation_leader.position) > GROUP_LEAVE_DISTANCE * GROUP_LEAVE_DISTANCE):
-		_leave_ordinary_group(enemy)
+	if enemy.group_slot >= 0:
+		var leader := enemy.formation_leader
+		var breaks_formation := leader.hp <= 0 or enemy.position.distance_squared_to(leader.position) > GROUP_LEAVE_DISTANCE * GROUP_LEAVE_DISTANCE
+		if enemy.group_style == "edge_pack":
+			breaks_formation = breaks_formation or not _mouse_pack_open(enemy) or not _mouse_pack_open(leader)
+		if breaks_formation:
+			_leave_ordinary_group(enemy)
 	if enemy.staggered > 0.0:
 		return
 	var status_speed := DEEP_SLOW_SPEED if enemy.deep_slowed > 0.0 else (0.55 if enemy.slowed > 0.0 else 1.0)
@@ -2112,7 +2259,8 @@ func _follow_ordinary_group(member: Enemy, delta: float, slow_factor: float) -> 
 		var target := leader.position - forward * (34.0 + 26.0 * member.group_slot)
 		if member.group_style != "file":
 			var side := -1.0 if member.group_slot == 0 else 1.0
-			target = leader.position - forward * 24.0 + forward.orthogonal() * side * 25.0
+			var spacing := 17.0 if member.group_style == "edge_pack" else 25.0
+			target = leader.position - forward * (spacing - 1.0) + forward.orthogonal() * side * spacing
 		direction = member.position.direction_to(target)
 		var blocked := _fissure_in_path(member, direction) if member.group_style == "flock" else Rect2()
 		distance *= 1.18
