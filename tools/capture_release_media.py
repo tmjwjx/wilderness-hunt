@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -15,7 +16,7 @@ from verify_desktop_launch import release_member, sha256, verify_hash
 
 
 TESTS = Path(__file__).resolve().parents[1] / "godot" / "tests"
-SIZE = (1920, 1080)
+SIZE = (1728, 1080)
 VIDEO_FPS = 30
 
 
@@ -68,6 +69,59 @@ def screenshot_records(folder, names):
     return records
 
 
+def avi_chunks(data, start, stop):
+    offset = start
+    while offset < stop:
+        if offset + 8 > stop:
+            raise RuntimeError("The recorded AVI contains a truncated chunk header.")
+        tag, size = struct.unpack_from("<4sI", data, offset)
+        content = offset + 8
+        end = content + size
+        next_offset = end + size % 2
+        if next_offset > stop:
+            raise RuntimeError("The recorded AVI contains a truncated chunk.")
+        yield tag, offset, content, end
+        offset = next_offset
+
+
+def make_avi_compatible(path):
+    # Godot 4.7.2 uses a short RIFF length and identifies its MJPEG chunks as uncompressed frames.
+    # Apple's decoder needs the full container length and the compressed-frame tag in both tables.
+    with path.open("r+b") as stream, mmap.mmap(stream.fileno(), 0) as data:
+        riff, size, kind = struct.unpack_from("<4sI4s", data)
+        if (riff, kind) != (b"RIFF", b"AVI ") or len(data) - size not in (8, 78):
+            raise RuntimeError("Godot did not produce a complete AVI recording.")
+        sections = list(avi_chunks(data, 12, len(data)))
+        (movie_start, movie_end), = [(start + 4, end) for tag, _, start, end in sections if tag == b"LIST" and data[start:start + 4] == b"movi"]
+        (index_start, index_end), = [(start, end) for tag, _, start, end in sections if tag == b"idx1"]
+        if (index_end - index_start) % 16:
+            raise RuntimeError("The AVI frame index is incomplete.")
+        base = movie_start - 4
+        frames = {
+            offset - base: (offset, end - content)
+            for tag, offset, content, end in avi_chunks(data, movie_start, movie_end)
+            if tag in (b"00db", b"00dc")
+        }
+        markers = []
+        for offset in range(index_start, index_end, 16):
+            tag, _, relative, length = struct.unpack_from("<4sIII", data, offset)
+            if tag not in (b"00db", b"00dc"):
+                continue
+            frame = frames.pop(relative, None)
+            if frame is None:
+                raise RuntimeError("An AVI index entry points outside the JPEG frame headers.")
+            frame_offset, payload_size = frame
+            if length not in (payload_size, payload_size + payload_size % 2) or data[frame_offset + 8:frame_offset + 10] != b"\xff\xd8":
+                raise RuntimeError("An AVI index entry does not match its JPEG payload.")
+            markers.extend((frame_offset, offset))
+        if not markers or frames:
+            raise RuntimeError("The AVI frame index does not match the JPEG frames.")
+        for offset in markers:
+            data[offset:offset + 4] = b"00dc"
+        struct.pack_into("<I", data, 4, len(data) - 8)
+        data.flush()
+
+
 def video_record(clip, plan):
     details = run(["/usr/bin/avmediainfo", str(clip), "--brief"], clip.parent, 30)
     video = re.search(
@@ -103,6 +157,11 @@ def create_media(engine, manifest_path, destination, check):
         frozen_pack = scratch / pack.name
         shutil.copyfile(pack, frozen_pack)
         verify_hash(frozen_pack, fields["pack_sha256"])
+        # Movie Maker reads the project window override before the capture scene enters the tree.
+        (scratch / "override.cfg").write_text(
+            f"[display]\nwindow/size/window_width_override={SIZE[0]}\nwindow/size/window_height_override={SIZE[1]}\n",
+            encoding="utf-8",
+        )
         for name in ("release_media.gd", "hunt_test_policy.gd"):
             shutil.copyfile(TESTS / name, scratch / name)
         scenes = scratch / "scenes"
@@ -122,7 +181,9 @@ def create_media(engine, manifest_path, destination, check):
                 (scenes / name).rename(media / name)
             recording = capture_scene(engine, frozen_pack, scratch, scratch / "recording", "video", version)
             clip = media / "gameplay.mp4"
-            run(["/usr/bin/avconvert", "--source", str(scratch / "gameplay.avi"), "--preset", "Preset1920x1080", "--output", str(clip)], scratch, 180)
+            raw = scratch / "gameplay.avi"
+            make_avi_compatible(raw)
+            run(["/usr/bin/avconvert", "--source", str(raw), "--preset", "Preset1920x1080", "--output", str(clip)], scratch, 180)
             index["video"] = {**video_record(clip, recording["video"]), "scenes": recording}
         (media / "capture-manifest.json").write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if os.path.lexists(destination):

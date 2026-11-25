@@ -5,7 +5,7 @@ const Main = preload("res://main.tscn")
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Store = preload("res://scripts/run_store.gd")
-const CAPTURE_SIZE := Vector2i(1920, 1080)
+const CAPTURE_SIZE := Vector2i(1728, 1080)
 const VIDEO_FPS := 30
 const STEP := 1.0 / 60.0
 const MAX_ADVANCE_STEPS := 1200 * 60
@@ -112,6 +112,9 @@ func _prepare() -> bool:
 	_scene.set_physics_process(false)
 	_game = _scene.game
 	root.size = CAPTURE_SIZE
+	var base_size := root.content_scale_size
+	if base_size.x * CAPTURE_SIZE.y != base_size.y * CAPTURE_SIZE.x:
+		return _fail("The capture dimensions must match the game's viewport aspect ratio.")
 	if DisplayServer.get_name() != "headless":
 		root.move_to_center()
 	if _scene.arena._atlas == null or _scene.progress.run_count != 0:
@@ -242,8 +245,12 @@ func _capture(filename: String, state: String, phase: int, video_hold := 0) -> b
 	if _mode != "check":
 		await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()
-		if image == null or image.is_empty() or image.get_size() != CAPTURE_SIZE or not _has_image_contrast(image):
-			return _fail("The root image for %s is blank or is not 1920×1080." % filename)
+		if image == null or image.is_empty():
+			return _fail("No pixels were returned for %s." % filename)
+		if image.get_size() != CAPTURE_SIZE:
+			return _fail("The root image for %s is %s, expected %s." % [filename, image.get_size(), CAPTURE_SIZE])
+		if not _has_image_contrast(image):
+			return _fail("The root image for %s was blank." % filename)
 		if _mode == "screenshots" and image.save_png(_output.path_join(filename)) != OK:
 			return _fail("Could not write %s." % filename)
 	if _mode != "video":
