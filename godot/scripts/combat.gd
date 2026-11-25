@@ -21,6 +21,7 @@ const CAMP_PRICE_GROWTH := 0.42
 const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
+const HUNTER_CONTACT_RADIUS := 12.0
 const COLLECT_TIME := 2.0
 const SPAWN_MARGIN := 33.0
 const SPAWN_CLEARANCE := 190.0
@@ -36,6 +37,14 @@ const SHELL_OPEN_TIME := 1.65
 const SHELL_TRIGGER_DAMAGE := 10
 const ARMOR_FACING_DOT := 0.55
 const REAR_SWIPE_ARC := PI * 0.78
+const ASHBACK_FISSURE_WARNING := 0.82
+const ASHBACK_FISSURE_ACTIVE := 0.42
+const ASHBACK_FISSURE_STAGGER := 0.25
+const GREATJAW_BITE_HALF_WIDTH := 52.0
+const GREATJAW_BITE_MAX_REACH := 374.0
+const GREATJAW_BITE_SPEED := 475.0
+const BOSS_OPEN_TIME := 1.95
+const BOAR_CHAIN_OPEN_TIME := 2.65
 
 
 class Player:
@@ -78,13 +87,16 @@ class Enemy:
 	var attack_progress := 0.0
 	var attack_direction := Vector2.RIGHT
 	var attack_target := Vector2.ZERO
+	var follow_up_target := Vector2.ZERO
 	var attack_is_ground := false
 	var attack_lands := false
+	var attack_bite := false
 	var attack_arc := 0.0
 	var attack_range := 0.0
 	var vulnerable := false
 	var charge_remaining := 0
 	var attack_count := 0
+	var attack_chained := false
 	var formation_leader: Enemy
 	var formation_side := 0.0
 	var rear_swipe: bool
@@ -108,6 +120,12 @@ class Enemy:
 		landing_swipe = bool(spec.get("landing_swipe", false))
 		shell_duration = float(spec.get("shell_duration", 0.0))
 		attack_time = 1.15 if tier == "boss" else 0.6
+
+	func warns_with_fissures() -> bool:
+		return boss_pattern == "eruption" and attack_is_ground
+
+	func uses_boss_lane() -> bool:
+		return tier == "boss" and not attack_is_ground and attack_arc == 0.0
 
 
 class Spawn:
@@ -359,6 +377,12 @@ func set_size(new_size: Vector2) -> void:
 			strike.impact_origin *= scale
 	for enemy in enemies:
 		enemy.attack_target *= scale
+		if enemy.uses_boss_lane() and enemy.attack in [Attack.WINDUP, Attack.STRIKE]:
+			var margin := (Vector2.ONE * enemy.radius).min(new_size * 0.5)
+			enemy.position = enemy.position.clamp(margin, new_size - margin)
+			enemy.attack_target = enemy.attack_target.clamp(margin, new_size - margin)
+			_align_boss_lane(enemy)
+		enemy.follow_up_target *= scale
 	for hazard in hazards:
 		var rect: Rect2 = hazard.rect
 		hazard.rect = Rect2(rect.position * scale, rect.size * scale)
@@ -826,6 +850,8 @@ func _prepare_hazards() -> void:
 			_add_hazard(Rect2(0.15, 0.32, 0.25, 0.20), kind, 0.0)
 			_add_hazard(Rect2(0.61, 0.40, 0.24, 0.20), kind, 7.0)
 			_add_hazard(Rect2(0.37, 0.67, 0.26, 0.15), kind, 3.0)
+			if _is_boss_wave():
+				hazards[0].active = true
 		"fissure":
 			_add_hazard(Rect2(0.26, 0.19, 0.065, 0.60), kind, 0.0)
 			_add_hazard(Rect2(0.53, 0.57, 0.34, 0.10), kind, 4.0)
@@ -859,34 +885,46 @@ func _update_hazards() -> void:
 		var cycle := 12.0 - 1.25 * difficulty_index
 		var clock := fmod(maxf(0.0, _wave_elapsed - float(hazard.offset)), cycle)
 		if hazard.kind == "mud":
-			hazard.warning = clock >= 4.0 and clock < 5.2
-			hazard.active = clock >= 5.2
+			if not _is_boss_wave():
+				hazard.warning = clock >= 4.0 and clock < 5.2
+				hazard.active = clock >= 5.2
 			continue
-		var was_active: bool = hazard.active
-		var was_warning: bool = hazard.warning
-		hazard.warning = clock >= 4.5 and clock < 5.6
-		hazard.active = clock >= 5.6 and clock < 7.7
-		if hazard.kind != "fissure":
-			continue
-		var rect: Rect2 = hazard.rect
-		if hazard.warning:
-			if not was_warning:
-				hazard.inside_when_warned = false
-				hazard.touched = false
-				cue_played.emit(&"fissure_warning")
-			hazard.inside_when_warned = hazard.inside_when_warned or rect.has_point(player.position)
-		if hazard.active and rect.has_point(player.position):
-			hazard.touched = true
-			_injure(16 + 2 * difficulty_index, rect.get_center().direction_to(player.position), -1)
+		if hazard.kind == "fissure":
+			if _is_boss_wave():
+				var elapsed := _wave_elapsed - float(hazard.get("eruption_at", INF))
+				_update_fissure(hazard, elapsed, 0.0, ASHBACK_FISSURE_WARNING, ASHBACK_FISSURE_WARNING + ASHBACK_FISSURE_ACTIVE)
+			else:
+				_update_fissure(hazard, clock, 4.5, 5.6, 7.7)
 			if phase != Phase.PLAY:
 				return
-		elif was_active and not hazard.active:
-			if hazard.inside_when_warned and not hazard.touched:
-				metrics.fissures_avoided += 1
-				if _hunter_perk() == "hazard_burst":
-					_hazard_ready = true
+			continue
+		hazard.warning = clock >= 4.5 and clock < 5.6
+		hazard.active = clock >= 5.6 and clock < 7.7
+
+
+func _update_fissure(hazard: Dictionary, clock: float, warning_at: float, starts_at: float, ends_at: float) -> void:
+	var was_warning: bool = hazard.warning
+	var was_active: bool = hazard.active
+	hazard.warning = clock >= warning_at and clock < starts_at
+	hazard.active = clock >= starts_at and clock < ends_at
+	var rect: Rect2 = hazard.rect
+	var inside := rect.has_point(player.position)
+	if hazard.warning:
+		if not was_warning:
 			hazard.touched = false
 			hazard.inside_when_warned = false
+			cue_played.emit(&"fissure_warning")
+		hazard.inside_when_warned = hazard.inside_when_warned or inside
+	if hazard.active and inside:
+		hazard.touched = true
+		_injure(16 + 2 * difficulty_index, rect.get_center().direction_to(player.position), -1)
+	elif was_active and not hazard.active:
+		if hazard.inside_when_warned and not hazard.touched:
+			metrics.fissures_avoided += 1
+			if _hunter_perk() == "hazard_burst":
+				_hazard_ready = true
+		hazard.touched = false
+		hazard.inside_when_warned = false
 
 
 func _terrain_contains(position: Vector2, kind: String, padding: float = 0.0) -> bool:
@@ -1525,9 +1563,9 @@ func _update_enemies(delta: float) -> void:
 			var push := direction * (distance - gap) * 0.3
 			enemy.position = _move_around_roots(enemy.position, push, enemy.radius)
 			other.position = _move_around_roots(other.position, -push, other.radius)
-		if enemy.tier == "boss" and (enemy.attack != Attack.STRIKE or enemy.attack_arc > 0.0 or enemy.attack_is_ground):
+		if enemy.tier == "boss":
 			continue
-		var radius := enemy.radius + 12.0
+		var radius := enemy.radius + HUNTER_CONTACT_RADIUS
 		if enemy.position.distance_squared_to(player.position) <= radius * radius:
 			_damage_player(enemy, Vector2.from_angle(enemy.angle))
 			if phase != Phase.PLAY:
@@ -1567,13 +1605,20 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 				enemy.attack_progress = 0.0
 				enemy.attack = Attack.STRIKE
 				enemy.attack_time = _charge_duration(enemy)
-				if enemy.attack_is_ground:
+				if enemy.uses_boss_lane():
+					_align_boss_lane(enemy)
+					if enemy.attack_bite:
+						_flood_warned_marsh_bank()
+				elif enemy.attack_is_ground:
 					_ground_attack(enemy)
 					_start_recovery(enemy)
 				elif enemy.attack_arc > 0.0:
 					_sweep_enemy(enemy)
 					_start_recovery(enemy)
 		Attack.STRIKE:
+			if enemy.uses_boss_lane():
+				_advance_boss_lane(enemy, delta)
+				return
 			var motion := enemy.attack_direction * _charge_speed(enemy) * slow_factor * minf(delta, enemy.attack_time + delta)
 			var target := _move_around_roots(enemy.position, motion, enemy.radius)
 			if target.distance_squared_to(enemy.position + motion) > 0.001 or enemy.attack_time <= 0.0:
@@ -1643,6 +1688,8 @@ func _can_wind_up(enemy: Enemy, toward_player: Vector2) -> bool:
 
 
 func _windup_duration(enemy: Enemy) -> float:
+	if enemy.warns_with_fissures():
+		return ASHBACK_FISSURE_WARNING + ASHBACK_FISSURE_ACTIVE + maxi(0, hazards.size() - 1) * ASHBACK_FISSURE_STAGGER
 	return 0.84 if enemy.tier == "boss" else 0.61 if enemy.attack_is_ground else 0.55
 
 
@@ -1656,6 +1703,7 @@ func _charge_speed(enemy: Enemy) -> float:
 
 func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> void:
 	enemy.attack_hit = false
+	enemy.attack_chained = chained
 	enemy.attack = Attack.WINDUP
 	enemy.vulnerable = false
 	enemy.attack_progress = 0.001
@@ -1667,6 +1715,7 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 	enemy.attack_arc = 0.0
 	enemy.attack_is_ground = false
 	enemy.attack_lands = false
+	enemy.attack_bite = false
 	enemy.attack_range = _charge_speed(enemy) * _charge_duration(enemy)
 	enemy.attack_target = player.position
 	if chained:
@@ -1676,6 +1725,9 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 		enemy.charge_remaining = 1 if enemy.behavior in ["elite_dash", "elite_throw", "elite_leap"] else 0
 	if enemy.tier == "boss":
 		_plan_boss_attack(enemy, chained)
+		if enemy.uses_boss_lane() and not enemy.attack_bite:
+			enemy.attack_target = _boss_lane_end(enemy, enemy.attack_direction, enemy.attack_range)
+			_align_boss_lane(enemy)
 	elif enemy.rear_swipe:
 		enemy.attack_arc = REAR_SWIPE_ARC
 		enemy.attack_range = 103.0
@@ -1707,18 +1759,31 @@ func _plan_boss_attack(enemy: Enemy, chained: bool) -> void:
 			else:
 				enemy.attack_is_ground = true
 				enemy.attack_range = 90.0 if second_phase else 68.0
+				if chained:
+					enemy.attack_target = enemy.follow_up_target
+					var aim := enemy.position.direction_to(enemy.attack_target)
+					if not aim.is_zero_approx():
+						enemy.attack_direction = aim
+						enemy.angle = aim.angle()
+				elif second_phase:
+					enemy.follow_up_target = _ape_follow_up_target(enemy)
 		"bite":
 			if enemy.attack_count % 3 == 0 and not chained:
+				enemy.angle += PI
 				enemy.attack_arc = PI * 1.14
 				enemy.attack_range = 164.0
 			else:
-				enemy.attack_is_ground = true
-				enemy.attack_lands = true
-				enemy.attack_range = 76.0
+				_plan_greatjaw_bite(enemy)
+				if second_phase and not chained:
+					_warn_greatjaw_flood()
 		"eruption":
-			if enemy.attack_count % 2 == 1 and not chained:
+			if not chained and (second_phase or enemy.attack_count % 2 == 1):
 				enemy.attack_is_ground = true
-				enemy.attack_range = 114.0 if second_phase else 94.0
+				enemy.attack_range = 0.0
+				enemy.charge_remaining = 1 if second_phase else 0
+				for index in range(hazards.size()):
+					hazards[index].eruption_at = _wave_elapsed + index * ASHBACK_FISSURE_STAGGER
+			return
 		_:
 			if enemy.attack_count % 3 == 0 and not chained:
 				enemy.attack_arc = PI * 0.72
@@ -1727,7 +1792,105 @@ func _plan_boss_attack(enemy: Enemy, chained: bool) -> void:
 		enemy.charge_remaining = 1
 
 
+func _ape_follow_up_target(enemy: Enemy) -> Vector2:
+	var across := enemy.attack_direction.orthogonal() * (enemy.attack_range * 1.5)
+	if enemy.attack_count % 2 == 0:
+		across = -across
+	var center := enemy.attack_target
+	var follow_up := _limit_player(center + across)
+	if center.distance_squared_to(follow_up) <= enemy.attack_range * enemy.attack_range:
+		follow_up = _limit_player(center - across)
+	return follow_up
+
+
+func _plan_greatjaw_bite(enemy: Enemy) -> void:
+	enemy.attack_bite = true
+	var reach := clampf(enemy.position.distance_to(player.position) + 62.0, 168.0, GREATJAW_BITE_MAX_REACH)
+	enemy.attack_target = _boss_lane_end(enemy, enemy.attack_direction, reach)
+	for hazard in hazards:
+		if hazard.kind != "mud" or not hazard.active:
+			continue
+		var bank: Rect2 = hazard.rect
+		if bank.has_point(enemy.position):
+			break
+		var shallow_interior := bank.grow(-minf(6.0, minf(bank.size.x, bank.size.y) * 0.2))
+		var shallows := player.position.clamp(shallow_interior.position, shallow_interior.end)
+		var direction := enemy.position.direction_to(shallows)
+		if direction.dot(enemy.attack_direction) < cos(PI / 12.0):
+			continue
+		var end := _boss_lane_end(enemy, direction, reach)
+		if enemy.position.distance_squared_to(end) < enemy.position.distance_squared_to(shallows):
+			continue
+		var closest := Geometry2D.get_closest_point_to_segment(player.position, enemy.position, end)
+		if player.position.distance_to(closest) <= GREATJAW_BITE_HALF_WIDTH - 8.0:
+			enemy.attack_target = end
+			break
+	_align_boss_lane(enemy)
+
+
+func _boss_lane_end(enemy: Enemy, direction: Vector2, reach: float) -> Vector2:
+	var margin := (Vector2.ONE * enemy.radius).min(size * 0.5)
+	var edge := Vector2(size.x - margin.x if direction.x > 0.0 else margin.x, size.y - margin.y if direction.y > 0.0 else margin.y)
+	if not is_zero_approx(direction.x):
+		reach = minf(reach, (edge.x - enemy.position.x) / direction.x)
+	if not is_zero_approx(direction.y):
+		reach = minf(reach, (edge.y - enemy.position.y) / direction.y)
+	return enemy.position + direction * maxf(0.0, reach)
+
+
+func _align_boss_lane(enemy: Enemy) -> void:
+	var remaining := enemy.attack_target - enemy.position
+	enemy.attack_range = remaining.length()
+	if not remaining.is_zero_approx():
+		enemy.attack_direction = remaining.normalized()
+		enemy.angle = enemy.attack_direction.angle()
+	if enemy.attack == Attack.STRIKE:
+		enemy.attack_time = enemy.attack_range / _boss_lane_speed(enemy)
+
+
+func _boss_lane_speed(enemy: Enemy) -> float:
+	return GREATJAW_BITE_SPEED if enemy.attack_bite else _charge_speed(enemy)
+
+
+func _advance_boss_lane(enemy: Enemy, delta: float) -> void:
+	var previous := enemy.position
+	enemy.position = previous.move_toward(enemy.attack_target, _boss_lane_speed(enemy) * delta)
+	if not enemy.attack_hit:
+		var closest := previous if previous == enemy.position else Geometry2D.get_closest_point_to_segment(player.position, previous, enemy.position)
+		var half_width := GREATJAW_BITE_HALF_WIDTH if enemy.attack_bite else enemy.radius + HUNTER_CONTACT_RADIUS
+		if player.position.distance_squared_to(closest) <= half_width * half_width:
+			_damage_player(enemy, enemy.attack_direction)
+	_align_boss_lane(enemy)
+	if is_zero_approx(enemy.attack_range):
+		_start_recovery(enemy)
+
+
+func _warn_greatjaw_flood() -> void:
+	var banks: Array[Dictionary] = []
+	var active := -1
+	for hazard in hazards:
+		if hazard.kind != "mud":
+			continue
+		if hazard.active:
+			active = banks.size()
+		banks.append(hazard)
+	if banks.size() > 1:
+		banks[(active + 1) % banks.size()].warning = true
+
+
+func _flood_warned_marsh_bank() -> void:
+	for hazard in hazards:
+		if hazard.kind == "mud" and hazard.warning:
+			for bank in hazards:
+				if bank.kind == "mud":
+					bank.active = bank.warning
+					bank.warning = false
+			return
+
+
 func _ground_attack(enemy: Enemy) -> void:
+	if enemy.warns_with_fissures():
+		return
 	if enemy.attack_target.distance_squared_to(player.position) <= enemy.attack_range * enemy.attack_range:
 		_damage_player(enemy, enemy.attack_target.direction_to(player.position))
 	if enemy.attack_lands:
@@ -1746,7 +1909,8 @@ func _start_recovery(enemy: Enemy) -> void:
 		_gear.on_dodge(_wave_elapsed)
 	enemy.attack = Attack.RECOVER
 	enemy.vulnerable = enemy.tier == "boss" and enemy.charge_remaining == 0
-	enemy.attack_time = 0.32 if enemy.charge_remaining > 0 else (1.95 if enemy.vulnerable else 0.72)
+	var open_time := BOAR_CHAIN_OPEN_TIME if enemy.boss_pattern == "charge" and enemy.attack_chained else BOSS_OPEN_TIME
+	enemy.attack_time = 0.32 if enemy.charge_remaining > 0 else (open_time if enemy.vulnerable else 0.72)
 
 
 func _damage_player(enemy: Enemy, direction: Vector2) -> void:

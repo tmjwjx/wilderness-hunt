@@ -63,8 +63,11 @@ func verify() -> void:
 			boss.attack_time = 0.0
 			hunt.step(0.005, Vector2.ZERO)
 			check(boss.attack_progress > 0.0 and cues.count(&"boss_warning") == 1, "boss shows and sounds a warning before striking")
-			check(boss.attack_is_ground == (region != 0), "distinct boss attack")
-			check(boss.attack_lands == (region == 2), "only marsh boss leaps to ground target")
+			match region:
+				0: check(not boss.attack_is_ground and not boss.attack_bite and boss.attack_arc == 0.0, "Dry Valley opens with a charge lane")
+				1: check(boss.attack_is_ground and boss.attack_target == hunt.player.position, "Forest opens with a marked rockfall")
+				2: check(boss.attack_bite and not boss.attack_is_ground and not boss.attack_lands, "Marsh opens with a locked bite lane")
+				3: check(boss.warns_with_fissures() and not boss.attack_lands, "Volcano opens with a stationary fissure command")
 			boss.hp = 0
 			hunt.step(0.01, Vector2.ZERO)
 			check(hunt.phase == Combat.Phase.WON and hunt.snapshot().is_empty(), "boss win")

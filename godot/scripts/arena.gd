@@ -177,6 +177,8 @@ func _draw() -> void:
 	for enemy in game.enemies:
 		if enemy.attack_progress > 0.0:
 			_draw_warning(enemy)
+		elif enemy.attack_bite and enemy.attack == Combat.Attack.STRIKE:
+			_draw_bite_lane(enemy)
 	for enemy in game.enemies:
 		var facing := cos(enemy.angle)
 		if _atlas == null:
@@ -291,6 +293,8 @@ func _draw_hazard(hazard: Dictionary) -> void:
 			draw_rect(rect, Color("425a5e66") if active else Color("63797a36"))
 			var bank := Color("e2c687") if warning else Color("435d5e9c") if active else Color("586b6390")
 			draw_rect(rect, bank, false, 1.8)
+			if warning:
+				draw_rect(rect.grow(-4.0), Color("a9d3bbbc"), false, 1.6)
 			for offset in range(14, int(rect.size.x) - 9, 27):
 				var at := rect.position + Vector2(offset, rect.size.y * 0.55)
 				draw_line(at, at + Vector2(8, 0), Color("d4dec471"), 1.3, true)
@@ -316,6 +320,11 @@ func _draw_hazard(hazard: Dictionary) -> void:
 
 
 func _draw_warning(enemy: Combat.Enemy) -> void:
+	if enemy.warns_with_fissures():
+		return
+	if enemy.attack_bite:
+		_draw_bite_lane(enemy)
+		return
 	var angle := enemy.attack_direction.angle()
 	_place(enemy.position, 1.0, false, angle)
 	var strength := lerpf(0.16, 0.43, enemy.attack_progress)
@@ -337,11 +346,10 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 		boundary.append(Vector2.ZERO)
 		draw_polyline(boundary, border, 2.5, true)
 	else:
-		var width := enemy.radius
-		var frames := PackedVector2Array([
-			Vector2(0, -width), Vector2(enemy.attack_range - 15.0, -width),
-			Vector2(enemy.attack_range, 0), Vector2(enemy.attack_range - 15.0, width),
-			Vector2(0, width),
+		var frames := _lane_outline(enemy.attack_range, enemy.radius + Combat.HUNTER_CONTACT_RADIUS) if enemy.tier == "boss" else PackedVector2Array([
+			Vector2(0, -enemy.radius), Vector2(enemy.attack_range - 15.0, -enemy.radius),
+			Vector2(enemy.attack_range, 0), Vector2(enemy.attack_range - 15.0, enemy.radius),
+			Vector2(0, enemy.radius),
 		])
 		draw_colored_polygon(frames, fill)
 		frames.append(frames[0])
@@ -350,6 +358,42 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 			draw_polyline(PackedVector2Array([
 				Vector2(x - 5.0, -6.0), Vector2(x + 2.0, 0), Vector2(x - 5.0, 6.0)
 			]), border, 1.8, true)
+
+
+func _draw_bite_lane(enemy: Combat.Enemy) -> void:
+	var length := enemy.attack_range
+	var width := Combat.GREATJAW_BITE_HALF_WIDTH
+	_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
+	var strength := lerpf(0.18, 0.40, enemy.attack_progress) if enemy.attack == Combat.Attack.WINDUP else 0.24
+	var fill := Color(0.15, 0.47, 0.43, strength)
+	var border := Color("8bd8bde8")
+	if is_zero_approx(length):
+		draw_circle(Vector2.ZERO, width, fill, true, -1.0, true)
+		draw_arc(Vector2.ZERO, width, 0.0, TAU, 24, border, 2.8, true)
+		return
+	var outline := _lane_outline(length, width)
+	draw_colored_polygon(outline, fill)
+	outline.append(outline[0])
+	draw_polyline(outline, border, 2.8, true)
+	for x in range(16, floori(length) + 1, 34):
+		var y := sin(x * 0.13) * width * 0.42
+		var mark := 4.5 + fmod(x * 0.15, 6.0) + enemy.attack_progress * 4.0
+		draw_arc(Vector2(x, y), mark, 0.0, TAU, 12, Color("dcf4dbaa"), 1.6, true)
+
+
+func _lane_outline(length: float, radius: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if is_zero_approx(length):
+		for index in range(24):
+			points.append(Vector2.from_angle(TAU * index / 24.0) * radius)
+		return points
+	for index in range(13):
+		var angle := -PI * 0.5 + PI * index / 12.0
+		points.append(Vector2(length, 0.0) + Vector2.from_angle(angle) * radius)
+	for index in range(13):
+		var angle := PI * 0.5 + PI * index / 12.0
+		points.append(Vector2.from_angle(angle) * radius)
+	return points
 
 
 func _draw_swing(swing: Swing) -> void:
