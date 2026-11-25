@@ -1,7 +1,6 @@
 """Export and validate the local macOS and Windows x64 candidate on a Mac."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import plistlib
@@ -12,6 +11,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import zipfile
+
+from verify_desktop_launch import sha256, verify_launch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,14 +58,6 @@ def verify_windows(executable):
         raise RuntimeError("The Windows export is not an x64 desktop executable.")
 
 
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def package(engine, output):
     version = project_version()
     basename = f"Wilderness Hunt {version}"
@@ -108,6 +101,7 @@ def package(engine, output):
         if set(architectures) != {"arm64", "x86_64"}:
             raise RuntimeError("The Mac export must include arm64 and x86_64.")
         pack, = resources.glob("*.pck")
+        mac_launch = verify_launch(binary, version)
 
         run([*godot, "--export-release", "Windows x86_64", str(win), "--log-file", str(stage / "win-engine.log")], stage / "win.out")
         verify_windows(win)
@@ -118,7 +112,8 @@ def package(engine, output):
             if release.testzip() is not None:
                 raise RuntimeError("The Windows archive failed its integrity check.")
 
-        for label, payload in (("mac", pack), ("windows", win)):
+        payload_probes = {}
+        for label, payload in (("macos", pack), ("windows", win)):
             probes = stage / "probes" / label
             run([
                 sys.executable, str(PROJECT / "tests" / "native_soak.py"),
@@ -129,12 +124,17 @@ def package(engine, output):
             proof = json.loads((report / "summary.json").read_text(encoding="utf-8"))
             if proof["last_event"]["version"] != version:
                 raise RuntimeError(f"The {label} payload version does not match the project.")
+            payload_probes[label] = proof["last_event"]
 
         manifest = {
             "version": version,
             "engine": engine_version,
             "source_commit": source_commit,
             "source_dirty": source_dirty,
+            "verification": {
+                "macos_executable": mac_launch,
+                "payload_probes_on_macos": payload_probes,
+            },
             "macos": {
                 "app": names[0], "architectures": architectures,
                 "pack": str(pack.relative_to(mac)), "pack_sha256": sha256(pack),

@@ -62,6 +62,15 @@ var _application_active := true
 
 
 func _ready() -> void:
+	var arguments := OS.get_cmdline_user_args()
+	var launch_check := ""
+	if not arguments.is_empty() and arguments[0] == "--verify-launch":
+		if arguments.size() != 2 or not _isolate_launch_verification(arguments[1]):
+			push_error("Launch verification requires a fresh absolute directory.")
+			_confirmation.free()
+			get_tree().quit.call_deferred(2)
+			return
+		launch_check = arguments[1]
 	Localization.load_languages()
 	get_tree().auto_accept_quit = false
 	get_window().min_size = Vector2i(720, 450)
@@ -109,9 +118,47 @@ func _ready() -> void:
 	add_child(_confirmation)
 	_confirmation.confirmed.connect(_run_confirmed_action)
 	_confirmation.canceled.connect(func(): _confirmed_action = Callable())
+	_confirmation.window_input.connect(_confirmation_input)
 	_load_preferences()
+	if not launch_check.is_empty():
+		sound_bank.set_volume(0)
+		sound_bank.set_music_volume(0)
 	_retire_finished_checkpoint()
 	_on_phase_changed()
+	if not launch_check.is_empty():
+		_report_launch_verification(launch_check)
+
+
+func _isolate_launch_verification(folder: String) -> bool:
+	if not folder.is_absolute_path() or "://" in folder:
+		return false
+	var directory := DirAccess.open(folder)
+	if directory == null:
+		return false
+	directory.include_hidden = true
+	if not directory.get_files().is_empty() or not directory.get_directories().is_empty():
+		return false
+	score_path = folder.path_join("records.cfg")
+	preferences_path = folder.path_join("settings.cfg")
+	hunt_path = folder.path_join("checkpoint.cfg")
+	profile_path = folder.path_join("profile.cfg")
+	tutorial_path = folder.path_join("tutorial.cfg")
+	return true
+
+
+func _report_launch_verification(folder: String) -> void:
+	await get_tree().process_frame
+	var ready := game.phase == Combat.Phase.TITLE and home.is_visible_in_tree() and arena._atlas != null and progress.run_count == 0
+	var report := FileAccess.open(folder.path_join("launch.json"), FileAccess.WRITE)
+	if report == null:
+		get_tree().quit(1)
+		return
+	var written := report.store_string(JSON.stringify({
+		"ok": ready, "version": ProjectSettings.get_setting("application/config/version"),
+		"platform": OS.get_name(), "display": DisplayServer.get_name(),
+	}) + "\n")
+	report.close()
+	get_tree().quit(0 if ready and written else 1)
 
 
 func _place_main_window() -> void:
@@ -212,8 +259,19 @@ func _confirm_start(index: int, region: int = 0, difficulty: int = 0) -> void:
 			"开始新局",
 			_start_confirmed_hunt.bind(index, region, difficulty, expected)
 		)
+		return
+	var files := RunStore.checkpoint_fingerprints(hunt_path)
+	if files.is_empty():
+		_start_game(index, region, difficulty, {})
+	elif Combat.is_valid_snapshot(RunStore.read(hunt_path)):
+		_confirm_start.call_deferred(index, region, difficulty)
 	else:
-		_start_game(index, region, difficulty, expected)
+		_confirm(
+			"归档现有存档",
+			"此版本无法继续现有狩猎。\n归档会保留原文件，然后开始新局。",
+			"归档并开始",
+			_archive_incompatible_hunt.bind(index, region, difficulty, files)
+		)
 
 
 func _start_confirmed_hunt(index: int, region: int, difficulty: int, expected: Dictionary) -> void:
@@ -221,6 +279,24 @@ func _start_confirmed_hunt(index: int, region: int, difficulty: int, expected: D
 		_confirm_start.call_deferred(index, region, difficulty)
 		return
 	_start_game(index, region, difficulty, expected)
+
+
+func _archive_incompatible_hunt(index: int, region: int, difficulty: int, expected: Dictionary) -> void:
+	if Combat.is_valid_snapshot(RunStore.read(hunt_path)):
+		_confirm_start.call_deferred(index, region, difficulty)
+		return
+	var error := RunStore.archive_checkpoint(hunt_path, expected)
+	if error == OK:
+		_start_game(index, region, difficulty, {})
+	elif error in [ERR_ALREADY_IN_USE, ERR_FILE_NOT_FOUND]:
+		_confirm_start.call_deferred(index, region, difficulty)
+	else:
+		_confirm.call_deferred(
+			"存档归档失败",
+			"尚未开始新局。\n请检查存档目录权限后重试。",
+			"重试",
+			_confirm_start.bind(index, region, difficulty)
+		)
 
 
 func _start_game(index: int = 0, region: int = 0, difficulty: int = 0, expected: Variant = null) -> void:
@@ -319,9 +395,12 @@ func _retire_finished_checkpoint() -> void:
 
 
 func _show_home() -> void:
-	home.show_menu(best, _has_checkpoint(), progress)
+	var can_resume := _has_checkpoint()
+	home.show_menu(best, can_resume, progress)
 	if not _checkpoint_error.is_empty():
 		home.show_run_status(_checkpoint_error)
+	elif not can_resume and not RunStore.checkpoint_fingerprints(hunt_path).is_empty():
+		home.show_run_status("此版本无法继续旧存档。开始新局前可以归档。")
 
 
 func _save_checkpoint() -> Error:
@@ -334,7 +413,7 @@ func _save_checkpoint() -> Error:
 		_show_checkpoint_error(message)
 		return progress.last_save_error
 	var saved_state := {}
-	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, data, saved_state)
+	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, data, saved_state, _saved_hunt.is_empty())
 	var message := ""
 	if error == ERR_ALREADY_IN_USE:
 		message = "狩猎进度已在另一窗口更新。"
@@ -455,7 +534,7 @@ func _confirm_abandon() -> void:
 
 
 func _abandon_hunt() -> void:
-	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, {})
+	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, {}, {}, _saved_hunt.is_empty())
 	if error == OK:
 		_saved_hunt.clear()
 		_save_best_record()
@@ -482,6 +561,12 @@ func _run_confirmed_action() -> void:
 	_confirmed_action = Callable()
 	if action.is_valid():
 		action.call()
+
+
+func _confirmation_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.is_action_pressed(&"ui_cancel"):
+		_confirmation.set_input_as_handled()
+		_confirmation.get_cancel_button().pressed.emit()
 
 
 func _set_sound_enabled(enabled: bool) -> void:

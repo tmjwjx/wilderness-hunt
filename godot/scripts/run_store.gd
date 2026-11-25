@@ -4,6 +4,8 @@ const VERSION := 1
 const SAVE_HEADER := "; Wilderness Hunt SHA-256: "
 const LOCK_WAIT_MS := 400
 const RECOVERABLE_READ_ERRORS := [ERR_FILE_NOT_FOUND, ERR_FILE_CORRUPT, ERR_PARSE_ERROR]
+const CHECKPOINT_SUFFIXES := ["", ".previous"]
+const FINGERPRINT_BLOCK_SIZE := 65536
 
 static var _owners: Dictionary[String, String] = {}
 static var _pending_releases: Dictionary[String, String] = {}
@@ -41,13 +43,17 @@ static func save(path: String, data: Dictionary) -> Error:
 	return write_config(path, _checkpoint_config(data))
 
 
-static func replace_checkpoint(path: String, expected: Dictionary, data: Dictionary, saved_state: Dictionary = {}) -> Error:
+static func replace_checkpoint(path: String, expected: Dictionary, data: Dictionary, saved_state: Dictionary = {}, strict_empty_files: bool = false) -> Error:
+	if strict_empty_files and not expected.is_empty():
+		return ERR_INVALID_PARAMETER
 	var error := begin_update(path)
 	if error != OK:
 		return error
 	var current := ConfigFile.new()
-	var read_error := load_config(path, current)
-	if read_error == OK and current.get_value("hunt", "version", 0) != VERSION:
+	var read_error := ERR_FILE_NOT_FOUND if strict_empty_files else load_config(path, current)
+	if strict_empty_files and not checkpoint_fingerprints(path).is_empty():
+		error = ERR_ALREADY_IN_USE
+	elif read_error == OK and current.get_value("hunt", "version", 0) != VERSION:
 		error = ERR_FILE_UNRECOGNIZED
 	elif read_error != OK and read_error not in RECOVERABLE_READ_ERRORS:
 		error = read_error
@@ -65,6 +71,83 @@ static func replace_checkpoint(path: String, expected: Dictionary, data: Diction
 			saved_state.assign(_read_snapshot(decoded))
 	end_update(path)
 	return error
+
+
+static func checkpoint_fingerprints(path: String) -> Dictionary:
+	var fingerprints := {}
+	if path.is_empty():
+		return fingerprints
+	for suffix in CHECKPOINT_SUFFIXES:
+		var fingerprint: Variant = _checkpoint_fingerprint(path + suffix)
+		if fingerprint != null:
+			fingerprints[suffix] = fingerprint
+	return fingerprints
+
+
+static func _checkpoint_fingerprint(path: String) -> Variant:
+	if DirAccess.dir_exists_absolute(path):
+		return ""
+	var reader := FileAccess.open(path, FileAccess.READ)
+	if reader == null:
+		# An empty string marks an unreadable copy so it cannot be treated as an empty slot.
+		var error := FileAccess.get_open_error()
+		if error == ERR_FILE_NOT_FOUND and not FileAccess.file_exists(path):
+			return null
+		return ""
+	var length := reader.get_length()
+	var remaining := length
+	var hash := HashingContext.new()
+	if hash.start(HashingContext.HASH_SHA256) != OK:
+		return ""
+	while remaining > 0:
+		var count := mini(remaining, FINGERPRINT_BLOCK_SIZE)
+		var bytes := reader.get_buffer(count)
+		if bytes.size() != count or hash.update(bytes) != OK:
+			return ""
+		remaining -= count
+	if reader.get_error() not in [OK, ERR_FILE_EOF] or reader.get_length() != length:
+		return ""
+	return hash.finish().hex_encode()
+
+
+static func archive_checkpoint(path: String, expected: Dictionary) -> Error:
+	var error := begin_update(path)
+	if error != OK:
+		return error
+	error = _archive_checkpoint_locked(path, expected)
+	end_update(path)
+	return error
+
+
+static func _archive_checkpoint_locked(path: String, expected: Dictionary) -> Error:
+	var current := checkpoint_fingerprints(path)
+	if current != expected:
+		return ERR_ALREADY_IN_USE
+	if current.is_empty():
+		return ERR_FILE_NOT_FOUND
+	if current.values().has(""):
+		return ERR_FILE_CANT_READ
+	var archive := "%s.recovery-%d-%d" % [path, OS.get_process_id(), Time.get_ticks_usec()]
+	var error := DirAccess.make_dir_absolute(archive)
+	if error != OK:
+		return error
+	for suffix in current:
+		var source := path + String(suffix)
+		var copy := archive.path_join(source.get_file())
+		error = DirAccess.copy_absolute(source, copy)
+		if error == OK and _checkpoint_fingerprint(copy) != current[suffix]:
+			error = ERR_FILE_CORRUPT
+		if error != OK:
+			break
+	if error == OK and checkpoint_fingerprints(path) != current:
+		error = ERR_ALREADY_IN_USE
+	if error != OK:
+		for copied_file in DirAccess.get_files_at(archive):
+			DirAccess.remove_absolute(archive.path_join(copied_file))
+		DirAccess.remove_absolute(archive)
+		return error
+	# Keep verified copies if clearing only part of the active checkpoint succeeds.
+	return _clear_locked(path)
 
 
 static func _checkpoint_config(data: Dictionary) -> ConfigFile:

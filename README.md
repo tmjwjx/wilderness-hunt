@@ -4,7 +4,7 @@
 
 - 游戏工程入口在 [godot/project.godot](godot/project.godot)，用 Godot 打开后按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
-- [0.7.0 验收记录](docs/洪荒猎场-0.7.0验收记录.md)记录战场补给、道具叠加和双股投索。[0.6.9 验收记录](docs/洪荒猎场-0.6.9验收记录.md)记录连续存档修复、猎人被动和普通野兽走位。[0.6.8 验收记录](docs/洪荒猎场-0.6.8验收记录.md)记录营地资源出售和兽群行为。[0.6.7 验收记录](docs/洪荒猎场-0.6.7验收记录.md)记录装备触发、营地返还和旧档兼容。[0.6.6 验收记录](docs/洪荒猎场-0.6.6验收记录.md)记录四场首领战的机制和回归。[0.6.5 验收记录](docs/洪荒猎场-0.6.5验收记录.md)记录敌人反制和武器差异。[0.6.4 验收记录](docs/洪荒猎场-0.6.4验收记录.md)记录首发目录的四项机制和旧档兼容。[0.6.3 验收记录](docs/洪荒猎场-0.6.3验收记录.md)记录试玩数据、内容回归和可复跑的发布流程。[0.6.2 验收记录](docs/洪荒猎场-0.6.2验收记录.md)记录存档并发和中断恢复。[0.6.1 验收记录](docs/洪荒猎场-0.6.1验收记录.md)记录首领节奏和四图三档通关。[0.6.0 验收记录](docs/洪荒猎场-0.6.0验收记录.md)保留性能基线。
+- [0.7.1 验收记录](docs/洪荒猎场-0.7.1验收记录.md)记录回退存档保护和独立程序启动。[0.7.0 验收记录](docs/洪荒猎场-0.7.0验收记录.md)记录战场补给、道具叠加和双股投索。[0.6.9 验收记录](docs/洪荒猎场-0.6.9验收记录.md)记录连续存档修复、猎人被动和普通野兽走位。[0.6.8 验收记录](docs/洪荒猎场-0.6.8验收记录.md)记录营地资源出售和兽群行为。[0.6.7 验收记录](docs/洪荒猎场-0.6.7验收记录.md)记录装备触发、营地返还和旧档兼容。[0.6.6 验收记录](docs/洪荒猎场-0.6.6验收记录.md)记录四场首领战的机制和回归。[0.6.5 验收记录](docs/洪荒猎场-0.6.5验收记录.md)记录敌人反制和武器差异。[0.6.4 验收记录](docs/洪荒猎场-0.6.4验收记录.md)记录首发目录的四项机制和旧档兼容。[0.6.3 验收记录](docs/洪荒猎场-0.6.3验收记录.md)记录试玩数据、内容回归和可复跑的发布流程。[0.6.2 验收记录](docs/洪荒猎场-0.6.2验收记录.md)记录存档并发和中断恢复。[0.6.1 验收记录](docs/洪荒猎场-0.6.1验收记录.md)记录首领节奏和四图三档通关。[0.6.0 验收记录](docs/洪荒猎场-0.6.0验收记录.md)保留性能基线。
 - 本机导出的游戏包放在 `build/`。Git 跟踪源码、素材和配置。
 - 主菜单的「狩猎图鉴」可查看已遇见的野兽、已发现的武器、各猎场难度进度和最近 24 局的用时、路线、配装和受伤来源。设置可切换简体中文和英语，并独立调节音乐、音效和屏幕震动。
 
@@ -20,6 +20,7 @@ godot --headless --path godot --script res://tests/controller_input.gd
 godot --headless --path godot --script res://tests/release_features.gd
 godot --headless --path godot --script res://tests/save_transactions.gd
 godot --headless --path godot --script res://tests/checkpoint_continuity.gd
+godot --headless --path godot --script res://tests/rollback_guard.gd
 godot --headless --path godot --script res://tests/content_mechanics.gd
 godot --headless --path godot --script res://tests/item_mechanics.gd
 godot --headless --path godot --script res://tests/item_limits.gd
@@ -51,5 +52,7 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 ## 本地导出
 
 安装与编辑器版本匹配的 Godot 导出模板。在 Mac 运行 `python3 tools/package_release.py --godot <编辑器可执行文件>`，可按项目版本输出双平台发布包和校验清单。脚本从当前引擎和项目生成第三方说明，验证 Mac 签名及架构、Windows ZIP 完整性并检查两个载荷能否加载。候选包的实机流程和记录表见[实机试玩验收表](docs/洪荒猎场-实机试玩验收表.md)。
+
+0.7.1 起，构建清单会记录 Mac 导出程序的独立启动证明，以及两个游戏载荷在 Mac 上的加载结果。将测试包与清单放在同一目录，在目标系统用 `python3 tools/verify_desktop_launch.py "<构建清单>"` 复跑独立启动检查。Windows 可用 `py -3` 替换 `python3`，检查直接运行 ZIP 中的 EXE。两端都使用新建的隔离档案，结果标明无窗口模式。
 
 音乐的原始音轨随源码提交。需要重制时运行 `python3 tools/generate_music.py`，然后在 Godot 重新导入。

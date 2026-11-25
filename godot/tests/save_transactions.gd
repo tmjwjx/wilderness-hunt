@@ -19,13 +19,14 @@ func _initialize() -> void:
 
 
 func _verify() -> void:
-	var folder := "user://save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var folder := OS.get_temp_dir().path_join("save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	if DirAccess.make_dir_absolute(folder) != OK:
 		printerr("Could not create isolated save fixture.")
 		quit(1)
 		return
 	_verify_interruption(folder)
 	_verify_checkpoint_receipt(folder)
+	_verify_checkpoint_archival(folder)
 	await _verify_processes(folder)
 	for pid in _children:
 		if OS.is_process_running(pid):
@@ -93,6 +94,76 @@ func _verify_checkpoint_receipt(folder: String) -> void:
 	_check(Store.replace_checkpoint(path, later_saved, {}, unchanged) == OK and unchanged.is_empty()
 		and not FileAccess.file_exists(path) and not FileAccess.file_exists(path + ".previous"),
 		"A finished hunt clears both copies and publishes an empty receipt.")
+
+
+func _verify_checkpoint_archival(folder: String) -> void:
+	var path := folder.path_join("incompatible.cfg")
+	var previous := path + ".previous"
+	var future := "[hunt]\nversion=90\nsnapshot={\"run_id\":\"future\"}\n".to_utf8_buffer()
+	var damaged := PackedByteArray([255, 0, 13, 10, 17, 128, 15])
+	_check(Store.checkpoint_fingerprints(path).is_empty() and Store.archive_checkpoint(path, {}) == ERR_FILE_NOT_FOUND,
+		"An empty checkpoint has no raw copies to archive.")
+	_check(_write_bytes(path, future), "Write a file with an unknown outer checkpoint version.")
+	var primary_only := Store.checkpoint_fingerprints(path)
+	_check(primary_only == {"": FileAccess.get_sha256(path)} and Store.read(path).is_empty(),
+		"Unknown formats still have a raw fingerprint although they cannot be loaded.")
+	_check(_write_bytes(previous, damaged), "Write an unparseable backup with binary bytes.")
+	var before := Store.checkpoint_fingerprints(path)
+	_check(before == {"": FileAccess.get_sha256(path), ".previous": FileAccess.get_sha256(previous)},
+		"Both fingerprints cover the original raw bytes.")
+	_check(Store.archive_checkpoint(path, primary_only) == ERR_ALREADY_IN_USE and _archives_for(path).is_empty(),
+		"Adding a backup makes the earlier decision stale without creating an archive.")
+	var changed := future.duplicate()
+	changed.append(10)
+	_check(_write_bytes(path, changed) and Store.archive_checkpoint(path, before) == ERR_ALREADY_IN_USE
+		and _archives_for(path).is_empty() and FileAccess.get_file_as_bytes(path) == changed
+		and FileAccess.get_file_as_bytes(previous) == damaged, "Even a byte-only change invalidates a confirmed archive.")
+	var published := {"old": true}
+	_check(Store.replace_checkpoint(path, {}, {"wave": 1}, published, true) == ERR_ALREADY_IN_USE and published == {"old": true},
+		"A new hunt cannot publish over raw checkpoint copies that appeared after an empty read.")
+	_check(Store.begin_update(path) == OK and Store.archive_checkpoint(path, Store.checkpoint_fingerprints(path)) == ERR_BUSY,
+		"The archive uses the same exclusion lock as a checkpoint write.")
+	Store.end_update(path)
+	_check(Store.archive_checkpoint(path, Store.checkpoint_fingerprints(path)) == OK, "Archive the exact confirmed primary and backup.")
+	var archives := _archives_for(path)
+	_check(archives.size() == 1 and Store.checkpoint_fingerprints(path).is_empty(),
+		"Only one recovery folder exists and both active slots are empty.")
+	if archives.size() == 1:
+		var folder_path := folder.path_join(archives[0])
+		_check(FileAccess.get_file_as_bytes(folder_path.path_join(path.get_file())) == changed
+			and FileAccess.get_file_as_bytes(folder_path.path_join(previous.get_file())) == damaged,
+			"Both archived files match their originals byte-for-byte.")
+	_check(Store.replace_checkpoint(path, {}, {"wave": 1}, published, true) == OK and published == {"wave": 1},
+		"The new hunt can publish after a completed archive.")
+	_check(Store.clear(path) == OK and _write_bytes(previous, PackedByteArray()), "Prepare an empty but present backup only.")
+	var empty_backup := Store.checkpoint_fingerprints(path)
+	_check(empty_backup == {".previous": FileAccess.get_sha256(previous)} and not String(empty_backup.get(".previous", "")).is_empty(),
+		"An empty file has a real digest and is distinct from an empty slot or failed read.")
+	_check(Store.archive_checkpoint(path, empty_backup) == OK and Store.checkpoint_fingerprints(path).is_empty(),
+		"An orphaned backup can be archived even with no primary.")
+	_check(DirAccess.make_dir_absolute(path) == OK, "Place a non-file at the active checkpoint path.")
+	var unreadable := Store.checkpoint_fingerprints(path)
+	_check(unreadable == {"": ""} and Store.archive_checkpoint(path, unreadable) == ERR_FILE_CANT_READ
+		and DirAccess.dir_exists_absolute(path), "An unreadable slot never masquerades as missing and is left in place.")
+	_check(DirAccess.remove_absolute(path) == OK, "Remove the non-file fixture.")
+
+
+func _archives_for(path: String) -> PackedStringArray:
+	var prefix := path.get_file() + ".recovery-"
+	var archives := PackedStringArray()
+	for name in DirAccess.get_directories_at(path.get_base_dir()):
+		if name.begins_with(prefix):
+			archives.append(name)
+	return archives
+
+
+func _write_bytes(path: String, bytes: PackedByteArray) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	var stored := file.store_buffer(bytes)
+	file.close()
+	return stored
 
 
 func _verify_processes(folder: String) -> void:
