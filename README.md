@@ -4,7 +4,7 @@
 
 - 游戏工程入口在 [godot/project.godot](godot/project.godot)，用 Godot 打开后按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
-- [0.6.1 验收记录](docs/洪荒猎场-0.6.1验收记录.md)记录存档修复、首领节奏和四图三档通关。[0.6.0 验收记录](docs/洪荒猎场-0.6.0验收记录.md)保留上一构建的性能基线。
+- [0.6.2 验收记录](docs/洪荒猎场-0.6.2验收记录.md)记录存档并发和中断恢复。[0.6.1 验收记录](docs/洪荒猎场-0.6.1验收记录.md)记录首领节奏和四图三档通关。[0.6.0 验收记录](docs/洪荒猎场-0.6.0验收记录.md)保留性能基线。
 - 本机导出的游戏包放在 `build/`。Git 跟踪源码、素材和配置。
 - 主菜单的「狩猎图鉴」可查看已遇见的野兽、已发现的武器、各猎场难度进度和最近 24 局结果。设置可切换简体中文和英语，并独立调节音乐、音效和屏幕震动。
 
@@ -18,6 +18,7 @@ godot --headless --path godot --script res://tests/first_hunt.gd
 godot --headless --path godot --script res://tests/world_hunt.gd
 godot --headless --path godot --script res://tests/controller_input.gd
 godot --headless --path godot --script res://tests/release_features.gd
+godot --headless --path godot --script res://tests/save_transactions.gd
 godot --headless --path godot --script res://tests/normal_runs.gd -- --all-difficulties
 ```
 

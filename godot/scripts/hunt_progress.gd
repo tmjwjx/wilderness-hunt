@@ -28,7 +28,7 @@ var _discoveries_pending := false
 func load_from(path: String) -> void:
 	_path = path
 	var file := ConfigFile.new()
-	if file.load(path) != OK or file.get_value("progress", "version", 0) != VERSION:
+	if Store.load_config(path, file) != OK or file.get_value("progress", "version", 0) != VERSION:
 		file.clear()
 	_load_values(file)
 
@@ -99,8 +99,17 @@ func discover_weapons(ids: Array[String]) -> void:
 func flush_discoveries() -> void:
 	if not _discoveries_pending or _path.is_empty():
 		return
+	var error := Store.begin_update(_path)
+	if error != OK:
+		push_warning("Could not save journal discoveries: %s" % error_string(error))
+		return
+	_flush_discoveries_locked()
+	Store.end_update(_path)
+
+
+func _flush_discoveries_locked() -> void:
 	var file := ConfigFile.new()
-	var error := file.load(_path)
+	var error := Store.load_config(_path, file)
 	if error == ERR_FILE_NOT_FOUND:
 		file.set_value("progress", "version", VERSION)
 	elif error != OK or file.get_value("progress", "version", 0) != VERSION:
@@ -108,7 +117,7 @@ func flush_discoveries() -> void:
 		return
 	_merge_discoveries(file)
 	_write_discoveries(file)
-	error = Store.write_config(_path, file)
+	error = Store.write_locked(_path, file)
 	if error == OK:
 		_discoveries_pending = false
 	else:
@@ -157,8 +166,18 @@ func record_result(game: Combat) -> PackedStringArray:
 	if _path.is_empty():
 		return _apply_result(game)
 
+	var error := Store.begin_update(_path)
+	if error != OK:
+		last_save_error = error
+		return PackedStringArray()
+	var unlocks := _record_saved_result(game)
+	Store.end_update(_path)
+	return unlocks
+
+
+func _record_saved_result(game: Combat) -> PackedStringArray:
 	var previous := ConfigFile.new()
-	var error := previous.load(_path)
+	var error := Store.load_config(_path, previous)
 	if error == OK and previous.get_value("progress", "version", 0) != VERSION:
 		error = ERR_INVALID_DATA
 	if error not in [OK, ERR_FILE_NOT_FOUND]:
@@ -167,7 +186,8 @@ func record_result(game: Combat) -> PackedStringArray:
 
 	_reload_with_discoveries(previous)
 	if _recent.has(game.run_id):
-		flush_discoveries()
+		if _discoveries_pending:
+			_flush_discoveries_locked()
 		return PackedStringArray()
 
 	var unlocks := _apply_result(game)
@@ -334,7 +354,7 @@ func _save() -> Error:
 	file.set_value("progress", "best_waves", _best_waves)
 	_write_discoveries(file)
 	file.set_value("journal", "hunts", _journal)
-	return Store.write_config(_path, file)
+	return Store.write_locked(_path, file)
 
 
 static func _clear_key(region: int, difficulty: int) -> String:

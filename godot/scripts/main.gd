@@ -66,7 +66,7 @@ func _ready() -> void:
 	get_window().min_size = Vector2i(720, 450)
 	_place_main_window()
 	var record := ConfigFile.new()
-	if record.load(score_path) == OK:
+	if RunStore.load_config(score_path, record) == OK:
 		best = maxi(0, int(record.get_value("score", "best", 0)))
 	_saved_best = best
 	best_label.text = str(best)
@@ -243,7 +243,7 @@ func _resume_hunt() -> void:
 func _load_tutorial_progress() -> void:
 	var file := ConfigFile.new()
 	_tutorial_seen = progress.run_count > 0
-	if file.load(tutorial_path) == OK:
+	if RunStore.load_config(tutorial_path, file) == OK:
 		_tutorial_seen = _tutorial_seen or file.get_value("guide", "seen", false) == true
 
 
@@ -314,24 +314,17 @@ func _save_checkpoint() -> Error:
 		var message := "狩猎结果未写入，已保留可继续的狩猎进度。" if _has_checkpoint() else "狩猎结果未写入，请重试。"
 		_show_checkpoint_error(message)
 		return progress.last_save_error
-	if not _can_update_saved_hunt():
-		return ERR_BUSY
-	var error := RunStore.clear(hunt_path) if data.is_empty() else RunStore.save(hunt_path, data)
+	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, data)
 	var message := ""
-	if error != OK:
+	if error == ERR_ALREADY_IN_USE:
+		message = "狩猎进度已在另一窗口更新。"
+	elif error != OK:
 		message = "无法清除已结束的狩猎进度。" if data.is_empty() else "进度未保存，请重试保存。"
 		push_warning("Could not save hunt: %s" % error_string(error))
 	else:
 		_saved_hunt = data
 	_show_checkpoint_error(message)
 	return error
-
-
-func _can_update_saved_hunt() -> bool:
-	if RunStore.read(hunt_path) == _saved_hunt:
-		return true
-	_show_checkpoint_error("狩猎进度已在另一窗口更新。")
-	return false
 
 
 func _sync_journal() -> void:
@@ -347,12 +340,18 @@ func _save_best_record() -> void:
 	best = maxi(best, game.kills)
 	if best <= _saved_best:
 		return
+	var error := RunStore.begin_update(score_path)
+	if error != OK:
+		push_warning("Could not save best score: %s" % error_string(error))
+		return
 	var record := ConfigFile.new()
-	record.load(score_path)
-	best = maxi(best, int(record.get_value("score", "best", 0)))
-	best_label.text = str(best)
-	record.set_value("score", "best", best)
-	var error := RunStore.write_config(score_path, record)
+	error = RunStore.load_config(score_path, record)
+	if error in [OK, ERR_FILE_NOT_FOUND]:
+		best = maxi(best, int(record.get_value("score", "best", 0)))
+		best_label.text = str(best)
+		record.set_value("score", "best", best)
+		error = RunStore.write_locked(score_path, record)
+	RunStore.end_update(score_path)
 	if error == OK:
 		_saved_best = best
 	else:
@@ -434,14 +433,15 @@ func _confirm_abandon() -> void:
 
 
 func _abandon_hunt() -> void:
-	if not _can_update_saved_hunt():
-		return
-	if RunStore.clear(hunt_path) == OK:
+	var error := RunStore.replace_checkpoint(hunt_path, _saved_hunt, {})
+	if error == OK:
 		_saved_hunt.clear()
 		_save_best_record()
 		progress.flush_discoveries()
 		_show_checkpoint_error("")
 		game.return_to_title()
+	elif error == ERR_ALREADY_IN_USE:
+		_show_checkpoint_error("狩猎进度已在另一窗口更新。")
 	else:
 		_show_checkpoint_error("无法清除狩猎进度，请重试。")
 
@@ -468,7 +468,7 @@ func _set_sound_enabled(enabled: bool) -> void:
 
 func _load_preferences() -> void:
 	var settings := ConfigFile.new()
-	if settings.load(preferences_path) == OK:
+	if RunStore.load_config(preferences_path, settings) == OK:
 		_sound_volume = clampi(int(settings.get_value("audio", "volume", 100)), 0, 100)
 		_audible_volume = clampi(int(settings.get_value("audio", "last_audible", 100)), 1, 100)
 		_music_volume = clampi(int(settings.get_value("audio", "music_volume", 45)), 0, 100)
@@ -490,7 +490,7 @@ func _save_preferences() -> void:
 	settings.set_value("display", "fullscreen", _fullscreen)
 	settings.set_value("display", "screen_shake", _screen_shake)
 	settings.set_value("locale", "language", _language)
-	var error := settings.save(preferences_path)
+	var error := RunStore.write_config(preferences_path, settings)
 	if error != OK:
 		push_warning("Could not save preferences: %s" % error_string(error))
 
