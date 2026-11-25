@@ -17,10 +17,6 @@ const BEAST_NOTES := {
 	"elite_leap": "从远处扑向标记位置。扑空后可趁硬直反击。",
 	"throw": "将抛射物砸向预告区域。离开地面标记。",
 	"elite_throw": "蓄力投掷大范围抛射物。离开预警圈后再靠近。",
-	"charge": "直线冲锋与扇形横扫交替出现。体力过半后留意连击。",
-	"stones": "远处砸石，近处横扫。离开落石圈，再等它露出破绽。",
-	"bite": "扑向预告落点，近身时会大范围撕咬。离开标记和扇形范围。",
-	"eruption": "冲锋与喷发交替出现。留出同时避开首领和裂隙的路线。",
 }
 const TIER_NAMES := {"normal": "普通野兽", "elite": "精英野兽", "boss": "猎场首领"}
 
@@ -105,8 +101,13 @@ func _list_beasts() -> void:
 		var beast := Catalog.enemy(index)
 		if _progress.has_beast(String(beast.id)):
 			discovered += 1
-			var note_key := String(beast.get("boss_pattern", beast.behavior))
-			var details := "%s\n\n%s" % [tr(TIER_NAMES[beast.tier]), tr(BEAST_NOTES[note_key])]
+			var advice := ""
+			if beast.tier == "boss":
+				advice = tr(Ui.BOSS_GUIDANCE[beast.boss_pattern])
+				advice += "\n\n" + tr("首领生命低于一半时，部分招式会连击。躲过最后一击，再趁它露出弱点反击。")
+			else:
+				advice = tr(BEAST_NOTES[beast.behavior])
+			var details := "%s\n\n%s" % [tr(TIER_NAMES[beast.tier]), advice]
 			_add_entry(tr(String(beast.name)), details)
 	if discovered == 0:
 		_add_entry(tr("尚未遇见野兽"), tr("遇见野兽后，可在这里查看它们的攻击方式。"), false)

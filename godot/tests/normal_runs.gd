@@ -5,8 +5,12 @@ const Catalog = preload("res://scripts/hunt_catalog.gd")
 const DT := 1.0 / 60.0
 const MAX_BOSS_TICKS := 240 * 60
 const MAX_HUNT_TICKS := 1200 * 60
-const HUNTER_INDEX := 0
-const REGION_SEEDS := [97001, 97002, 97003, 97004]
+const RUN_PROFILES := [
+	{"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0]},
+	{"difficulty": 0, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
+	{"difficulty": 1, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
+	{"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2]},
+]
 const PREDICT := 0.30
 const STEERING_DIRECTIONS := 16
 var _heading := Vector2.ZERO
@@ -20,25 +24,31 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	if Catalog.REGIONS.size() != REGION_SEEDS.size():
-		printerr("Expected one deterministic run per ordinary hunting ground.")
-		quit(1)
-		return
-
 	var clears := 0
-	for region in range(REGION_SEEDS.size()):
-		if _hunt(region, REGION_SEEDS[region]):
-			clears += 1
-	print("Ordinary hunting grounds cleared: %d/%d" % [clears, REGION_SEEDS.size()])
-	quit(0 if clears == REGION_SEEDS.size() else 1)
+	var attempts := 0
+	var region_count := Catalog.REGIONS.size()
+	var all_difficulties := OS.get_cmdline_user_args().has("--all-difficulties")
+	for profile in RUN_PROFILES:
+		if profile.difficulty > 0 and not all_difficulties:
+			continue
+		if profile.seeds.size() != region_count or profile.hunters.size() != region_count:
+			printerr("Expected one seed and hunter per hunting ground.")
+			quit(1)
+			return
+		for region in range(region_count):
+			attempts += 1
+			if _hunt(region, profile.seeds[region], profile.hunters[region], profile.difficulty):
+				clears += 1
+	print("Deterministic hunt runs cleared: %d/%d" % [clears, attempts])
+	quit(0 if clears == attempts else 1)
 
 
-func _hunt(region: int, seed_number: int) -> bool:
+func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int) -> bool:
 	# The driver reads enemy movement and warnings to choose input. It never
 	# overrides health, equipment, currency, wave time, or combat outcomes.
 	var combat := Combat.new()
 	combat.rng.seed = seed_number
-	combat.start(HUNTER_INDEX, region, 0)
+	combat.start(hunter_index, region, difficulty)
 	var ticks := 0
 	var boss_ticks := 0
 	var routes: Array[String] = []
@@ -48,7 +58,7 @@ func _hunt(region: int, seed_number: int) -> bool:
 	var preferred_direction := 0
 	var last_decision := 0
 	_heading = Vector2.DOWN
-	print("BEGIN ", Catalog.REGIONS[region].id, " seed=", seed_number)
+	print("BEGIN ", Catalog.REGIONS[region].id, " difficulty=", difficulty, " seed=", seed_number)
 	while ticks < MAX_HUNT_TICKS and combat.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.CAMP]:
 		if combat.phase == Combat.Phase.CAMP:
 			camp_count += 1
@@ -77,9 +87,9 @@ func _hunt(region: int, seed_number: int) -> bool:
 	var won := combat.phase == Combat.Phase.WON
 	var complete := won and combat.wave == 15 and camp_count == 15 and routes.size() == 3 and boss_ticks > 0
 	if not complete:
-		printerr("Incomplete ordinary hunt: ", Catalog.REGIONS[region].id)
+		printerr("Incomplete hunt: ", Catalog.REGIONS[region].id, " difficulty=", difficulty)
 	print("HUNT ", JSON.stringify({
-		"region": Catalog.REGIONS[region].id, "seed": seed_number, "hunter": Catalog.HUNTERS[HUNTER_INDEX].id,
+		"region": Catalog.REGIONS[region].id, "difficulty": difficulty, "seed": seed_number, "hunter": Catalog.HUNTERS[hunter_index].id,
 		"won": won, "complete": complete, "phase": combat.phase, "wave": combat.wave + 1, "ticks": ticks,
 		"virtual_seconds": snappedf(ticks * DT, 0.01), "boss_seconds": snappedf(boss_ticks * DT, 0.01),
 		"camps": camp_count, "routes": routes, "camp_hp_before_supplies": camp_hp,

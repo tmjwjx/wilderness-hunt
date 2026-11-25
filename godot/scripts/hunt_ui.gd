@@ -1,5 +1,12 @@
 extends RefCounted
 
+const BOSS_GUIDANCE := {
+	"charge": "看见冲锋箭头就向侧面走，近身留意扇形横扫。",
+	"stones": "看到落石圆圈就走出边缘，近身留意扇形横扫。",
+	"bite": "离开标记的扑咬落点，近身留意扇形撕咬。",
+	"eruption": "先离开喷发圆圈，再横向躲开冲锋箭头。",
+}
+
 
 static func panel(color: Color, border: Color, padding: float = 16.0) -> PanelContainer:
 	var style := StyleBoxFlat.new()

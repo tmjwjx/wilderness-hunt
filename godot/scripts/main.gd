@@ -89,7 +89,7 @@ func _ready() -> void:
 	home.screen_shake_changed.connect(_set_screen_shake)
 	home.language_changed.connect(_set_language)
 	home.fullscreen_changed.connect(_set_fullscreen)
-	retry_button.pressed.connect(func(): _start_game(game.selected_hunter, game.region_index, game.difficulty_index))
+	retry_button.pressed.connect(func(): _confirm_start(game.selected_hunter, game.region_index, game.difficulty_index))
 	choose_hunter_button.pressed.connect(_choose_hunter_after_result)
 	%RetryResultSave.pressed.connect(_retry_result_save)
 	hunter_select.hunt_selected.connect(_confirm_start)
@@ -103,7 +103,7 @@ func _ready() -> void:
 	%SaveReturn.pressed.connect(_save_and_return)
 	%SaveQuit.pressed.connect(_request_quit.bind(true))
 	%EndRun.pressed.connect(_confirm_abandon)
-	%ReturnHome.pressed.connect(game.return_to_title)
+	%ReturnHome.pressed.connect(_return_home_after_result)
 	sound_button.toggled.connect(_set_sound_enabled)
 	add_child(_confirmation)
 	_confirmation.confirmed.connect(_run_confirmed_action)
@@ -194,20 +194,28 @@ func _return_from_selection() -> void:
 func _confirm_start(index: int, region: int = 0, difficulty: int = 0) -> void:
 	if not progress.hunter_available(index) or not progress.region_available(region) or not progress.difficulty_available(region, difficulty):
 		return
-	if _has_checkpoint():
+	var expected := RunStore.read(hunt_path)
+	if Combat.is_valid_snapshot(expected):
 		_confirm(
 			"开始新的狩猎",
 			"开始新的一局会替换现有的可继续狩猎记录。",
 			"开始新局",
-			_start_game.bind(index, region, difficulty)
+			_start_confirmed_hunt.bind(index, region, difficulty, expected)
 		)
 	else:
-		_start_game(index, region, difficulty)
+		_start_game(index, region, difficulty, expected)
 
 
-func _start_game(index: int = 0, region: int = 0, difficulty: int = 0) -> void:
-	var show_briefing := not _tutorial_seen and not _has_checkpoint()
-	_saved_hunt = RunStore.read(hunt_path)
+func _start_confirmed_hunt(index: int, region: int, difficulty: int, expected: Dictionary) -> void:
+	if RunStore.read(hunt_path) != expected:
+		_confirm_start.call_deferred(index, region, difficulty)
+		return
+	_start_game(index, region, difficulty, expected)
+
+
+func _start_game(index: int = 0, region: int = 0, difficulty: int = 0, expected: Variant = null) -> void:
+	_saved_hunt = RunStore.read(hunt_path) if expected == null else expected
+	var show_briefing := not _tutorial_seen and not Combat.is_valid_snapshot(_saved_hunt)
 	_remember_started_hunt()
 	hunter_select.hide()
 	arena.reset_effects()
@@ -394,9 +402,26 @@ func _show_checkpoint_error(message: String) -> void:
 func _retry_result_save() -> void:
 	if game.phase not in [Combat.Phase.WON, Combat.Phase.LOST]:
 		return
-	progress.record_result(game)
+	_record_result_unlocks()
 	if _save_checkpoint() == OK:
 		retry_button.grab_focus()
+
+
+func _return_home_after_result() -> void:
+	if game.phase not in [Combat.Phase.WON, Combat.Phase.LOST]:
+		return
+	if progress.last_save_error != OK:
+		_retry_result_save()
+	if progress.last_save_error == OK:
+		game.return_to_title()
+
+
+func _record_result_unlocks() -> void:
+	var newly_unlocked := progress.record_result(game)
+	if not newly_unlocked.is_empty():
+		_unlocks = newly_unlocked
+	%ResultUnlocks.text = tr("新解锁 · %s") % tr("、").join(_unlocks)
+	%ResultUnlocks.visible = not _unlocks.is_empty()
 
 
 func _confirm_abandon() -> void:
@@ -551,7 +576,7 @@ func _on_phase_changed() -> void:
 			var won := phase == Combat.Phase.WON
 			if not _result_recorded:
 				_result_recorded = true
-				_unlocks = progress.record_result(game)
+				_record_result_unlocks()
 			var region: Dictionary = Catalog.REGIONS[game.region_index]
 			%ResultTitle.text = tr("击败%s") % tr(String(Catalog.enemy(int(region["boss"]))["name"])) if won else tr("狩猎结束")
 			var outcome := tr("第 %d 波 · 通关") % game.wave_count() if won else tr("止步第 %d 波") % (game.wave + 1)
@@ -564,8 +589,6 @@ func _on_phase_changed() -> void:
 			]
 			%ResultDamage.text = _damage_summary()
 			%ResultDamage.show()
-			%ResultUnlocks.text = tr("新解锁 · %s") % tr("、").join(_unlocks)
-			%ResultUnlocks.visible = not _unlocks.is_empty()
 			retry_button.grab_focus()
 	_sync_hud()
 

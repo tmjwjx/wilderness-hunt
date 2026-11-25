@@ -61,7 +61,7 @@
   "等厚兽": "Wait for the Armored Herd",
   "随后两波双角背增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。": "Next 2 waves: more Twohorns. Camp stocks Stone Maul. +2 supplies per wave.",
   "旱谷": "Dry Valley",
-  "在开阔谷地穿过石脊缺口，沙风到来前看清浮尘预警。首领是裂谷巨猪。": "Slip through breaks in the ridges. Dust warns of incoming sand gusts. Boss: Rift Boar.",
+  "在开阔谷地穿过石脊缺口，沙风到来前看清浮尘预警。": "Slip through breaks in the ridges. Dust warns of incoming sand gusts.",
   "砾坡游猎者": "Ridge Roamer",
   "不断走位时投射武器出手更快。": "Projectile weapons attack faster while you move.",
   "兽皮工": "Hideworker",
@@ -245,11 +245,11 @@
   "守换气口": "Hold the Vent",
   "随后两波铜壳蜥增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。": "Next 2 waves: more Coppershells. Camp stocks Stone Maul. +2 supplies per wave.",
   "密林": "Forest",
-  "在树根之间穿行，利用拐角对付跃袭与远投。首领是长臂古猿。": "Use corners between the roots to evade pounces and thrown stones. Boss: Elder Longarm.",
+  "在树根之间穿行，利用拐角对付跃袭与远投。": "Use corners between the roots to evade pounces and thrown stones.",
   "泥沼": "Marsh",
-  "浅泥会减慢脚步，注意水面预警和干路两侧的来敌。首领是巨颚鳄。": "Mud slows you down. Watch for ripples and attacks from both sides of dry trails. Boss: Greatjaw Croc.",
+  "浅泥会减慢脚步，注意水面预警和干路两侧的来敌。": "Mud slows you down. Watch for ripples and attacks from both sides of dry trails.",
   "火山": "Volcano",
-  "看清发亮的裂隙，提早为下一次喷发留出撤离路线。首领是灰脊巨兽。": "Glowing fissures warn of eruptions. Plan an escape before they burst. Boss: Ashback.",
+  "看清发亮的裂隙，提早为下一次喷发留出撤离路线。": "Glowing fissures warn of eruptions. Plan an escape before they burst.",
   "左右两侧来兽，地形左右对调。": "Beasts favor the left and right edges. Terrain is mirrored.",
   "上下两侧来兽，地形改变朝向。": "Beasts favor the top and bottom edges. Terrain is rotated."
 }

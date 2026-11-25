@@ -5,6 +5,7 @@ const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
 const Store = preload("res://scripts/run_store.gd")
+const Ui = preload("res://scripts/hunt_ui.gd")
 
 var _failures := 0
 
@@ -46,6 +47,7 @@ func _verify() -> void:
 	_check(TranslationServer.get_locale() == "en", "language button activates English")
 	_check(home.get_node("%CampBest").text.begins_with("Best Kills"), "dynamic home text switches to English")
 	_verify_catalog()
+	_verify_boss_briefings(scene)
 	home.get_node("%MusicVolume").value = 0
 	_check(not scene.sound_bank._music.playing and scene.sound_bank._volume > 0, "muting music leaves sound effects audible")
 	home.get_node("%MusicVolume").value = 25
@@ -132,15 +134,28 @@ func _verify() -> void:
 	home.get_node("%Chinese").pressed.emit()
 	_check(TranslationServer.get_locale() == "zh_CN" and scene.home.get_node("%CampBest").text.begins_with("最高击倒"), "switching back regenerates formatted Chinese text")
 	scene._start_game()
+	var loaded_id: String = scene.game.run_id
+	scene._confirm_start(0)
+	_check(scene._confirmed_action.is_valid(), "a new hunt asks before replacing the existing checkpoint")
 	var newer_hunt: Dictionary = scene.game.snapshot()
 	newer_hunt.run_id = "separate-window-run"
 	_check(Store.save(scene.hunt_path, newer_hunt) == OK, "another window updates the active checkpoint")
+	scene._confirmation.hide()
+	scene._run_confirmed_action()
+	await process_frame
+	_check(
+		scene.game.run_id == loaded_id and Store.read(scene.hunt_path) == newer_hunt and scene._confirmed_action.is_valid(),
+		"an earlier confirmation cannot replace a checkpoint created by another window"
+	)
+	scene._confirmation.hide()
+	scene._confirmation.canceled.emit()
 	scene._request_quit(true)
 	_check(not scene._quitting and Store.read(scene.hunt_path) == newer_hunt, "stale save-and-quit preserves the newer hunt")
 	scene._abandon_hunt()
 	_check(Store.read(scene.hunt_path) == newer_hunt, "stale end-hunt preserves the newer hunt")
 	scene._resume_hunt()
 	_check(scene.game.run_id == newer_hunt.run_id and scene._save_checkpoint() == OK, "resuming takes ownership of the latest checkpoint")
+	_verify_result_recovery(scene, test_path + "-recovery")
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -148,6 +163,46 @@ func _verify() -> void:
 		Store.clear(path)
 	print("Release feature checks: %d failure(s)" % _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+func _verify_result_recovery(scene: Control, folder: String) -> void:
+	var old_path: String = scene.profile_path
+	var profile_path := folder.path_join("progress.cfg")
+	scene.profile_path = profile_path
+	scene.progress.load_from(profile_path)
+	var encounter := String(Catalog.enemy(0).id)
+	scene.progress.discover_beast(encounter)
+
+	var saved := Store.read(scene.hunt_path)
+	scene.game.wave = scene.game.wave_count() - 1
+	scene.game._finish(Combat.Phase.WON, &"win")
+	_check(scene.progress.last_save_error != OK and scene.progress.run_count == 0, "a failed result write leaves the confirmed totals unchanged")
+	scene.get_node("%ReturnHome").pressed.emit()
+	_check(scene.game.phase == Combat.Phase.WON and saved == Store.read(scene.hunt_path), "return home keeps an unsaved victory and its checkpoint")
+
+	_check(DirAccess.make_dir_absolute(folder) == OK, "restores access to the profile directory")
+	var other := Progress.new()
+	other.load_from(profile_path)
+	var other_game := Combat.new()
+	other_game.start(0, 1)
+	other_game.wave = other_game.wave_count() - 1
+	other_game._finish(Combat.Phase.WON, &"win")
+	other.record_result(other_game)
+	_check(other.last_save_error == OK and other.has_cleared(1, 0), "another window saves its result before the first retries")
+
+	scene.get_node("%ReturnHome").pressed.emit()
+	_check(scene.game.phase == Combat.Phase.TITLE and Store.read(scene.hunt_path).is_empty(), "return home finishes the recovered result and removes its checkpoint")
+	other.load_from(profile_path)
+	_check(
+		other.run_count == 2 and other.clear_count == 2 and other.recent_hunts().size() == 2
+		and other.has_cleared(0, 0) and other.has_cleared(1, 0) and other.has_beast(encounter),
+		"the recovered save preserves both victories and pending discoveries"
+	)
+	other.record_result(other_game)
+	_check(other.run_count == 2, "synchronizing an already saved result remains idempotent")
+	Store.clear(profile_path)
+	DirAccess.remove_absolute(folder)
+	scene.profile_path = old_path
 
 
 func _verify_catalog() -> void:
@@ -171,6 +226,33 @@ func _verify_catalog() -> void:
 				keys.append(String(route.approach))
 	for key in keys:
 		_check(TranslationServer.translate(key) != key, "English catalog translation for " + key)
+
+
+func _verify_boss_briefings(scene: Control) -> void:
+	scene.hunter_select.present(scene.progress)
+	var model := Combat.new()
+	for region in range(Catalog.REGIONS.size()):
+		scene.hunter_select._regions[region].pressed.emit()
+		var boss := Catalog.enemy(int(Catalog.REGIONS[region].boss))
+		var name := TranslationServer.translate(String(boss.name))
+		_check(name in scene.hunter_select._boss_name.text, "boss name is visible when selecting " + str(region))
+		if not scene.progress.region_available(region):
+			_check(scene.hunter_select._start.disabled, "a boss preview does not unlock the region")
+
+		model.start(0, region)
+		model.phase = Combat.Phase.CAMP
+		model.wave = model.wave_count() - 5
+		scene.camp.present(model)
+		_check(not scene.camp._boss_briefing.visible, "boss briefing waits until the last three camps")
+		model.wave += 1
+		scene.camp.present(model)
+		var advice := TranslationServer.translate(Ui.BOSS_GUIDANCE[boss.boss_pattern])
+		_check(scene.camp._boss_briefing.visible and name in scene.camp._boss_briefing.text and advice in scene.camp._boss_briefing.text, "the camp gives localized dodging guidance for the selected boss")
+		model.wave = model.wave_count() - 2
+		scene.camp.present(model)
+		_check(name in scene.camp._summary.text and advice == scene.camp._boss_briefing.text, "the final camp shows the boss and a single copy of its advice")
+	scene.hunter_select.hide()
+	scene.camp.hide()
 
 
 func _press_joy(index: JoyButton) -> void:

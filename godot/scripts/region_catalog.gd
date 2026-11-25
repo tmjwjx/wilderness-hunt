@@ -40,7 +40,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "ancient_ape", "name": "长臂古猿", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "stones",
-		"hp": 6650, "speed": 70.0, "radius": 44.0, "damage": 32,
+		"hp": 28927, "speed": 70.0, "radius": 44.0, "damage": 18,
 		"color": Color("513927"), "accent": Color("b79158"),
 	},
 	{
@@ -75,7 +75,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "great_jaw", "name": "巨颚鳄", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "bite",
-		"hp": 7050, "speed": 75.0, "radius": 46.0, "damage": 34,
+		"hp": 32430, "speed": 75.0, "radius": 46.0, "damage": 19,
 		"color": Color("40583e"), "accent": Color("adbd79"),
 	},
 	{
@@ -110,7 +110,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "ash_giant", "name": "灰脊巨兽", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "eruption",
-		"hp": 7700, "speed": 75.0, "radius": 46.0, "damage": 36,
+		"hp": 26950, "speed": 75.0, "radius": 46.0, "damage": 20,
 		"color": Color("5d3b36"), "accent": Color("e49450"),
 	},
 ]
@@ -371,17 +371,17 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 const REGIONS: Array[Dictionary] = [
 	{
 		"id": "forest", "name": "密林", "terrain": "roots",
-		"description": "在树根之间穿行，利用拐角对付跃袭与远投。首领是长臂古猿。",
+		"description": "在树根之间穿行，利用拐角对付跃袭与远投。",
 		"waves": FOREST_WAVES, "routes": FOREST_ROUTES, "boss": Kind.ANCIENT_APE,
 	},
 	{
 		"id": "marsh", "name": "泥沼", "terrain": "mud",
-		"description": "浅泥会减慢脚步，注意水面预警和干路两侧的来敌。首领是巨颚鳄。",
+		"description": "浅泥会减慢脚步，注意水面预警和干路两侧的来敌。",
 		"waves": MARSH_WAVES, "routes": MARSH_ROUTES, "boss": Kind.GREAT_JAW,
 	},
 	{
 		"id": "volcano", "name": "火山", "terrain": "fissure",
-		"description": "看清发亮的裂隙，提早为下一次喷发留出撤离路线。首领是灰脊巨兽。",
+		"description": "看清发亮的裂隙，提早为下一次喷发留出撤离路线。",
 		"waves": VOLCANO_WAVES, "routes": VOLCANO_ROUTES, "boss": Kind.ASH_GIANT,
 	},
 ]

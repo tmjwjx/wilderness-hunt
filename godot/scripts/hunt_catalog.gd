@@ -167,7 +167,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "ravine_boar", "name": "裂谷巨猪", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "charge",
-		"hp": 6200, "speed": 71.0, "radius": 44.0, "damage": 30,
+		"hp": 24180, "speed": 71.0, "radius": 44.0, "damage": 17,
 		"color": Color("cf5035"), "accent": Color("973a28"),
 	},
 ]
@@ -310,7 +310,7 @@ const ROUTES: Dictionary[int, Array] = {
 
 const DRY_VALLEY: Dictionary = {
 	"id": "dry_valley", "name": "旱谷", "terrain": "dust",
-	"description": "在开阔谷地穿过石脊缺口，沙风到来前看清浮尘预警。首领是裂谷巨猪。",
+	"description": "在开阔谷地穿过石脊缺口，沙风到来前看清浮尘预警。",
 	"waves": WAVES, "routes": ROUTES, "boss": EnemyKind.BOSS,
 }
 const REGIONS: Array[Dictionary] = [DRY_VALLEY] + RegionCatalog.REGIONS

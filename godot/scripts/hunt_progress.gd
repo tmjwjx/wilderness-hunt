@@ -152,16 +152,37 @@ static func _valid_journal_entry(entry: Variant) -> bool:
 
 
 func record_result(game: Combat) -> PackedStringArray:
-	var unlocks := PackedStringArray()
 	if game.phase not in [Combat.Phase.WON, Combat.Phase.LOST] or game.run_id.is_empty():
-		return unlocks
-	if last_save_error == OK:
-		_sync_saved_profile()
+		return PackedStringArray()
+	if _path.is_empty():
+		return _apply_result(game)
+
+	var previous := ConfigFile.new()
+	var error := previous.load(_path)
+	if error == OK and previous.get_value("progress", "version", 0) != VERSION:
+		error = ERR_INVALID_DATA
+	if error not in [OK, ERR_FILE_NOT_FOUND]:
+		last_save_error = error
+		return PackedStringArray()
+
+	_reload_with_discoveries(previous)
 	if _recent.has(game.run_id):
-		if last_save_error != OK:
-			_save()
-		else:
-			flush_discoveries()
+		flush_discoveries()
+		return PackedStringArray()
+
+	var unlocks := _apply_result(game)
+	error = _save()
+	if error != OK:
+		_reload_with_discoveries(previous)
+		last_save_error = error
+		return PackedStringArray()
+	_discoveries_pending = false
+	return unlocks
+
+
+func _apply_result(game: Combat) -> PackedStringArray:
+	var unlocks := PackedStringArray()
+	if _recent.has(game.run_id):
 		return unlocks
 
 	var region := game.region_index
@@ -204,7 +225,6 @@ func record_result(game: Combat) -> PackedStringArray:
 	_unlock_if(9, has_cleared(3, 0), unlocks)
 	_unlock_if(10, region == 3 and won and int(game.metrics.get("fissures_avoided", 0)) >= 8, unlocks)
 	_unlock_if(11, won and difficulty >= 1, unlocks)
-	_save()
 	return unlocks
 
 
@@ -273,10 +293,7 @@ func best_wave(region: int, difficulty: int) -> int:
 	return _best_waves.get(_clear_key(region, difficulty), 0)
 
 
-func _sync_saved_profile() -> void:
-	var file := ConfigFile.new()
-	if _path.is_empty() or file.load(_path) != OK or file.get_value("progress", "version", 0) != VERSION:
-		return
+func _reload_with_discoveries(file: ConfigFile) -> void:
 	var pending := _discoveries_pending
 	var beasts := _beasts.duplicate()
 	var weapons := _weapons.duplicate()
@@ -305,9 +322,7 @@ func _write_discoveries(file: ConfigFile) -> void:
 	file.set_value("journal", "weapons", _weapons)
 
 
-func _save() -> void:
-	if _path.is_empty():
-		return
+func _save() -> Error:
 	var file := ConfigFile.new()
 	file.set_value("progress", "version", VERSION)
 	file.set_value("progress", "runs", run_count)
@@ -319,9 +334,7 @@ func _save() -> void:
 	file.set_value("progress", "best_waves", _best_waves)
 	_write_discoveries(file)
 	file.set_value("journal", "hunts", _journal)
-	last_save_error = Store.write_config(_path, file)
-	if last_save_error == OK:
-		_discoveries_pending = false
+	return Store.write_config(_path, file)
 
 
 static func _clear_key(region: int, difficulty: int) -> String:

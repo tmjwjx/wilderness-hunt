@@ -16,6 +16,7 @@ var _replacement := -1
 var _message := ""
 var _heading: Label
 var _summary: Label
+var _boss_briefing: Label
 var _materials: Label
 var _gear: VBoxContainer
 var _inventory: VBoxContainer
@@ -47,6 +48,10 @@ func _ready() -> void:
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_heading = Ui.label(titles, "旱谷营地", 40, LIGHT)
 	_summary = Ui.label(titles, "", 17, Color("e7bc85"))
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_boss_briefing = Ui.label(titles, "", 17, LIGHT)
+	_boss_briefing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_boss_briefing.hide()
 	var wallet := Ui.panel(Color("6e462d"), Color("c59160"), 12)
 	header.add_child(wallet)
 	_materials = Ui.label(wallet, "", 21, LIGHT)
@@ -112,6 +117,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _refresh(preferred_slot: int = -1) -> void:
 	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
+	var completed_wave := game.wave + 1
+	_boss_briefing.visible = completed_wave >= game.wave_count() - 3
+	if _boss_briefing.visible:
+		var boss := Catalog.enemy(int(game.region().boss))
+		var advice := tr(Ui.BOSS_GUIDANCE[boss.boss_pattern])
+		if completed_wave < game.wave_count() - 1:
+			advice = "%s  ·  %s" % [tr("首领 · %s") % tr(String(boss.name)), advice]
+		_boss_briefing.text = advice
 	_materials.text = tr("材料 %d") % game.materials
 	_status.text = tr(_message)
 	if _replacement >= 0:

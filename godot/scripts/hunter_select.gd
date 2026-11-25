@@ -18,6 +18,7 @@ var _progress: HuntProgress
 var _choices: Array[Button] = []
 var _regions: Array[Button] = []
 var _difficulties: Array[Button] = []
+var _boss_name: Label
 var _region_detail: Label
 var _hunter_detail: Label
 var _difficulty_detail: Label
@@ -45,13 +46,15 @@ func _ready() -> void:
 	var region_card := Ui.panel(PAPER, EDGE)
 	region_card.custom_minimum_size.x = 330.0
 	body.add_child(region_card)
-	var region_column := Ui.column(region_card, 9)
+	var region_column := Ui.column(region_card, 6)
 	Ui.label(region_column, "猎场", 23)
 	for index in range(Catalog.REGIONS.size()):
 		var button := Ui.button(region_column, String(Catalog.REGIONS[index]["name"]), _select_region.bind(index))
 		button.toggle_mode = true
 		_regions.append(button)
-	_region_detail = _details(region_column)
+	var region_brief := Ui.column(region_column, 4)
+	_boss_name = Ui.label(region_brief, "", 17)
+	_region_detail = _details(region_brief)
 	Ui.label(region_column, "难度", 23)
 	var difficulty_row := HBoxContainer.new()
 	difficulty_row.add_theme_constant_override(&"separation", 6)
@@ -62,8 +65,7 @@ func _ready() -> void:
 		button.toggle_mode = true
 		_difficulties.append(button)
 	_difficulty_detail = _details(region_column)
-	_region_detail.custom_minimum_size.y = 66.0
-	_difficulty_detail.custom_minimum_size.y = 66.0
+	_difficulty_detail.custom_minimum_size.y = 60.0
 
 	var roster_card := Ui.panel(PAPER, EDGE)
 	roster_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -168,7 +170,9 @@ func _sync() -> void:
 	var region_ready := _progress.region_available(selected_region)
 	var hunter_ready := _progress.hunter_available(selected_hunter)
 	var difficulty_ready := _progress.difficulty_available(selected_region, selected_difficulty)
-	_region_detail.text = tr(String(region["description"])) if region_ready else tr(_progress.region_hint(selected_region))
+	var boss := Catalog.enemy(int(region["boss"]))
+	_boss_name.text = tr("首领 · %s") % tr(String(boss["name"]))
+	_region_detail.text = tr(String(region["description"]))
 	if difficulty_ready:
 		_difficulty_detail.text = tr([
 			"逐步熟悉地形和兽群行动。", "精英更早进场，兽群从更多方向逼近。", "地形压力与精英混合出现，考验出手和走位。",
