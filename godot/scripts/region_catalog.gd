@@ -9,107 +9,107 @@ enum Kind {
 
 const ENEMIES: Array[Dictionary] = [
 	{
-		"name": "斑纹豹", "behavior": "leap", "tier": "normal", "art": 1,
+		"id": "leopard", "name": "斑纹豹", "behavior": "leap", "tier": "normal", "art": 1,
 		"hp": 34, "speed": 114.0, "radius": 13.0, "damage": 12,
 		"color": Color("b08547"), "accent": Color("51401f"),
 	},
 	{
-		"name": "树根猿", "behavior": "throw", "tier": "normal", "art": 0,
+		"id": "root_ape", "name": "树根猿", "behavior": "throw", "tier": "normal", "art": 0,
 		"hp": 52, "speed": 78.0, "radius": 17.0, "damage": 11,
 		"color": Color("7c5943"), "accent": Color("d0b17a"),
 	},
 	{
-		"name": "刺尾兽", "behavior": "armor", "tier": "normal", "art": 2,
+		"id": "spiketail", "name": "刺尾兽", "behavior": "armor", "tier": "normal", "art": 2,
 		"hp": 104, "speed": 67.0, "radius": 22.0, "damage": 21,
 		"color": Color("657237"), "accent": Color("a7a760"),
 	},
 	{
-		"name": "尖耳獾", "behavior": "chase", "tier": "normal", "art": 3,
+		"id": "badger", "name": "尖耳獾", "behavior": "chase", "tier": "normal", "art": 3,
 		"hp": 23, "speed": 113.0, "radius": 10.0, "damage": 9,
 		"color": Color("7c765f"), "accent": Color("cdbd97"),
 	},
 	{
-		"name": "伏枝豹", "behavior": "elite_leap", "tier": "elite", "art": 4,
+		"id": "branch_leopard", "name": "伏枝豹", "behavior": "elite_leap", "tier": "elite", "art": 4,
 		"hp": 212, "speed": 96.0, "radius": 22.0, "damage": 26,
 		"color": Color("a8762f"), "accent": Color("e4be72"),
 	},
 	{
-		"name": "长臂猿", "behavior": "elite_throw", "tier": "elite", "art": 5,
+		"id": "long_arm_ape", "name": "长臂猿", "behavior": "elite_throw", "tier": "elite", "art": 5,
 		"hp": 288, "speed": 65.0, "radius": 27.0, "damage": 25,
 		"color": Color("645042"), "accent": Color("d4ac77"),
 	},
 	{
-		"name": "长臂古猿", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "stones",
+		"id": "ancient_ape", "name": "长臂古猿", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "stones",
 		"hp": 6650, "speed": 70.0, "radius": 44.0, "damage": 32,
 		"color": Color("513927"), "accent": Color("b79158"),
 	},
 	{
-		"name": "伏泥鳄", "behavior": "leap", "tier": "normal", "art": 2,
+		"id": "mud_croc", "name": "伏泥鳄", "behavior": "leap", "tier": "normal", "art": 2,
 		"hp": 70, "speed": 82.0, "radius": 18.0, "damage": 18,
 		"color": Color("586640"), "accent": Color("a9ae78"),
 	},
 	{
-		"name": "苇翎鸟", "behavior": "dash", "tier": "normal", "art": 1,
+		"id": "reed_bird", "name": "苇翎鸟", "behavior": "dash", "tier": "normal", "art": 1,
 		"hp": 27, "speed": 126.0, "radius": 11.0, "damage": 12,
 		"color": Color("647d75"), "accent": Color("d9c68a"),
 	},
 	{
-		"name": "泥背蛙", "behavior": "throw", "tier": "normal", "art": 3,
+		"id": "mud_frog", "name": "泥背蛙", "behavior": "throw", "tier": "normal", "art": 3,
 		"hp": 43, "speed": 75.0, "radius": 14.0, "damage": 13,
 		"color": Color("7e6e46"), "accent": Color("afaa67"),
 	},
 	{
-		"name": "长蹄鹿", "behavior": "chase", "tier": "normal", "art": 0,
+		"id": "longhoof", "name": "长蹄鹿", "behavior": "chase", "tier": "normal", "art": 0,
 		"hp": 49, "speed": 110.0, "radius": 15.0, "damage": 12,
 		"color": Color("8b634f"), "accent": Color("cfb28e"),
 	},
 	{
-		"name": "翻泥鳄", "behavior": "elite_leap", "tier": "elite", "art": 5,
+		"id": "turning_croc", "name": "翻泥鳄", "behavior": "elite_leap", "tier": "elite", "art": 5,
 		"hp": 246, "speed": 76.0, "radius": 29.0, "damage": 28,
 		"color": Color("495d41"), "accent": Color("c2bf80"),
 	},
 	{
-		"name": "大颊蛙", "behavior": "elite_throw", "tier": "elite", "art": 4,
+		"id": "cheek_frog", "name": "大颊蛙", "behavior": "elite_throw", "tier": "elite", "art": 4,
 		"hp": 265, "speed": 63.0, "radius": 24.0, "damage": 24,
 		"color": Color("847140"), "accent": Color("c1ae6e"),
 	},
 	{
-		"name": "巨颚鳄", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "bite",
+		"id": "great_jaw", "name": "巨颚鳄", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "bite",
 		"hp": 7050, "speed": 75.0, "radius": 46.0, "damage": 34,
 		"color": Color("40583e"), "accent": Color("adbd79"),
 	},
 	{
-		"name": "灰鬃兽", "behavior": "dash", "tier": "normal", "art": 0,
+		"id": "ash_mane", "name": "灰鬃兽", "behavior": "dash", "tier": "normal", "art": 0,
 		"hp": 65, "speed": 106.0, "radius": 17.0, "damage": 17,
 		"color": Color("8d5243"), "accent": Color("d49467"),
 	},
 	{
-		"name": "赤喙鸟", "behavior": "leap", "tier": "normal", "art": 1,
+		"id": "red_bird", "name": "赤喙鸟", "behavior": "leap", "tier": "normal", "art": 1,
 		"hp": 35, "speed": 127.0, "radius": 12.0, "damage": 13,
 		"color": Color("b56944"), "accent": Color("e3b060"),
 	},
 	{
-		"name": "熔壳蜥", "behavior": "armor", "tier": "normal", "art": 2,
+		"id": "lava_lizard", "name": "熔壳蜥", "behavior": "armor", "tier": "normal", "art": 2,
 		"hp": 114, "speed": 71.0, "radius": 23.0, "damage": 22,
 		"color": Color("75594e"), "accent": Color("c78452"),
 	},
 	{
-		"name": "岩腹羊", "behavior": "chase", "tier": "normal", "art": 3,
+		"id": "rock_sheep", "name": "岩腹羊", "behavior": "chase", "tier": "normal", "art": 3,
 		"hp": 40, "speed": 98.0, "radius": 13.0, "damage": 13,
 		"color": Color("a48e75"), "accent": Color("dfc69a"),
 	},
 	{
-		"name": "焦鬃头兽", "behavior": "elite_dash", "tier": "elite", "art": 4,
+		"id": "charred_mane", "name": "焦鬃头兽", "behavior": "elite_dash", "tier": "elite", "art": 4,
 		"hp": 249, "speed": 98.0, "radius": 24.0, "damage": 30,
 		"color": Color("87422d"), "accent": Color("ec9d57"),
 	},
 	{
-		"name": "铜壳蜥", "behavior": "armor", "tier": "elite", "art": 5,
+		"id": "copper_lizard", "name": "铜壳蜥", "behavior": "armor", "tier": "elite", "art": 5,
 		"hp": 322, "speed": 63.0, "radius": 29.0, "damage": 31,
 		"color": Color("91634b"), "accent": Color("d49e66"),
 	},
 	{
-		"name": "灰脊巨兽", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "eruption",
+		"id": "ash_giant", "name": "灰脊巨兽", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "eruption",
 		"hp": 7700, "speed": 75.0, "radius": 46.0, "damage": 36,
 		"color": Color("5d3b36"), "accent": Color("e49450"),
 	},
@@ -238,11 +238,13 @@ const FOREST_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "forest_path", "name": "走林径",
 			"detail": "随后两波刺尾兽增多。本次营地保证出现兽骨长矛，随后两波补给各 +2。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.SPIKETAIL, "feature_weapon": "spear", "loot_bonus": 2,
 		},
 		{
 			"id": "forest_edge", "name": "绕林缘",
 			"detail": "随后两波尖耳獾增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.BADGER, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 	],
@@ -250,11 +252,13 @@ const FOREST_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "fallen_log", "name": "越倒木",
 			"detail": "随后两波斑纹豹增多。本次营地保证出现圆头岩槌，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.LEOPARD, "feature_weapon": "hammer", "loot_bonus": 1,
 		},
 		{
 			"id": "canopy_shadow", "name": "循树冠影",
 			"detail": "随后两波树根猿增多。本次营地保证出现旧皮投索，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.ROOT_APE, "feature_weapon": "sling", "loot_bonus": 2,
 		},
 	],
@@ -262,11 +266,13 @@ const FOREST_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "forest_crossroads", "name": "守岔路",
 			"detail": "随后两波尖耳獾增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.BADGER, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 		{
 			"id": "deep_forest", "name": "钻深林",
 			"detail": "随后两波伏枝豹增多。本次营地保证出现裂口刺果，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.BRANCH_LEOPARD, "feature_weapon": "bramble", "loot_bonus": 2,
 		},
 	],
@@ -277,11 +283,13 @@ const MARSH_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "dry_track", "name": "沿干路",
 			"detail": "随后两波伏泥鳄增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.MUD_CROC, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 		{
 			"id": "shallows", "name": "走浅滩",
 			"detail": "随后两波泥背蛙增多。本次营地保证出现旧皮投索，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.MUD_FROG, "feature_weapon": "sling", "loot_bonus": 2,
 		},
 	],
@@ -289,11 +297,13 @@ const MARSH_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "low_water", "name": "等水退",
 			"detail": "随后两波翻泥鳄增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.TURNING_CROC, "feature_weapon": "hammer", "loot_bonus": 2,
 		},
 		{
 			"id": "high_water", "name": "趁涨水绕行",
 			"detail": "随后两波苇翎鸟增多。本次营地保证出现裂口刺果，随后两波补给各 +1。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.REED_BIRD, "feature_weapon": "bramble", "loot_bonus": 1,
 		},
 	],
@@ -301,11 +311,13 @@ const MARSH_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "reed_bend", "name": "绕芦荡",
 			"detail": "随后两波大颊蛙增多。本次营地保证出现碎石镖，随后两波补给各 +2。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.CHEEK_FROG, "feature_weapon": "dart", "loot_bonus": 2,
 		},
 		{
 			"id": "shore_point", "name": "越滩头",
 			"detail": "随后两波长蹄鹿增多。本次营地保证出现圆头岩槌，随后两波补给各 +1。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.LONGHOOF, "feature_weapon": "hammer", "loot_bonus": 1,
 		},
 	],
@@ -316,11 +328,13 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "fissure_detour", "name": "避开裂口",
 			"detail": "随后两波岩腹羊增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.ROCK_SHEEP, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 		{
 			"id": "rock_wall", "name": "沿石壁走",
 			"detail": "随后两波熔壳蜥增多。本次营地保证出现兽骨长矛，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.LAVA_LIZARD, "feature_weapon": "spear", "loot_bonus": 2,
 		},
 	],
@@ -328,11 +342,13 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "ash_slope", "name": "经过灰坡",
 			"detail": "随后两波赤喙鸟增多。本次营地保证出现裂口刺果，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.RED_BIRD, "feature_weapon": "bramble", "loot_bonus": 1,
 		},
 		{
 			"id": "scree_gully", "name": "经砾谷",
 			"detail": "随后两波灰鬃兽增多。本次营地保证出现旧皮投索，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.ASH_MANE, "feature_weapon": "sling", "loot_bonus": 2,
 		},
 	],
@@ -340,11 +356,13 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "cool_window", "name": "趁降温冲过",
 			"detail": "随后两波焦鬃头兽增多。本次营地保证出现碎石镖，随后两波补给各 +2。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.CHARRED_MANE, "feature_weapon": "dart", "loot_bonus": 2,
 		},
 		{
 			"id": "hold_the_vent", "name": "守换气口",
 			"detail": "随后两波铜壳蜥增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.COPPER_LIZARD, "feature_weapon": "hammer", "loot_bonus": 2,
 		},
 	],

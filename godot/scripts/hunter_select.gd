@@ -145,45 +145,53 @@ func _sync() -> void:
 	var weapon: Dictionary = Catalog.WEAPONS[hunter["weapon"]]
 	for index in range(_regions.size()):
 		var available := _progress.region_available(index)
-		_regions[index].text = "%s%s" % [Catalog.REGIONS[index]["name"], "" if available else " · 未开放"]
+		_regions[index].text = tr(String(Catalog.REGIONS[index]["name"]))
+		if not available:
+			_regions[index].text += tr(" · 未开放")
 		_regions[index].set_pressed_no_signal(index == selected_region)
-		_regions[index].tooltip_text = _progress.region_hint(index) if not available else ""
+		_regions[index].tooltip_text = tr(_progress.region_hint(index)) if not available else ""
 	for index in range(_difficulties.size()):
 		var available := _progress.difficulty_available(selected_region, index)
-		_difficulties[index].text = "%s%s" % [HuntProgress.DIFFICULTIES[index], "" if available else " · 锁定"]
+		_difficulties[index].text = tr(HuntProgress.DIFFICULTIES[index])
+		if not available:
+			_difficulties[index].text += tr(" · 锁定")
 		_difficulties[index].set_pressed_no_signal(index == selected_difficulty)
-		_difficulties[index].tooltip_text = _progress.difficulty_hint(selected_region, index) if not available else ""
+		_difficulties[index].tooltip_text = tr(_progress.difficulty_hint(selected_region, index)) if not available else ""
 	for index in range(_choices.size()):
 		var available := _progress.hunter_available(index)
-		_choices[index].text = "%s%s" % [Catalog.HUNTERS[index]["name"], "" if available else " · 锁定"]
+		_choices[index].text = tr(String(Catalog.HUNTERS[index]["name"]))
+		if not available:
+			_choices[index].text += tr(" · 锁定")
 		_choices[index].set_pressed_no_signal(index == selected_hunter)
-		_choices[index].tooltip_text = _progress.hunter_hint(index) if not available else ""
+		_choices[index].tooltip_text = tr(_progress.hunter_hint(index)) if not available else ""
 
 	var region_ready := _progress.region_available(selected_region)
 	var hunter_ready := _progress.hunter_available(selected_hunter)
 	var difficulty_ready := _progress.difficulty_available(selected_region, selected_difficulty)
-	_region_detail.text = String(region["description"]) if region_ready else _progress.region_hint(selected_region)
+	_region_detail.text = tr(String(region["description"])) if region_ready else tr(_progress.region_hint(selected_region))
 	if difficulty_ready:
-		_difficulty_detail.text = [
+		_difficulty_detail.text = tr([
 			"逐步熟悉地形和兽群行动。", "精英更早进场，兽群从更多方向逼近。", "地形压力与精英混合出现，考验出手和走位。",
-		][selected_difficulty]
+		][selected_difficulty])
 		if _progress.has_cleared(selected_region, selected_difficulty):
-			_difficulty_detail.text += " 已通关。"
+			_difficulty_detail.text += tr(" 已通关。")
 	else:
-		_difficulty_detail.text = _progress.difficulty_hint(selected_region, selected_difficulty)
-	_hunter_detail.text = "%s · 起手 %s\n生命 %d  /  移速 %d\n%s" % [
-		hunter["name"], weapon["name"], int(hunter["hp"]), int(hunter["speed"]),
-		hunter["description"] if hunter_ready else _progress.hunter_hint(selected_hunter),
+		_difficulty_detail.text = tr(_progress.difficulty_hint(selected_region, selected_difficulty))
+	_hunter_detail.text = tr("%s · 起手 %s\n生命 %d  /  移速 %d\n%s") % [
+		tr(String(hunter["name"])), tr(String(weapon["name"])), int(hunter["hp"]), int(hunter["speed"]),
+		tr(String(hunter["description"])) if hunter_ready else tr(_progress.hunter_hint(selected_hunter)),
 	]
 	_start.disabled = not (region_ready and hunter_ready and difficulty_ready)
 	if not region_ready:
-		_requirements.text = _progress.region_hint(selected_region)
+		_requirements.text = tr(_progress.region_hint(selected_region))
 	elif not hunter_ready:
-		_requirements.text = _progress.hunter_hint(selected_hunter)
+		_requirements.text = tr(_progress.hunter_hint(selected_hunter))
 	elif not difficulty_ready:
-		_requirements.text = _progress.difficulty_hint(selected_region, selected_difficulty)
+		_requirements.text = tr(_progress.difficulty_hint(selected_region, selected_difficulty))
 	else:
-		_requirements.text = "%s · %s · %d 波" % [region["name"], HuntProgress.DIFFICULTIES[selected_difficulty], region["waves"].size()]
+		_requirements.text = tr("%s · %s · %d 波") % [
+			tr(String(region["name"])), tr(HuntProgress.DIFFICULTIES[selected_difficulty]), region["waves"].size(),
+		]
 
 
 func _start_hunt() -> void:

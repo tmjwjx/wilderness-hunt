@@ -18,7 +18,7 @@ func verify() -> void:
 	var original := Combat.new()
 	original.start()
 	var v1 := original.snapshot()
-	for key in ["region_index", "difficulty_index", "run_id", "metrics", "healed_since_wave", "equipment"]:
+	for key in ["region_index", "difficulty_index", "run_id", "metrics", "damage_taken", "healed_since_wave", "equipment"]:
 		v1.erase(key)
 	v1.version = 1
 	check(Combat.is_valid_snapshot(v1), "v1 checkpoint validates")
@@ -53,10 +53,12 @@ func verify() -> void:
 			check(Catalog.is_boss(boss.kind) and boss.kind == hunt.region().boss, "regional boss")
 			var resumed := Combat.new()
 			check(resumed.restore(hunt.snapshot()) and resumed.region_index == region and resumed.difficulty_index == difficulty and resumed.run_id == hunt.run_id, "v2 resumes region, difficulty and run ID")
+			var cues: Array[StringName] = []
+			hunt.cue_played.connect(func(cue: StringName): cues.append(cue))
 			hunt.player.position = boss.position + Vector2(150.0, 0.0)
 			boss.attack_time = 0.0
 			hunt.step(0.005, Vector2.ZERO)
-			check(boss.attack_progress > 0.0, "boss readable warning")
+			check(boss.attack_progress > 0.0 and cues.count(&"boss_warning") == 1, "boss shows and sounds a warning before striking")
 			check(boss.attack_is_ground == (region != 0), "distinct boss attack")
 			check(boss.attack_lands == (region == 2), "only marsh boss leaps to ground target")
 			boss.hp = 0
@@ -77,11 +79,16 @@ func verify() -> void:
 	terrain._wave_elapsed = 6.0
 	terrain._update_hazards()
 	check(terrain.player.hp < terrain.player.max_hp, "fissure causes damage")
+	check(terrain.damage_taken.get(-1, 0) == terrain.player.max_hp - terrain.player.hp, "damage sources count health actually lost")
 	terrain.player.position = Vector2(70,70)
 	terrain._wave_elapsed = 8.0
 	terrain._update_hazards()
 	check(terrain.metrics.fissures_avoided == 0, "touched fissure not credited")
+	verify_route_approaches()
+	verify_paired_approaches()
+	verify_warning_cues()
 	verify_equipment()
+	verify_weapon_quote()
 	verify_progress()
 	print("World hunt checks: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -91,6 +98,108 @@ func check_enemy_present(hunt: Combat) -> bool:
 	var present := not hunt.enemies.is_empty()
 	check(present, "a regional boss appears on the last wave")
 	return present
+
+
+func verify_route_approaches() -> void:
+	for region in range(Catalog.REGIONS.size()):
+		var baseline := Combat.new()
+		baseline.start(0, region, 0)
+		baseline.wave = 4
+		baseline.hazards.clear()
+		baseline._prepare_hazards()
+		var baseline_rect: Rect2 = baseline.hazards[0].rect
+		var layouts: Array[Rect2] = []
+		for choice in range(2):
+			var hunt := Combat.new()
+			hunt.rng.seed = 1035
+			hunt.start(0, region, 0)
+			hunt.wave = 3
+			hunt._enter_camp()
+			check(hunt.choose_route(choice), "both approaches can be chosen")
+			var restored := Combat.new()
+			check(restored.restore(hunt.snapshot()), "route approach persists through camp restore")
+			for followup in range(2):
+				check(hunt.continue_hunt() and restored.continue_hunt(), "continue selected route")
+				var field: Rect2 = hunt.hazards[0].rect
+				check(not field.is_equal_approx(baseline_rect) and field.is_equal_approx(restored.hazards[0].rect),
+					"chosen route changes and restores terrain on both waves")
+				if followup == 0:
+					layouts.append(field)
+				for group in range(8):
+					hunt._plan_spawn()
+					restored._plan_spawn()
+					var position: Vector2 = hunt.spawns.back().position
+					var edge := spawn_edge(position, hunt.size)
+					check(edge >= 0 and (edge >= Combat.SpawnEdge.LEFT) == (choice == 0), "selected route prefers its indicated edge axis")
+					check(position.is_equal_approx(restored.spawns.back().position)
+						and hunt.spawns.back().kind == restored.spawns.back().kind, "restoring repeats seeded encounters")
+				hunt._enter_camp()
+				restored._enter_camp()
+			check(hunt.continue_hunt(), "depart after the two route waves")
+			check(hunt.hazards[0].rect.is_equal_approx(baseline_rect) and hunt._preferred_spawn_edges() == Combat.ALL_EDGES,
+				"third wave returns to the normal terrain and approach")
+		check(layouts.size() == 2 and not layouts[0].is_equal_approx(layouts[1]), "the two choices have different layouts")
+
+
+func verify_paired_approaches() -> void:
+	for difficulty in [0, 1, 2]:
+		var hunt := Combat.new()
+		hunt.rng.seed = 197
+		hunt.start(0, 0, difficulty)
+		var groups := 3 if difficulty == 2 else 4
+		for group in range(groups):
+			hunt._plan_spawn()
+		check(hunt.spawns.size() == groups + (1 if difficulty > 0 else 0), "only higher difficulties create paired squads")
+		if difficulty > 0:
+			var first := spawn_edge(hunt.spawns[-2].position, hunt.size)
+			var second := spawn_edge(hunt.spawns[-1].position, hunt.size)
+			check(first >= 0 and second >= 0 and first != second, "paired squads arrive from distinct legal edges")
+			if difficulty == 1:
+				check(second == (first ^ 1), "Hard pairs opposite edges")
+			else:
+				check((first >= Combat.SpawnEdge.LEFT) != (second >= Combat.SpawnEdge.LEFT), "Primal pairs crossing approaches")
+
+
+func spawn_edge(at: Vector2, bounds: Vector2) -> int:
+	if is_equal_approx(at.y, Combat.SPAWN_MARGIN):
+		return Combat.SpawnEdge.TOP
+	if is_equal_approx(at.y, bounds.y - Combat.SPAWN_MARGIN):
+		return Combat.SpawnEdge.BOTTOM
+	if is_equal_approx(at.x, Combat.SPAWN_MARGIN):
+		return Combat.SpawnEdge.LEFT
+	if is_equal_approx(at.x, bounds.x - Combat.SPAWN_MARGIN):
+		return Combat.SpawnEdge.RIGHT
+	return -1
+
+
+func verify_warning_cues() -> void:
+	var hunt := Combat.new()
+	hunt.start(0, 3)
+	var cues: Array[StringName] = []
+	hunt.cue_played.connect(func(cue: StringName): cues.append(cue))
+	var elite := Combat.Enemy.new(hunt.player.position + Vector2(60.0, 0.0), 25, Catalog.enemy(25))
+	hunt._start_windup(elite, Vector2.LEFT)
+	check(cues.count(&"elite_warning") == 1 and elite.attack_progress > 0, "elite heavy strike has its own early cue")
+	var fissure: Rect2 = hunt.hazards[0].rect
+	hunt.player.position = Vector2(70.0, 70.0)
+	hunt._wave_elapsed = 4.7
+	hunt._update_hazards()
+	check(hunt.hazards[0].warning and not hunt.hazards[0].active and cues.count(&"fissure_warning") == 1,
+		"fissure sounds once while still safe")
+	hunt._wave_elapsed = 5.7
+	hunt._update_hazards()
+	hunt._wave_elapsed = 7.8
+	hunt._update_hazards()
+	check(hunt.metrics.fissures_avoided == 0, "watching a remote eruption does not count as a dodge")
+	hunt.player.position = fissure.get_center()
+	hunt._wave_elapsed = 16.7
+	hunt._update_hazards()
+	hunt.player.position = Vector2(70.0, 70.0)
+	hunt._wave_elapsed = 17.7
+	hunt._update_hazards()
+	hunt._wave_elapsed = 19.8
+	hunt._update_hazards()
+	check(hunt.metrics.fissures_avoided == 1, "leaving a warned fissure before activation counts once")
 
 
 func verify_equipment() -> void:
@@ -117,9 +226,27 @@ func verify_equipment() -> void:
 	var saved := hunt.snapshot()
 	var copy := Combat.new()
 	check(copy.restore(saved) and copy.snapshot() == saved and copy.refresh_price() < 0, "commerce state survives checkpoint")
+	hunt.damage_taken[Catalog.EnemyKind.BOAR] = 20
+	hunt._write_checkpoint()
+	check(copy.restore(hunt.snapshot()) and copy.damage_taken.get(Catalog.EnemyKind.BOAR, 0) == 20, "damage totals survive checkpoint")
 	var broken := saved.duplicate(true)
 	broken.equipment.levels[0] = 0
 	check(not copy.restore(broken), "occupied slot cannot have zero level")
+
+
+func verify_weapon_quote() -> void:
+	var hunt := Combat.new()
+	hunt.start()
+	hunt._enter_camp()
+	hunt.weapons.fill("sling")
+	hunt.weapon_levels.fill(1)
+	hunt.owned_items.assign(["exchange_bones", "bone_clip"])
+	hunt._rebuild_stats()
+	hunt.materials = 30
+	var quote := hunt.weapon_purchase_cost(1, 2)
+	check(hunt.weapon_purchase_cost(1, -1) == -1 and quote == 1, "replacement quote validates slot and combines capped rebates")
+	check(hunt.buy_offer(1, 2) and hunt.materials == 30 - quote and hunt.weapons[2] == "axe",
+		"replacement deducts precisely the displayed cost")
 
 
 func verify_progress() -> void:

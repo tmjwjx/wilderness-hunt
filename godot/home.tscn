@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/home.gd" id="script"]
+[ext_resource type="Script" path="res://scripts/hunt_journal.gd" id="journal"]
 
 [ext_resource type="Texture2D" path="res://assets/camp-illustration.png" id="art"]
 
@@ -163,6 +164,9 @@ width = 512
 height = 1
 fill_to = Vector2(1, 0)
 
+[sub_resource type="ButtonGroup" id="language_group"]
+allow_unpress = false
+
 [sub_resource type="ButtonGroup" id="display_group"]
 allow_unpress = false
 
@@ -289,8 +293,18 @@ custom_minimum_size = Vector2(286, 46)
 size_flags_horizontal = 0
 theme_type_variation = &""
 alignment = 0
-focus_neighbor_bottom = NodePath("../OpenSettings")
+focus_neighbor_bottom = NodePath("../OpenJournal")
 focus_neighbor_top = NodePath("../Start")
+
+[node name="OpenJournal" type="Button" parent="Menu"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "狩猎图鉴"
+custom_minimum_size = Vector2(286, 46)
+size_flags_horizontal = 0
+alignment = 0
+focus_neighbor_bottom = NodePath("../OpenSettings")
+focus_neighbor_top = NodePath("../OpenGuide")
 
 [node name="OpenSettings" type="Button" parent="Menu"]
 unique_name_in_owner = true
@@ -301,7 +315,7 @@ size_flags_horizontal = 0
 theme_type_variation = &""
 alignment = 0
 focus_neighbor_bottom = NodePath("../Quit")
-focus_neighbor_top = NodePath("../OpenGuide")
+focus_neighbor_top = NodePath("../OpenJournal")
 
 [node name="Quit" type="Button" parent="Menu"]
 unique_name_in_owner = true
@@ -351,7 +365,7 @@ offset_top = 38.0
 offset_bottom = -38.0
 alignment = 1
 visible = false
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 
 [node name="Heading" type="Label" parent="Settings"]
 layout_mode = 2
@@ -359,11 +373,6 @@ text = "设置"
 theme_override_fonts/font = SubResource("title")
 theme_override_font_sizes/font_size = 50
 theme_override_colors/font_color = Color(1.0000, 0.8980, 0.7020, 1.0000)
-
-[node name="Space12" type="Control" parent="Settings"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 12)
-mouse_filter = 2
 
 [node name="VolumeHeader" type="HBoxContainer" parent="Settings"]
 layout_mode = 2
@@ -393,10 +402,33 @@ step = 5.0
 value = 100.0
 accessibility_name = "音效音量"
 
-[node name="Space14" type="Control" parent="Settings"]
+[node name="MusicHeader" type="HBoxContainer" parent="Settings"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 14)
-mouse_filter = 2
+
+[node name="MusicLabel" type="Label" parent="Settings/MusicHeader"]
+layout_mode = 2
+text = "音乐音量"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+size_flags_horizontal = 3
+
+[node name="MusicVolumeValue" type="Label" parent="Settings/MusicHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "45%"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.9059, 0.7373, 0.5216, 1.0000)
+
+[node name="MusicVolume" type="HSlider" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 34)
+max_value = 100.0
+step = 5.0
+value = 45.0
+accessibility_name = "音乐音量"
 
 [node name="DisplayLabel" type="Label" parent="Settings"]
 layout_mode = 2
@@ -433,10 +465,43 @@ toggle_mode = true
 button_pressed = false
 button_group = SubResource("display_group")
 
-[node name="Space15" type="Control" parent="Settings"]
+[node name="ScreenShake" type="Button" parent="Settings"]
+unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(0, 15)
-mouse_filter = 2
+text = "屏幕震动 · 开启"
+custom_minimum_size = Vector2(230, 38)
+size_flags_horizontal = 0
+toggle_mode = true
+button_pressed = true
+alignment = 0
+
+[node name="LanguageLabel" type="Label" parent="Settings"]
+layout_mode = 2
+text = "语言 / Language"
+theme_override_fonts/font = SubResource("bold")
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_color = Color(0.9451, 0.8588, 0.7176, 1.0000)
+
+[node name="Languages" type="HBoxContainer" parent="Settings"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Chinese" type="Button" parent="Settings/Languages"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "简体中文"
+custom_minimum_size = Vector2(110, 40)
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("language_group")
+
+[node name="English" type="Button" parent="Settings/Languages"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "English"
+custom_minimum_size = Vector2(110, 40)
+toggle_mode = true
+button_group = SubResource("language_group")
 
 [node name="SettingsBack" type="Button" parent="Settings"]
 unique_name_in_owner = true
@@ -491,6 +556,7 @@ theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
 
 [node name="Detail" type="Label" parent="Guide/Rule1"]
 layout_mode = 2
+autowrap_mode = 3
 text = "WASD 或方向键移动，绕开兽群。"
 theme_override_fonts/font = SubResource("body")
 theme_override_font_sizes/font_size = 17
@@ -509,6 +575,7 @@ theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
 
 [node name="Detail" type="Label" parent="Guide/Rule2"]
 layout_mode = 2
+autowrap_mode = 3
 text = "野兽进入射程时，武器会自动出手。"
 theme_override_fonts/font = SubResource("body")
 theme_override_font_sizes/font_size = 17
@@ -527,6 +594,7 @@ theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
 
 [node name="Detail" type="Label" parent="Guide/Rule3"]
 layout_mode = 2
+autowrap_mode = 3
 text = "击倒野兽会掉落材料。波间购买装备，并沿兽迹选路。"
 theme_override_fonts/font = SubResource("body")
 theme_override_font_sizes/font_size = 17
@@ -545,6 +613,7 @@ theme_override_colors/font_color = Color(0.9373, 0.7647, 0.5294, 1.0000)
 
 [node name="Detail" type="Label" parent="Guide/Rule4"]
 layout_mode = 2
+autowrap_mode = 3
 text = "按 Esc 或 P 暂停战斗。"
 theme_override_fonts/font = SubResource("body")
 theme_override_font_sizes/font_size = 17
@@ -563,3 +632,14 @@ custom_minimum_size = Vector2(150, 46)
 size_flags_horizontal = 0
 theme_type_variation = &""
 alignment = 0
+
+[node name="Journal" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = 78.0
+offset_right = 770.0
+offset_top = 46.0
+offset_bottom = -46.0
+script = ExtResource("journal")

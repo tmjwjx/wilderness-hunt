@@ -12,6 +12,15 @@ const HUNTER_CLOTHES := [
 	Color("806d86"), Color("a95e3c"), Color("776154"), Color("897a48"),
 ]
 const SWING_LIFETIME := 0.24
+const SHAKE_LIFETIME := 0.16
+const ATLAS_PATH := "res://assets/arena-sprites.png"
+const ATLAS_SCALE := 1.5
+const ATLAS_COLUMNS := 8
+const ATLAS_CELL := Vector2(208, 160)
+const HUNTER_FRAME := Vector2(82, 88)
+const MATERIAL_FRAME := Vector2(34, 32)
+const PEBBLE_FRAME := Vector2(44, 22)
+const SPARK_FRAME := Vector2(10, 10)
 
 
 class Spark:
@@ -51,13 +60,21 @@ var _swings: Array[Swing] = []
 var _rng := RandomNumberGenerator.new()
 var _scale := 1.0
 var _sprite := Transform2D.IDENTITY
+var _screen_shake := true
+var _shake_left := 0.0
+var _shake_offset := Vector2.ZERO
+var _atlas: Texture2D
 
 
 func attach(round: Combat) -> void:
 	game = round
+	if ResourceLoader.exists(ATLAS_PATH):
+		_atlas = load(ATLAS_PATH) as Texture2D
+		if _atlas != null and _atlas.get_size() != Vector2(atlas_size()):
+			_atlas = null
 	game.impact.connect(_on_impact)
 	game.melee_swing.connect(_on_swing)
-	game.phase_changed.connect(queue_redraw)
+	game.phase_changed.connect(_on_phase_changed)
 	resized.connect(_sync_size)
 	_sync_size()
 
@@ -65,11 +82,35 @@ func attach(round: Combat) -> void:
 func reset_effects() -> void:
 	_sparks.clear()
 	_swings.clear()
+	_reset_shake()
+
+
+func set_screen_shake(enabled: bool) -> void:
+	_screen_shake = enabled
+	if not enabled:
+		_reset_shake()
+		queue_redraw()
+
+
+func _reset_shake() -> void:
+	_shake_left = 0.0
+	_shake_offset = Vector2.ZERO
+
+
+func _on_phase_changed() -> void:
+	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
+		_reset_shake()
+	queue_redraw()
 
 
 func tick(delta: float) -> void:
 	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
 		return
+	if _shake_left > 0.0:
+		_shake_left = maxf(0.0, _shake_left - delta)
+		var remaining := _shake_left / SHAKE_LIFETIME
+		var phase := (1.0 - remaining) * TAU * 2.5
+		_shake_offset = Vector2(cos(phase) * 3.5, sin(phase) * 2.0) * remaining * remaining
 	for index in range(_sparks.size() - 1, -1, -1):
 		var spark := _sparks[index]
 		spark.left -= delta
@@ -92,6 +133,8 @@ func _sync_size() -> void:
 
 
 func _on_impact(at: Vector2, kind: int, burst: bool) -> void:
+	if _screen_shake and (kind == -1 or (burst and kind == int(game.region().boss))):
+		_shake_left = SHAKE_LIFETIME
 	var color := BONE
 	if kind >= 0 and burst:
 		color = Catalog.enemy(kind).get("color", BONE)
@@ -119,7 +162,11 @@ func _draw() -> void:
 			var thorn := direction * zone.radius * 0.7
 			draw_line(thorn, thorn + Vector2(2.0, -6.0), Color("596434c8"), 1.0, true)
 	for drop in game.drops:
-		_draw_material(drop.position, drop.amount)
+		if _atlas == null:
+			_draw_material(drop.position, drop.amount)
+		else:
+			_place(drop.position, 1.25 if drop.amount > 1 else 1.0)
+			_draw_sprite(material_cell(), MATERIAL_FRAME)
 	for marker in game.spawns:
 		var radius: float = float(Catalog.enemy(marker.kind)["radius"]) + 7.0 + marker.left * 13.0
 		_draw_dust(marker.position, radius, 0.62 - marker.left * 0.49)
@@ -127,18 +174,34 @@ func _draw() -> void:
 		if enemy.attack_progress > 0.0:
 			_draw_warning(enemy)
 	for enemy in game.enemies:
-		_draw_beast(enemy.position, enemy.kind, Vector2.from_angle(enemy.angle).x, 1.0, enemy.hit > 0.0)
+		var facing := cos(enemy.angle)
+		if _atlas == null:
+			_draw_beast(enemy.position, enemy.kind, facing, 1.0, enemy.hit > 0.0)
+		else:
+			_place(enemy.position, 1.0, facing < 0.0)
+			_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind))
 		if enemy.vulnerable:
 			_place(enemy.position)
 			draw_arc(Vector2.ZERO, enemy.radius + 11.0, 0.0, TAU, 44, Color("fff1b8"), 3.0, true)
 	for projectile in game.projectiles:
-		_draw_pebble(projectile.position, projectile.velocity.angle())
+		if _atlas == null:
+			_draw_pebble(projectile.position, projectile.velocity.angle())
+		else:
+			_place(projectile.position, 1.0, false, projectile.velocity.angle())
+			_draw_sprite(material_cell() + 1, PEBBLE_FRAME)
 	for swing in _swings:
 		_draw_swing(swing)
 
 	var hunter := game.player
 	if hunter.hp > 0:
-		_draw_hunter(hunter.position, cos(hunter.angle), 1.05, hunter.invincible > 0.56)
+		var bob := sin(hunter.position.x * 0.065 + hunter.position.y * 0.055) * 0.85
+		var position := hunter.position + Vector2(0, bob)
+		var facing := cos(hunter.angle)
+		if _atlas == null:
+			_draw_hunter(position, facing, 1.05, hunter.invincible > 0.56)
+		else:
+			_place(position, 1.05, facing < 0.0)
+			_draw_sprite(hunter_cell(game.selected_hunter, hunter.invincible > 0.56), HUNTER_FRAME)
 		if hunter.invincible > 0.0:
 			_place(hunter.position)
 			draw_arc(Vector2.ZERO, 25.0, 0.0, TAU, 40, Color("fff0ba9f"), 2.0, true)
@@ -147,7 +210,49 @@ func _draw() -> void:
 	for spark in _sparks:
 		var color := spark.color
 		color.a = spark.left / spark.life
-		draw_circle(spark.position, 2.3 * color.a, color, true, -1.0, true)
+		if _atlas == null:
+			draw_circle(spark.position, 2.3 * color.a, color, true, -1.0, true)
+		else:
+			_place(spark.position, color.a)
+			_draw_sprite(material_cell() + 2, SPARK_FRAME, color)
+
+
+static func atlas_size() -> Vector2i:
+	var rows := ceili(float(material_cell() + 4) / ATLAS_COLUMNS)
+	return Vector2i(ATLAS_CELL * ATLAS_SCALE * Vector2(ATLAS_COLUMNS, rows))
+
+
+static func atlas_center(index: int) -> Vector2:
+	@warning_ignore("integer_division")
+	var tile := Vector2(index % ATLAS_COLUMNS, index / ATLAS_COLUMNS)
+	return (tile + Vector2(0.5, 0.5)) * ATLAS_CELL
+
+
+static func beast_cell(kind: int, hit: bool) -> int:
+	return kind * 2 + int(hit)
+
+
+static func hunter_cell(hunter: int, hit: bool) -> int:
+	return (Catalog.enemy_count() + hunter) * 2 + int(hit)
+
+
+static func material_cell() -> int:
+	return (Catalog.enemy_count() + Catalog.HUNTERS.size()) * 2
+
+
+static func beast_frame(kind: int) -> Vector2:
+	match int(Catalog.enemy(kind).get("art", kind)):
+		Catalog.EnemyKind.BOSS: return Vector2(204, 148)
+		Catalog.EnemyKind.ELITE_HORNBACK: return Vector2(108, 80)
+		Catalog.EnemyKind.ELITE_BOAR: return Vector2(94, 70)
+		Catalog.EnemyKind.HORNBACK: return Vector2(78, 60)
+		Catalog.EnemyKind.MOUSE: return Vector2(50, 34)
+		_: return Vector2(68, 52)
+
+
+func _draw_sprite(index: int, frame: Vector2, modulate_color := Color.WHITE) -> void:
+	var source := Rect2((atlas_center(index) - frame * 0.5) * ATLAS_SCALE, frame * ATLAS_SCALE)
+	draw_texture_rect_region(_atlas, Rect2(-frame * 0.5, frame), source, modulate_color)
 
 
 func _draw_material(at: Vector2, amount: int) -> void:
@@ -267,7 +372,7 @@ func _fan(radius: float, arc: float) -> PackedVector2Array:
 
 func _place(at: Vector2, factor := 1.0, flip := false, angle := 0.0) -> void:
 	var stretch := Vector2(-1.0 if flip else 1.0, 1.0)
-	_sprite = Transform2D(angle, stretch * _scale * factor, 0.0, at * _scale)
+	_sprite = Transform2D(angle, stretch * _scale * factor, 0.0, (at + _shake_offset) * _scale)
 	draw_set_transform_matrix(_sprite)
 
 
@@ -292,8 +397,7 @@ func _shape(vertices: PackedVector2Array, fill: Color, stroke := 2.0) -> void:
 
 
 func _draw_hunter(at: Vector2, facing: float, factor: float, damaged := false) -> void:
-	var bob := sin(at.x * 0.065 + at.y * 0.055) * 0.85
-	_place(at + Vector2(0, bob), factor, facing < 0.0)
+	_place(at, factor, facing < 0.0)
 	_oval(Vector2(0, 14), Vector2(22, 8), SHADOW)
 	_oval(Vector2(-9, 15), Vector2(5.5, 7.4), Color("a6633e"), 1.8)
 	_oval(Vector2(9, 15), Vector2(5.5, 7.4), Color("a6633e"), 1.8)

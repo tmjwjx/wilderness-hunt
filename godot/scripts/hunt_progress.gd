@@ -5,6 +5,7 @@ const Combat = preload("res://scripts/combat.gd")
 const Store = preload("res://scripts/run_store.gd")
 const VERSION := 1
 const TRACKED_RUNS := 96
+const JOURNAL_RUNS := 24
 const STARTING_HUNTERS := 3
 const DIFFICULTIES := ["普通", "苛猎", "洪荒"]
 
@@ -18,10 +19,21 @@ var _hunters: Dictionary[String, bool] = {}
 var _recent: Array[String] = []
 var _marsh_recoveries := 0
 var _best_waves: Dictionary[String, int] = {}
+var _beasts: Dictionary[String, bool] = {}
+var _weapons: Dictionary[String, bool] = {}
+var _journal: Array[Dictionary] = []
+var _discoveries_pending := false
 
 
 func load_from(path: String) -> void:
 	_path = path
+	var file := ConfigFile.new()
+	if file.load(path) != OK or file.get_value("progress", "version", 0) != VERSION:
+		file.clear()
+	_load_values(file)
+
+
+func _load_values(file: ConfigFile) -> void:
 	run_count = 0
 	clear_count = 0
 	_marsh_recoveries = 0
@@ -29,11 +41,11 @@ func load_from(path: String) -> void:
 	_hunters.clear()
 	_recent.clear()
 	_best_waves.clear()
+	_beasts.clear()
+	_weapons.clear()
+	_journal.clear()
+	_discoveries_pending = false
 	last_save_error = OK
-
-	var file := ConfigFile.new()
-	if file.load(path) != OK or file.get_value("progress", "version", 0) != VERSION:
-		return
 
 	run_count = _counter(file.get_value("progress", "runs", 0))
 	clear_count = mini(run_count, _counter(file.get_value("progress", "clears", 0)))
@@ -43,15 +55,17 @@ func load_from(path: String) -> void:
 	for region in range(Catalog.REGIONS.size()):
 		for difficulty in range(DIFFICULTIES.size()):
 			var key := _clear_key(region, difficulty)
+			var wave_count := int(Catalog.REGIONS[region].waves.size())
 			if clears is Dictionary and clears.get(key, false) == true:
 				_clears[key] = true
-			if best_waves is Dictionary:
-				_best_waves[key] = mini(Catalog.REGIONS[region].waves.size(), _counter(best_waves.get(key, 0)))
+				_best_waves[key] = wave_count
+			elif best_waves is Dictionary:
+				_best_waves[key] = mini(wave_count, _counter(best_waves.get(key, 0)))
 
 	var hunters: Variant = file.get_value("progress", "unlocked_hunters", {})
 	if hunters is Dictionary:
-		for hunter in Catalog.HUNTERS:
-			var id := String(hunter.id)
+		for index in range(STARTING_HUNTERS, Catalog.HUNTERS.size()):
+			var id := String(Catalog.HUNTERS[index].id)
 			if hunters.get(id, false) == true:
 				_hunters[id] = true
 
@@ -61,14 +75,93 @@ func load_from(path: String) -> void:
 			if value is String and not value.is_empty() and value.length() <= 160:
 				_recent.append(value)
 
+	_merge_discoveries(file)
+	var history: Variant = file.get_value("journal", "hunts", [])
+	if history is Array:
+		for entry in history.slice(-JOURNAL_RUNS):
+			if _valid_journal_entry(entry):
+				_journal.append(entry)
+
+
+func discover_beast(id: String) -> void:
+	if not _beasts.has(id):
+		_beasts[id] = true
+		_discoveries_pending = true
+
+
+func discover_weapons(ids: Array[String]) -> void:
+	for id in ids:
+		if not id.is_empty() and not _weapons.has(id):
+			_weapons[id] = true
+			_discoveries_pending = true
+
+
+func flush_discoveries() -> void:
+	if not _discoveries_pending or _path.is_empty():
+		return
+	var file := ConfigFile.new()
+	var error := file.load(_path)
+	if error == ERR_FILE_NOT_FOUND:
+		file.set_value("progress", "version", VERSION)
+	elif error != OK or file.get_value("progress", "version", 0) != VERSION:
+		push_warning("Could not load journal discoveries for save: %s" % _path)
+		return
+	_merge_discoveries(file)
+	_write_discoveries(file)
+	error = Store.write_config(_path, file)
+	if error == OK:
+		_discoveries_pending = false
+	else:
+		push_warning("Could not save journal discoveries: %s" % error_string(error))
+
+
+func has_beast(id: String) -> bool:
+	return _beasts.has(id)
+
+
+func has_weapon(id: String) -> bool:
+	return _weapons.has(id)
+
+
+func recent_hunts() -> Array[Dictionary]:
+	var hunts := _journal.duplicate(true)
+	hunts.reverse()
+	return hunts
+
+
+func unlocked_hunter_count() -> int:
+	return STARTING_HUNTERS + _hunters.size()
+
+
+static func _valid_journal_entry(entry: Variant) -> bool:
+	if not entry is Dictionary:
+		return false
+	var region: Variant = entry.get("region")
+	var hunter: Variant = entry.get("hunter")
+	var difficulty: Variant = entry.get("difficulty")
+	var wave: Variant = entry.get("wave")
+	var kills: Variant = entry.get("kills")
+	if not region is String or not hunter is String or not difficulty is int or not wave is int or not kills is int or not entry.get("won") is bool:
+		return false
+	if difficulty < 0 or difficulty >= DIFFICULTIES.size() or kills < 0 or not Catalog.HUNTERS.any(func(known: Dictionary): return known.id == hunter):
+		return false
+	for known in Catalog.REGIONS:
+		if known.id == region:
+			return wave >= 1 and wave <= known.waves.size()
+	return false
+
 
 func record_result(game: Combat) -> PackedStringArray:
 	var unlocks := PackedStringArray()
 	if game.phase not in [Combat.Phase.WON, Combat.Phase.LOST] or game.run_id.is_empty():
 		return unlocks
+	if last_save_error == OK:
+		_sync_saved_profile()
 	if _recent.has(game.run_id):
 		if last_save_error != OK:
 			_save()
+		else:
+			flush_discoveries()
 		return unlocks
 
 	var region := game.region_index
@@ -80,14 +173,24 @@ func record_result(game: Combat) -> PackedStringArray:
 	_recent.append(game.run_id)
 	if _recent.size() > TRACKED_RUNS:
 		_recent.pop_front()
+	_journal.append({
+		"region": Catalog.REGIONS[region].id,
+		"hunter": Catalog.HUNTERS[game.selected_hunter].id,
+		"difficulty": difficulty,
+		"wave": game.wave + 1,
+		"kills": game.kills,
+		"won": won,
+	})
+	if _journal.size() > JOURNAL_RUNS:
+		_journal.pop_front()
 	_best_waves[key] = maxi(best_wave(region, difficulty), game.wave + 1)
 	if won:
 		clear_count += 1
 		_clears[key] = true
 	if first_clear and difficulty == 0 and region + 1 < Catalog.REGIONS.size():
-		unlocks.append("%s猎场" % Catalog.REGIONS[region + 1].name)
+		unlocks.append(tr("%s猎场") % tr(String(Catalog.REGIONS[region + 1].name)))
 	if first_clear and difficulty + 1 < DIFFICULTIES.size():
-		unlocks.append("%s · %s" % [Catalog.REGIONS[region].name, DIFFICULTIES[difficulty + 1]])
+		unlocks.append(tr("%s · %s") % [tr(String(Catalog.REGIONS[region].name)), tr(DIFFICULTIES[difficulty + 1])])
 	if region == 2:
 		_marsh_recoveries += _counter(game.metrics.get("heals_survived", 0))
 
@@ -110,7 +213,7 @@ func _unlock_if(index: int, condition: bool, unlocks: PackedStringArray) -> void
 		return
 	var hunter: Dictionary = Catalog.HUNTERS[index]
 	_hunters[String(hunter.id)] = true
-	unlocks.append(String(hunter.name))
+	unlocks.append(tr(String(hunter.name)))
 
 
 func hunter_available(index: int) -> bool:
@@ -122,15 +225,15 @@ func hunter_available(index: int) -> bool:
 
 func hunter_hint(index: int) -> String:
 	match index:
-		3: return "首次通关普通旱谷"
-		4: return "在旱谷单局用石斧击倒 60 只野兽"
-		5: return "首次通关普通密林"
-		6: return "在密林击倒两种精英，并完成第 12 波"
-		7: return "首次通关普通泥沼"
-		8: return "在泥沼补给后打完下一波，累计完成 3 次"
-		9: return "首次通关普通火山"
-		10: return "在火山单局躲开 8 次裂隙喷发并通关"
-		11: return "通关任一猎场的苛猎难度"
+		3: return tr("首次通关普通旱谷")
+		4: return tr("在旱谷单局用石斧击倒 60 只野兽")
+		5: return tr("首次通关普通密林")
+		6: return tr("在密林击倒两种精英，并完成第 12 波")
+		7: return tr("首次通关普通泥沼")
+		8: return tr("在泥沼补给后打完下一波，累计完成 3 次")
+		9: return tr("首次通关普通火山")
+		10: return tr("在火山单局躲开 8 次裂隙喷发并通关")
+		11: return tr("通关任一猎场的苛猎难度")
 	return ""
 
 
@@ -141,7 +244,7 @@ func region_available(index: int) -> bool:
 func region_hint(index: int) -> String:
 	if index <= 0 or index >= Catalog.REGIONS.size():
 		return ""
-	return "通关普通%s后开放" % Catalog.REGIONS[index - 1].name
+	return tr("通关普通%s后开放") % tr(String(Catalog.REGIONS[index - 1].name))
 
 
 func difficulty_available(region: int, difficulty: int) -> bool:
@@ -156,7 +259,7 @@ func difficulty_hint(region: int, difficulty: int) -> String:
 		return region_hint(region)
 	if difficulty <= 0 or difficulty >= DIFFICULTIES.size():
 		return ""
-	return "通关本猎场的%s难度后开放" % DIFFICULTIES[difficulty - 1]
+	return tr("通关本猎场的%s难度后开放") % tr(DIFFICULTIES[difficulty - 1])
 
 
 func has_cleared(region: int, difficulty: int) -> bool:
@@ -168,6 +271,38 @@ func has_cleared(region: int, difficulty: int) -> bool:
 
 func best_wave(region: int, difficulty: int) -> int:
 	return _best_waves.get(_clear_key(region, difficulty), 0)
+
+
+func _sync_saved_profile() -> void:
+	var file := ConfigFile.new()
+	if _path.is_empty() or file.load(_path) != OK or file.get_value("progress", "version", 0) != VERSION:
+		return
+	var pending := _discoveries_pending
+	var beasts := _beasts.duplicate()
+	var weapons := _weapons.duplicate()
+	_load_values(file)
+	_beasts.merge(beasts)
+	_weapons.merge(weapons)
+	_discoveries_pending = pending
+
+
+func _merge_discoveries(file: ConfigFile) -> void:
+	var beasts: Variant = file.get_value("journal", "beasts", {})
+	if beasts is Dictionary:
+		for index in range(Catalog.enemy_count()):
+			var id := String(Catalog.enemy(index).id)
+			if beasts.get(id) == true:
+				_beasts[id] = true
+	var weapons: Variant = file.get_value("journal", "weapons", {})
+	if weapons is Dictionary:
+		for id: String in Catalog.WEAPONS:
+			if weapons.get(id) == true:
+				_weapons[id] = true
+
+
+func _write_discoveries(file: ConfigFile) -> void:
+	file.set_value("journal", "beasts", _beasts)
+	file.set_value("journal", "weapons", _weapons)
 
 
 func _save() -> void:
@@ -182,7 +317,11 @@ func _save() -> void:
 	file.set_value("progress", "recent_runs", _recent)
 	file.set_value("progress", "marsh_recoveries", _marsh_recoveries)
 	file.set_value("progress", "best_waves", _best_waves)
+	_write_discoveries(file)
+	file.set_value("journal", "hunts", _journal)
 	last_save_error = Store.write_config(_path, file)
+	if last_save_error == OK:
+		_discoveries_pending = false
 
 
 static func _clear_key(region: int, difficulty: int) -> String:

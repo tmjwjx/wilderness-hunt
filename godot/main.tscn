@@ -597,12 +597,34 @@ custom_minimum_size = Vector2(170, 49)
 theme_type_variation = &"PrimaryButton"
 text = "继续狩猎"
 
+[node name="PauseGuide" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 42)
+text = "操作与提示"
+
 [node name="SaveReturn" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(205, 42)
 text = "返回营地 · 保留进度"
+
+[node name="PausePersistHint" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+layout_mode = 2
+custom_minimum_size = Vector2(530, 0)
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+autowrap_mode = 3
+text = "保存并离开后，下次继续会从本波开头恢复。"
+
+[node name="SaveQuit" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(205, 42)
+text = "保存并退出"
 
 [node name="PauseStatus" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Body"]
 unique_name_in_owner = true
@@ -658,6 +680,16 @@ theme_override_font_sizes/font_size = 16
 text = ""
 horizontal_alignment = 1
 
+[node name="ResultDamage" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(640, 0)
+autowrap_mode = 3
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+theme_override_font_sizes/font_size = 15
+
 [node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
 unique_name_in_owner = true
 visible = false
@@ -691,12 +723,97 @@ custom_minimum_size = Vector2(170, 49)
 theme_type_variation = &"PrimaryButton"
 text = "再来一局"
 
+[node name="ChooseHunter" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 42)
+text = "换一位猎人"
+
 [node name="ReturnHome" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 42)
 text = "返回营地"
+
+[node name="HuntGuide" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.15, 0.093, 0.054, 0.93)
+visible = false
+
+[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Content" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(690, 0)
+theme_override_constants/separation = 14
+
+[node name="HuntGuideTitle" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_fonts/font = SubResource("display")
+theme_override_font_sizes/font_size = 38
+theme_override_colors/font_color = Color(1, 0.92, 0.70, 1)
+text = "初次狩猎"
+
+[node name="GuideMove" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+autowrap_mode = 3
+text = "移动 · WASD、方向键或手柄左摇杆。"
+
+[node name="GuideAttack" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+autowrap_mode = 3
+text = "攻击 · 野兽进入武器射程后会自动出手。"
+
+[node name="GuideWarnings" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+autowrap_mode = 3
+text = "预警 · 地面箭头、圆圈或亮纹标出危险位置，提前走开。"
+
+[node name="GuideMaterials" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+autowrap_mode = 3
+text = "材料 · 经过掉落处即可拾取，波间回营地买装备。"
+
+[node name="Actions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="GuideAction" type="Button" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(170, 44)
+theme_type_variation = &"PrimaryButton"
+text = "继续狩猎"
+
+[node name="GuideSkip" type="Button" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Content/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(100, 42)
+text = "跳过"
 
 [node name="Footer" type="HBoxContainer" parent="Shell/Stack"]
 layout_mode = 2

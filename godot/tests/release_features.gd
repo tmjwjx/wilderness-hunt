@@ -1,0 +1,189 @@
+extends SceneTree
+
+const Scene = preload("res://main.tscn")
+const Combat = preload("res://scripts/combat.gd")
+const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Progress = preload("res://scripts/hunt_progress.gd")
+const Store = preload("res://scripts/run_store.gd")
+
+var _failures := 0
+
+
+func _initialize() -> void:
+	_verify.call_deferred()
+
+
+func _verify() -> void:
+	var scene = Scene.instantiate()
+	var test_path := "user://release-test-%d" % OS.get_process_id()
+	scene.hunt_path = test_path + "-hunt.cfg"
+	scene.profile_path = test_path + "-profile.cfg"
+	scene.score_path = test_path + "-score.cfg"
+	scene.preferences_path = test_path + "-settings.cfg"
+	scene.tutorial_path = test_path + "-tutorial.cfg"
+
+	var old_profile := ConfigFile.new()
+	old_profile.set_value("progress", "version", Progress.VERSION)
+	old_profile.set_value("progress", "runs", 3)
+	old_profile.set_value("progress", "clears", 1)
+	old_profile.set_value("progress", "cleared_routes", {"dry_valley:0": true})
+	_check(Store.write_config(scene.profile_path, old_profile) == OK, "writes old profile fixture")
+
+	root.add_child(scene)
+	scene.set_physics_process(false)
+	await process_frame
+	var home: Control = scene.home
+	var journal = home.get_node("%Journal")
+	var older_view := Progress.new()
+	older_view.load_from(scene.profile_path)
+	_check(scene.progress.run_count == 3 and scene.progress.has_cleared(0, 0), "loads progress without journal")
+	_check(scene.progress.best_wave(0, 0) == scene.game.wave_count(), "old clear without recorded wave retains the final wave")
+	_check(TranslationServer.get_locale() == "zh_CN", "Chinese is the initial locale")
+	_check(scene.sound_bank._music.playing and scene.sound_bank._music_source.resource_path.ends_with("camp.wav"), "camp music begins on the home screen")
+
+	home.get_node("%OpenSettings").pressed.emit()
+	home.get_node("%English").pressed.emit()
+	_check(TranslationServer.get_locale() == "en", "language button activates English")
+	_check(home.get_node("%CampBest").text.begins_with("Best Kills"), "dynamic home text switches to English")
+	_verify_catalog()
+	home.get_node("%MusicVolume").value = 0
+	_check(not scene.sound_bank._music.playing and scene.sound_bank._volume > 0, "muting music leaves sound effects audible")
+	home.get_node("%MusicVolume").value = 25
+	home.get_node("%Volume").value = 0
+	_check(scene.sound_bank._music.playing and scene.sound_bank._volume == 0, "muting effects leaves music audible")
+	home.get_node("%ScreenShake").grab_focus()
+	_press_joy(JOY_BUTTON_A)
+	var settings := ConfigFile.new()
+	_check(settings.load(scene.preferences_path) == OK, "saved settings reopen")
+	_check(
+		settings.get_value("locale", "language", "") == "en"
+		and settings.get_value("audio", "music_volume", 0) == 25
+		and settings.get_value("audio", "volume", 100) == 0
+		and settings.get_value("display", "screen_shake", true) == false,
+		"locale, volume settings, and shake are independently persisted"
+	)
+	home.get_node("%SettingsBack").pressed.emit()
+	home.get_node("%OpenJournal").pressed.emit()
+	_check(journal.visible and journal._tabs[0].has_focus(), "journal opens and focuses beast tab")
+	_check(journal._list.item_count == 1 and journal._list.get_item_text(0) == "No Beasts Seen Yet", "new journal shows undiscovered beasts")
+	_press_joy(JOY_BUTTON_B)
+	_check(not journal.visible and home.get_node("%OpenJournal").has_focus(), "controller returns to the journal entry button")
+
+	scene._start_game()
+	var music: AudioStreamWAV = scene.sound_bank._music.stream
+	_check(
+		scene.sound_bank._music.playing
+		and scene.sound_bank._music_source.resource_path.ends_with("dry_valley.wav")
+		and music.loop_mode == AudioStreamWAV.LOOP_FORWARD
+		and music.loop_end == roundi(music.get_length() * music.mix_rate),
+		"battle starts a full-length loop for the chosen ground"
+	)
+	scene.game.toggle_pause()
+	_check(scene.sound_bank._music.stream == music, "pausing preserves the battle track")
+	scene.game.toggle_pause()
+	_check(scene.progress.has_weapon("sling"), "starter weapon is recorded through the start checkpoint")
+	var position: Vector2 = scene.game.player.position
+	scene.game.impact.emit(position, -1, true)
+	scene.arena.tick(0.02)
+	_check(scene.arena._shake_offset.is_zero_approx(), "shake setting blocks impact movement")
+	scene.arena.set_screen_shake(true)
+	scene.game.impact.emit(position, -1, true)
+	scene.arena.tick(0.02)
+	_check(not scene.arena._shake_offset.is_zero_approx() and scene.game.player.position == position, "shake moves the drawing only")
+	scene.arena.tick(0.2)
+	_check(scene.arena._shake_offset.is_zero_approx(), "shake returns to rest")
+
+	for frame in range(90):
+		scene.game.step(1.0 / 60.0, Vector2.ZERO)
+	_check(scene.progress.has_beast(String(Catalog.enemy(0).id)), "real beast spawn registers an encounter")
+	scene.game.player.invincible = 0.0
+	scene.game._injure(7, Vector2.ZERO, Catalog.EnemyKind.BOAR)
+	scene.game.kills = 9
+	scene.game._finish(Combat.Phase.LOST, &"lose")
+	_check("Boar −7" in scene.get_node("%ResultDamage").text, "localized result names the damage source and actual health lost")
+	older_view.discover_beast(String(Catalog.enemy(1).id))
+	older_view.flush_discoveries()
+	var reopened := Progress.new()
+	reopened.load_from(scene.profile_path)
+	var recent := reopened.recent_hunts()
+	_check(reopened.run_count == 4 and reopened.clear_count == 1 and recent.size() == 1, "journal addition preserves the prior totals")
+	if not recent.is_empty():
+		_check(recent[0].hunter == "slinger" and recent[0].region == "dry_valley" and recent[0].wave == 1 and recent[0].kills == 9 and not recent[0].won, "recent record stores stable hunter and ground IDs and the outcome")
+	_check(
+		reopened.has_beast(String(Catalog.enemy(0).id))
+		and reopened.has_beast(String(Catalog.enemy(1).id))
+		and reopened.has_weapon("sling"),
+		"discoveries from both views persist alongside the later run"
+	)
+	scene.progress.record_result(scene.game)
+	_check(scene.progress.recent_hunts().size() == 1 and scene.progress.run_count == 4, "retrying the same result does not duplicate the record")
+
+	scene.get_node("%ChooseHunter").pressed.emit()
+	_check(scene.game.phase == Combat.Phase.TITLE and scene.hunter_select.visible, "can choose a different hunter after saving the result")
+	_press_joy(JOY_BUTTON_B)
+	home.get_node("%OpenJournal").pressed.emit()
+	_check(journal._list.get_item_text(0) == "Boar", "encounter appears localized in the journal")
+	journal._tabs[2].pressed.emit()
+	_check(journal._list.item_count == Catalog.REGIONS.size() + 1 and "1 Clears" in journal._summary.text, "record tab presents each ground and recent hunts")
+	journal._show_entry(Catalog.REGIONS.size())
+	_check("9 Beasts Defeated" in journal._details.text, "record details contain the real kill count")
+	_press_joy(JOY_BUTTON_B)
+	home.get_node("%OpenSettings").pressed.emit()
+	home.get_node("%Chinese").pressed.emit()
+	_check(TranslationServer.get_locale() == "zh_CN" and scene.home.get_node("%CampBest").text.begins_with("最高击倒"), "switching back regenerates formatted Chinese text")
+	scene._start_game()
+	var newer_hunt: Dictionary = scene.game.snapshot()
+	newer_hunt.run_id = "separate-window-run"
+	_check(Store.save(scene.hunt_path, newer_hunt) == OK, "another window updates the active checkpoint")
+	scene._request_quit(true)
+	_check(not scene._quitting and Store.read(scene.hunt_path) == newer_hunt, "stale save-and-quit preserves the newer hunt")
+	scene._abandon_hunt()
+	_check(Store.read(scene.hunt_path) == newer_hunt, "stale end-hunt preserves the newer hunt")
+	scene._resume_hunt()
+	_check(scene.game.run_id == newer_hunt.run_id and scene._save_checkpoint() == OK, "resuming takes ownership of the latest checkpoint")
+	scene.sound_bank.set_volume(0)
+	scene.sound_bank.set_music_volume(0)
+	await create_timer(0.3).timeout
+	for path in [scene.hunt_path, scene.profile_path, scene.score_path, scene.preferences_path, scene.tutorial_path]:
+		Store.clear(path)
+	print("Release feature checks: %d failure(s)" % _failures)
+	quit(0 if _failures == 0 else 1)
+
+
+func _verify_catalog() -> void:
+	var keys := PackedStringArray()
+	for hunter in Catalog.HUNTERS:
+		keys.append(String(hunter.name))
+		keys.append(String(hunter.description))
+	for group in [Catalog.WEAPONS, Catalog.ITEMS]:
+		for value in group.values():
+			keys.append(String(value.name))
+			keys.append(String(value.description))
+	for index in range(Catalog.enemy_count()):
+		keys.append(String(Catalog.enemy(index).name))
+	for region in Catalog.REGIONS:
+		keys.append(String(region.name))
+		keys.append(String(region.description))
+		for routes in region.routes.values():
+			for route in routes:
+				keys.append(String(route.name))
+				keys.append(String(route.detail))
+				keys.append(String(route.approach))
+	for key in keys:
+		_check(TranslationServer.translate(key) != key, "English catalog translation for " + key)
+
+
+func _press_joy(index: JoyButton) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.device = 2
+		event.button_index = index
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+func _check(success: bool, description: String) -> void:
+	if not success:
+		_failures += 1
+		printerr("FAIL: " + description)

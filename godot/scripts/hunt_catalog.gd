@@ -136,37 +136,37 @@ static var ITEMS: Dictionary[String, Dictionary] = BASE_ITEMS.merged(GearCatalog
 
 const ENEMIES: Array[Dictionary] = [
 	{
-		"name": "野猪", "behavior": "chase", "tier": "normal", "art": 0,
+		"id": "boar", "name": "野猪", "behavior": "chase", "tier": "normal", "art": 0,
 		"hp": 35, "speed": 92.0, "radius": 15.0, "damage": 13,
 		"color": Color("a94f34"), "accent": Color("7a422e"),
 	},
 	{
-		"name": "迅爪蜥", "behavior": "dash", "tier": "normal", "art": 1,
+		"id": "raptor", "name": "迅爪蜥", "behavior": "dash", "tier": "normal", "art": 1,
 		"hp": 24, "speed": 134.0, "radius": 11.0, "damage": 11,
 		"color": Color("747e45"), "accent": Color("beaf6d"),
 	},
 	{
-		"name": "角背兽", "behavior": "armor", "tier": "normal", "art": 2,
+		"id": "hornback", "name": "角背兽", "behavior": "armor", "tier": "normal", "art": 2,
 		"hp": 94, "speed": 65.0, "radius": 23.0, "damage": 22,
 		"color": Color("b78047"), "accent": Color("735130"),
 	},
 	{
-		"name": "群啮鼠", "behavior": "chase", "tier": "normal", "art": 3,
+		"id": "mouse", "name": "群啮鼠", "behavior": "chase", "tier": "normal", "art": 3,
 		"hp": 16, "speed": 117.0, "radius": 8.0, "damage": 8,
 		"color": Color("947752"), "accent": Color("c1a784"),
 	},
 	{
-		"name": "裂牙猪", "behavior": "elite_dash", "tier": "elite", "art": 4,
+		"id": "elite_boar", "name": "裂牙猪", "behavior": "elite_dash", "tier": "elite", "art": 4,
 		"hp": 178, "speed": 89.0, "radius": 22.0, "damage": 25,
 		"color": Color("b4472d"), "accent": Color("d38e59"),
 	},
 	{
-		"name": "双角背", "behavior": "armor", "tier": "elite", "art": 5,
+		"id": "elite_hornback", "name": "双角背", "behavior": "armor", "tier": "elite", "art": 5,
 		"hp": 255, "speed": 57.0, "radius": 29.0, "damage": 28,
 		"color": Color("bc934f"), "accent": Color("7b5137"),
 	},
 	{
-		"name": "裂谷巨猪", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "charge",
+		"id": "ravine_boar", "name": "裂谷巨猪", "behavior": "boss", "tier": "boss", "art": 6, "boss_pattern": "charge",
 		"hp": 6200, "speed": 71.0, "radius": 44.0, "damage": 30,
 		"color": Color("cf5035"), "accent": Color("973a28"),
 	},
@@ -268,11 +268,13 @@ const ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "stone_ridge", "name": "沿石脊",
 			"detail": "随后两波角背兽增多。本次营地保证出现兽骨长矛，随后两波补给各 +2。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.HORNBACK, "feature_weapon": "spear", "loot_bonus": 2,
 		},
 		{
 			"id": "grass_slope", "name": "走草坡",
 			"detail": "随后两波迅爪蜥增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": EnemyKind.RAPTOR, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 	],
@@ -280,11 +282,13 @@ const ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "rock_gap", "name": "穿缺口",
 			"detail": "随后两波迅爪蜥增多。本次营地保证出现兽骨长矛，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.RAPTOR, "feature_weapon": "spear", "loot_bonus": 1,
 		},
 		{
 			"id": "sun_stone", "name": "守晒石",
 			"detail": "随后两波野猪增多。本次营地保证出现裂口刺果，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": EnemyKind.BOAR, "feature_weapon": "bramble", "loot_bonus": 2,
 		},
 	],
@@ -292,11 +296,13 @@ const ROUTES: Dictionary[int, Array] = {
 		{
 			"id": "young_herd", "name": "追幼群",
 			"detail": "随后两波群啮鼠增多。本次营地保证出现碎石镖，随后两波补给各 +1。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.MOUSE, "feature_weapon": "dart", "loot_bonus": 1,
 		},
 		{
 			"id": "armored_herd", "name": "等厚兽",
 			"detail": "随后两波双角背增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
 			"bonus_kind": EnemyKind.ELITE_HORNBACK, "feature_weapon": "hammer", "loot_bonus": 2,
 		},
 	],

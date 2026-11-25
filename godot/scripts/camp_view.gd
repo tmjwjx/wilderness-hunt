@@ -84,9 +84,6 @@ func _ready() -> void:
 	_footer.add_theme_constant_override(&"separation", 12)
 	layout.add_child(_footer)
 	_sell_dialog = ConfirmationDialog.new()
-	_sell_dialog.title = "出售武器"
-	_sell_dialog.ok_button_text = "确认出售"
-	_sell_dialog.cancel_button_text = "取消"
 	_sell_dialog.confirmed.connect(_confirm_sell)
 	_sell_dialog.canceled.connect(func(): _selling_slot = -1)
 	add_child(_sell_dialog)
@@ -102,7 +99,7 @@ func present(model: Combat) -> void:
 
 
 func show_save_error(message: String) -> void:
-	_save_status.text = message
+	_save_status.text = tr(message)
 	_save_status.visible = not message.is_empty()
 
 
@@ -113,10 +110,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _refresh(preferred_slot: int = -1) -> void:
-	_heading.text = "%s营地 · 第 %d 波结束" % [Catalog.REGIONS[game.region_index]["name"], game.wave + 1]
+	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
-	_materials.text = "材料 %d" % game.materials
-	_status.text = _message
+	_materials.text = tr("材料 %d") % game.materials
+	_status.text = tr(_message)
+	if _replacement >= 0:
+		var price := game.weapon_purchase_cost(_replacement, 0)
+		if price >= 0:
+			_status.text += "  " + tr("需备齐 %d 材料 · 交易后余额 %d") % [int(game.offers[_replacement].price), game.materials - price]
 	_refresh_inventory()
 	Ui.clear(_stock)
 	Ui.clear(_footer)
@@ -127,7 +128,7 @@ func _refresh(preferred_slot: int = -1) -> void:
 		first_available = _show_shop()
 
 	var missing_hp := game.player.max_hp - game.player.hp
-	var recovery_text := "补给 +%d 生命 · %d 材料" % [mini(game.recovery_amount(), missing_hp), Combat.HEAL_PRICE]
+	var recovery_text := tr("补给 +%d 生命 · %d 材料") % [mini(game.recovery_amount(), missing_hp), Combat.HEAL_PRICE]
 	if not game.heal_available:
 		recovery_text = "本次补给已用"
 	elif missing_hp == 0:
@@ -163,13 +164,13 @@ func _refresh_inventory() -> void:
 	Ui.clear(_inventory)
 	_slots.clear()
 	_upgrade_buttons.clear()
-	Ui.label(_gear, "生命 %d / %d" % [game.player.hp, game.player.max_hp], 17, MUTED)
+	Ui.label(_gear, tr("生命 %d / %d") % [game.player.hp, game.player.max_hp], 17, MUTED)
 	for index in range(game.weapons.size()):
 		var weapon := game.weapons[index]
-		var name_text: String = Catalog.WEAPONS[weapon]["name"] if not weapon.is_empty() else "空槽"
+		var name_text := tr(String(Catalog.WEAPONS[weapon]["name"])) if not weapon.is_empty() else tr("空槽")
 		var caption := "%d   %s" % [index + 1, name_text]
 		if not weapon.is_empty():
-			caption += " · %d 级" % game.weapon_levels[index]
+			caption += tr(" · %d 级") % game.weapon_levels[index]
 		_upgrade_buttons.append(null)
 		if _replacement >= 0:
 			var button := Ui.button(_gear, caption, _replace.bind(index))
@@ -187,7 +188,7 @@ func _refresh_inventory() -> void:
 	for id in game.owned_items:
 		counts[id] = counts.get(id, 0) + 1
 	for id in counts:
-		Ui.label(_inventory, "%s × %d" % [Catalog.ITEMS[id]["name"], counts[id]], 15)
+		Ui.label(_inventory, "%s × %d" % [tr(String(Catalog.ITEMS[id]["name"])), counts[id]], 15)
 
 
 func _weapon_management_row(slot: int, caption: String) -> void:
@@ -197,13 +198,13 @@ func _weapon_management_row(slot: int, caption: String) -> void:
 	var title := Ui.label(row, caption, 14)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var upgrade_cost := game.upgrade_price(slot)
-	var upgrade_text := "强化 %d" % upgrade_cost if upgrade_cost >= 0 else "满级"
+	var upgrade_text := tr("强化 %d") % upgrade_cost if upgrade_cost >= 0 else "满级"
 	var upgrade := Ui.button(row, upgrade_text, _upgrade_weapon.bind(slot))
 	upgrade.disabled = upgrade_cost < 0 or game.materials < upgrade_cost
 	upgrade.custom_minimum_size.y = 32.0
 	_upgrade_buttons[slot] = upgrade
 	var sell_value := game.sell_value(slot)
-	var sell_text := "出售 +%d" % sell_value if sell_value >= 0 else "保留"
+	var sell_text := tr("出售 +%d") % sell_value if sell_value >= 0 else "保留"
 	var sell := Ui.button(row, sell_text, _request_sell.bind(slot))
 	sell.disabled = sell_value < 0
 	sell.custom_minimum_size.y = 32.0
@@ -218,8 +219,12 @@ func _show_routes() -> Button:
 		var card := Ui.panel(Color("fff0d0"), EDGE, 13)
 		_stock.add_child(card)
 		var group := Ui.column(card, 5)
-		Ui.label(group, String(route["name"]), 21)
-		var detail := Ui.label(group, String(route["detail"]), 16, MUTED)
+		Ui.label(group, tr(String(route["name"])), 21)
+		var briefing := tr(String(route["detail"]))
+		var approach := String(route.get("approach", ""))
+		if not approach.is_empty():
+			briefing += "\n" + tr(approach)
+		var detail := Ui.label(group, briefing, 16, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var button := Ui.button(group, "选择这条路线", _choose_route.bind(index))
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -234,7 +239,7 @@ func _show_shop() -> Button:
 	var title := Ui.label(actions, "营地商店", 24)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var refresh_cost := game.refresh_price()
-	var refresh_text := "刷新 · %d 材料" % refresh_cost if refresh_cost >= 0 else "刷新已用"
+	var refresh_text := tr("刷新 · %d 材料") % refresh_cost if refresh_cost >= 0 else "刷新已用"
 	var refresh := Ui.button(actions, refresh_text, _refresh_shop)
 	refresh.disabled = _replacement >= 0 or refresh_cost < 0 or game.materials < refresh_cost
 	var grid := GridContainer.new()
@@ -252,23 +257,23 @@ func _show_shop() -> Button:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(card)
 		var group := Ui.column(card, 4)
-		Ui.label(group, String(data["name"]), 20)
-		var detail := Ui.label(group, String(data["description"]), 14, MUTED)
+		Ui.label(group, tr(String(data["name"])), 20)
+		var detail := Ui.label(group, tr(String(data["description"])), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		if is_weapon:
-			var stats := "基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d" % [
+			var stats := tr("基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d") % [
 				data["damage"], data["interval"], data["range"],
 			]
 			Ui.label(group, stats, 12, MUTED)
-		var caption := "购买 · %d 材料" % int(offer["price"])
+		var caption := tr("购买 · %d 材料") % int(offer["price"])
 		var full_health: bool = not is_weapon and data["stat"] == "instant_heal" and game.player.hp >= game.player.max_hp
 		if offer["purchased"]:
 			caption = "已购"
 		elif full_health:
 			caption = "生命已满"
 		elif game.materials < int(offer["price"]):
-			caption = "需 %d 材料" % int(offer["price"])
+			caption = tr("需 %d 材料") % int(offer["price"])
 		var button := Ui.button(group, caption, _buy.bind(index))
 		button.disabled = _replacement >= 0 or offer["purchased"] or full_health or game.materials < int(offer["price"])
 		if not button.disabled and first == null:
@@ -324,10 +329,14 @@ func _request_sell(slot: int) -> void:
 	_selling_slot = slot
 	_selling_id = game.weapons[slot]
 	_selling_level = game.weapon_levels[slot]
-	var display_name: String = Catalog.WEAPONS[_selling_id]["name"]
-	_sell_dialog.dialog_text = "出售第 %d 槽的 %s（%d 级），获得 %d 材料。" % [
+	var display_name := tr(String(Catalog.WEAPONS[_selling_id]["name"]))
+	_sell_dialog.title = tr("出售武器")
+	_sell_dialog.ok_button_text = tr("确认出售")
+	_sell_dialog.cancel_button_text = tr("取消")
+	var sale := tr("出售第 %d 槽的 %s（%d 级），获得 %d 材料。") % [
 		slot + 1, display_name, _selling_level, refund,
 	]
+	_sell_dialog.dialog_text = sale + "\n" + tr("交易后余额 %d") % (game.materials + refund)
 	_sell_dialog.popup_centered(Vector2i(440, 170))
 
 

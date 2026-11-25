@@ -38,7 +38,7 @@ const HUNTERS: Array[Dictionary] = [
 	},
 	{
 		"id": "ash_runner", "name": "踏灰者",
-		"description": "避开裂隙喷发后，下一次攻击更强。", "weapon": "sling_ember", "hp": 94,
+		"description": "离开危险地带或躲开裂隙喷发后，下一次攻击更强。", "weapon": "sling_ember", "hp": 94,
 		"speed": 231.0, "pickup": 43.0, "damage_scale": 0.98, "perk": "hazard_burst",
 	},
 	{

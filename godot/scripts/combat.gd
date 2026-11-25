@@ -2,6 +2,7 @@ extends RefCounted
 
 signal phase_changed
 signal checkpoint_changed
+signal beast_encountered(id: String)
 signal cue_played(cue: StringName)
 signal impact(at: Vector2, kind: int, burst: bool)
 signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String)
@@ -9,6 +10,7 @@ signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: S
 enum Phase { TITLE, PLAY, PAUSE, COLLECT, CAMP, WON, LOST }
 enum EnemyKind { BOAR, RAPTOR, HORNBACK, MOUSE, ELITE_BOAR, ELITE_HORNBACK, BOSS }
 enum Attack { SEEK, WINDUP, STRIKE, RECOVER }
+enum SpawnEdge { TOP, BOTTOM, LEFT, RIGHT }
 
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Equipment = preload("res://scripts/hunt_equipment.gd")
@@ -20,6 +22,11 @@ const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
 const COLLECT_TIME := 2.0
+const SPAWN_MARGIN := 33.0
+const SPAWN_CLEARANCE := 190.0
+const HORIZONTAL_EDGES := (1 << SpawnEdge.LEFT) | (1 << SpawnEdge.RIGHT)
+const VERTICAL_EDGES := (1 << SpawnEdge.TOP) | (1 << SpawnEdge.BOTTOM)
+const ALL_EDGES := HORIZONTAL_EDGES | VERTICAL_EDGES
 const CHECKPOINT_VERSION := 2
 const DIFFICULTY_COUNT := 3
 const ELITE_AFTER := [7, 5, 3]
@@ -165,6 +172,7 @@ var region_index := 0
 var difficulty_index := 0
 var run_id := ""
 var metrics := _new_metrics()
+var damage_taken: Dictionary[int, int] = {}
 var weapons: Array[String] = ["", "", "", ""]
 var weapon_levels: Array[int] = [0, 0, 0, 0]
 var owned_items: Array[String] = []
@@ -185,6 +193,7 @@ var _route_chosen_after := 0
 var _chosen_route := -1
 var _resume_phase := Phase.PLAY
 var _spawn_in := 0.0
+var _spawn_group := 0
 var _wave_elapsed := 0.0
 var _move := Vector2.ZERO
 var _healed_since_wave := false
@@ -212,6 +221,7 @@ func start(hunter_index: int = 0, selected_region: int = 0, selected_difficulty:
 	difficulty_index = selected_difficulty
 	run_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	metrics = _new_metrics()
+	damage_taken.clear()
 	_healed_since_wave = false
 	player = Player.new()
 	wave = 0
@@ -310,17 +320,15 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 	if offer.purchased or materials < int(offer.price):
 		return false
 	var id := String(offer.id)
-	var refund := 0
+	var cost := int(offer.price)
 	if offer.kind == "weapon":
 		if slot == -1:
 			slot = weapons.find("")
-		if slot < 0 or slot >= SLOT_COUNT:
+		cost = weapon_purchase_cost(index, slot)
+		if cost < 0:
 			return false
-		if not weapons[slot].is_empty():
-			refund += int(_gear.amount("replace_refund"))
 		var family := Equipment.family_of(id)
 		if not _refunded_families.has(family) and _gear.amount("new_family_refund") > 0.0:
-			refund += int(_gear.amount("new_family_refund"))
 			_refunded_families.append(family)
 		weapons[slot] = id
 		weapon_levels[slot] = 1
@@ -337,11 +345,24 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 			owned_items.append(id)
 			_rebuild_stats()
 			player.hp += player.max_hp - old_max
-	materials -= int(offer.price) - mini(int(offer.price) - 1, refund)
+	materials -= cost
 	offer.purchased = true
 	_camp_spent = true
 	_write_checkpoint()
 	return true
+
+
+func weapon_purchase_cost(index: int, slot: int) -> int:
+	if not _can_trade() or index < 0 or index >= offers.size() or slot < 0 or slot >= SLOT_COUNT:
+		return -1
+	var offer := offers[index]
+	if offer.kind != "weapon" or offer.purchased:
+		return -1
+	var refund := int(_gear.amount("replace_refund")) if not weapons[slot].is_empty() else 0
+	var family := Equipment.family_of(String(offer.id))
+	if not _refunded_families.has(family):
+		refund += int(_gear.amount("new_family_refund"))
+	return maxi(1, int(offer.price) - refund)
 
 
 func heal() -> bool:
@@ -451,15 +472,16 @@ func continue_hunt() -> bool:
 func next_wave_summary() -> String:
 	var next := wave + 1
 	if next >= wave_count() - 1:
-		return "首领 · %s" % String(Catalog.enemy(region().boss).name)
+		return tr("首领 · %s") % tr(String(Catalog.enemy(region().boss).name))
 	if not route_options.is_empty():
-		return "查看兽迹，确定下一段的兽群与供货"
+		return tr("查看兽迹，确定下一段的兽群与供货")
 	var names := PackedStringArray()
 	for kind in _spawn_pool(next):
-		var title := String(Catalog.enemy(kind).name)
+		var title := String(tr(String(Catalog.enemy(kind).name)))
 		if not names.has(title):
 			names.append(title)
-	return "第 %d 波 · %s" % [next + 1, "、".join(names)]
+	var separator := ", " if TranslationServer.get_locale().begins_with("en") else "、"
+	return tr("第 %d 波 · %s") % [next + 1, separator.join(names)]
 
 
 func step(delta: float, move: Vector2) -> void:
@@ -557,6 +579,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	player.invincible = 0.0
 	player.angle = -0.6
 	_wave_elapsed = 0.0
+	_spawn_group = 0
 	_mud_stride_left = 0.0
 	_gap_ready = false
 	_hazard_ready = false
@@ -569,8 +592,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_prepare_hazards()
 	_spawn_in = 0.15
 	if _is_boss_wave():
-		var kind := int(region().boss)
-		enemies.append(Enemy.new(size * Vector2(0.5, 0.15), kind, Catalog.enemy(kind)))
+		_spawn_enemy(size * Vector2(0.5, 0.15), int(region().boss))
 		_spawn_in = 23.0 - 5.0 * difficulty_index
 	_set_phase(Phase.PLAY, save_checkpoint)
 	if play_cue:
@@ -647,7 +669,11 @@ func _has_route_for(wave_index: int) -> bool:
 
 
 func _route_bonus(wave_index: int) -> int:
-	return int(_routes()[_route_chosen_after][_chosen_route].loot_bonus) if _has_route_for(wave_index) else 0
+	return int(_active_route(wave_index).get("loot_bonus", 0))
+
+
+func _active_route(wave_index: int) -> Dictionary:
+	return _routes()[_route_chosen_after][_chosen_route] if _has_route_for(wave_index) else {}
 
 
 func _spawn_pool(wave_index: int) -> Array:
@@ -692,10 +718,18 @@ func _prepare_hazards() -> void:
 
 
 func _add_hazard(normalized: Rect2, kind: String, offset: float) -> void:
+	match _active_route(wave).get("terrain_layout", ""):
+		"mirrored":
+			normalized.position.x = 1.0 - normalized.end.x
+		"turned":
+			normalized = Rect2(
+				Vector2(1.0 - normalized.end.y, normalized.position.x),
+				Vector2(normalized.size.y, normalized.size.x)
+			)
 	hazards.append({
 		"rect": Rect2(normalized.position * size, normalized.size * size),
 		"kind": kind, "active": kind == "roots", "warning": false,
-		"offset": offset, "touched": false,
+		"offset": offset, "touched": false, "inside_when_warned": false,
 	})
 
 
@@ -704,28 +738,36 @@ func _update_hazards() -> void:
 		if hazard.kind == "roots":
 			continue
 		var cycle := 12.0 - 1.25 * difficulty_index
-		var clock := fmod(_wave_elapsed + float(hazard.offset), cycle)
+		var clock := fmod(maxf(0.0, _wave_elapsed - float(hazard.offset)), cycle)
 		if hazard.kind == "mud":
 			hazard.warning = clock >= 4.0 and clock < 5.2
 			hazard.active = clock >= 5.2
 			continue
 		var was_active: bool = hazard.active
+		var was_warning: bool = hazard.warning
 		hazard.warning = clock >= 4.5 and clock < 5.6
 		hazard.active = clock >= 5.6 and clock < 7.7
 		if hazard.kind != "fissure":
 			continue
 		var rect: Rect2 = hazard.rect
+		if hazard.warning:
+			if not was_warning:
+				hazard.inside_when_warned = false
+				hazard.touched = false
+				cue_played.emit(&"fissure_warning")
+			hazard.inside_when_warned = hazard.inside_when_warned or rect.has_point(player.position)
 		if hazard.active and rect.has_point(player.position):
 			hazard.touched = true
-			_injure(16 + 2 * difficulty_index, rect.get_center().direction_to(player.position), true)
+			_injure(16 + 2 * difficulty_index, rect.get_center().direction_to(player.position), -1)
 			if phase != Phase.PLAY:
 				return
 		elif was_active and not hazard.active:
-			if not hazard.touched:
+			if hazard.inside_when_warned and not hazard.touched:
 				metrics.fissures_avoided += 1
 				if _hunter_perk() == "hazard_burst":
 					_hazard_ready = true
 			hazard.touched = false
+			hazard.inside_when_warned = false
 
 
 func _terrain_contains(position: Vector2, kind: String, padding: float = 0.0) -> bool:
@@ -823,25 +865,63 @@ func _plan_spawn() -> void:
 	if pool.is_empty():
 		return
 	var kind: int = pool[rng.randi_range(0, pool.size() - 1)]
-	const MARGIN := 33.0
 	var candidates: Array[Vector2] = [
-		Vector2(rng.randf_range(MARGIN, size.x - MARGIN), MARGIN),
-		Vector2(rng.randf_range(MARGIN, size.x - MARGIN), size.y - MARGIN),
-		Vector2(MARGIN, rng.randf_range(MARGIN, size.y - MARGIN)),
-		Vector2(size.x - MARGIN, rng.randf_range(MARGIN, size.y - MARGIN)),
+		Vector2(rng.randf_range(SPAWN_MARGIN, size.x - SPAWN_MARGIN), SPAWN_MARGIN),
+		Vector2(rng.randf_range(SPAWN_MARGIN, size.x - SPAWN_MARGIN), size.y - SPAWN_MARGIN),
+		Vector2(SPAWN_MARGIN, rng.randf_range(SPAWN_MARGIN, size.y - SPAWN_MARGIN)),
+		Vector2(size.x - SPAWN_MARGIN, rng.randf_range(SPAWN_MARGIN, size.y - SPAWN_MARGIN)),
 	]
-	var distant: Array[Vector2] = []
-	var safe: Array[Vector2] = []
+	var preferred := _preferred_spawn_edges()
+	var first := _pick_spawn_edge(candidates, kind, preferred)
+	if first < 0:
+		return
+	spawns.append(Spawn.new(candidates[first], kind))
+	_spawn_group += 1
+	if difficulty_index == 0 or _is_boss_wave() or enemies.size() + spawns.size() >= 85:
+		return
+	var pair_interval := 4 if difficulty_index == 1 else 3
+	if _spawn_group % pair_interval != 0:
+		return
+	var second_kind: int = pool[rng.randi_range(0, pool.size() - 1)]
+	# Prefer opposite approaches on Hard. Primal favors crossing lanes.
+	# Unsafe edges still yield to the legal alternatives.
+	var pairing := 1 << (first ^ 1)
+	if preferred != ALL_EDGES:
+		pairing = preferred & ~(1 << first)
+	elif difficulty_index == 2:
+		pairing = VERTICAL_EDGES if first >= SpawnEdge.LEFT else HORIZONTAL_EDGES
+	var second := _pick_spawn_edge(candidates, second_kind, pairing, first)
+	if second >= 0:
+		spawns.append(Spawn.new(candidates[second], second_kind))
+
+
+func _preferred_spawn_edges() -> int:
+	match _active_route(wave).get("spawn_axis", ""):
+		"horizontal": return HORIZONTAL_EDGES
+		"vertical": return VERTICAL_EDGES
+	return ALL_EDGES
+
+
+func _pick_spawn_edge(candidates: Array[Vector2], kind: int, preferred: int, excluded_edge: int = -1) -> int:
+	var best_rank := -1
+	var valid: Array[int] = []
 	var radius := float(Catalog.enemy(kind).radius)
-	for point in candidates:
+	for edge in range(candidates.size()):
+		var point := candidates[edge]
+		if edge == excluded_edge or (excluded_edge >= 0 and point.distance_squared_to(candidates[excluded_edge]) < 85.0 * 85.0):
+			continue
 		if _terrain_contains(point, "roots", radius):
 			continue
-		safe.append(point)
-		if point.distance_squared_to(player.position) >= 190.0 * 190.0:
-			distant.append(point)
-	var sites := distant if not distant.is_empty() else safe
-	if not sites.is_empty():
-		spawns.append(Spawn.new(sites[rng.randi_range(0, sites.size() - 1)], kind))
+		var distant := point.distance_squared_to(player.position) >= SPAWN_CLEARANCE * SPAWN_CLEARANCE
+		if not distant and excluded_edge >= 0:
+			continue
+		var rank := (2 if distant else 0) + (1 if (preferred & (1 << edge)) != 0 else 0)
+		if rank > best_rank:
+			valid.clear()
+			best_rank = rank
+		if rank == best_rank:
+			valid.append(edge)
+	return -1 if valid.is_empty() else valid[rng.randi_range(0, valid.size() - 1)]
 
 
 func _update_spawns(delta: float) -> void:
@@ -856,8 +936,14 @@ func _update_spawns(delta: float) -> void:
 		var spawn := spawns[index]
 		spawn.left = maxf(0.0, spawn.left - delta)
 		if spawn.left <= 0.0 and not boss_vulnerable:
-			enemies.append(Enemy.new(spawn.position, spawn.kind, Catalog.enemy(spawn.kind)))
+			_spawn_enemy(spawn.position, spawn.kind)
 			spawns.remove_at(index)
+
+
+func _spawn_enemy(at: Vector2, kind: int) -> void:
+	var beast := Catalog.enemy(kind)
+	enemies.append(Enemy.new(at, kind, beast))
+	beast_encountered.emit(String(beast.id))
 
 
 func _find_target(distance: float) -> Enemy:
@@ -1240,6 +1326,10 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 		enemy.attack_arc = PI * 0.72
 		enemy.attack_range = 108.0
 	enemy.attack_time = _windup_duration(enemy)
+	if enemy.tier == "boss":
+		cue_played.emit(&"boss_warning")
+	elif enemy.tier == "elite":
+		cue_played.emit(&"elite_warning")
 
 
 func _plan_boss_attack(enemy: Enemy, chained: bool) -> void:
@@ -1297,19 +1387,21 @@ func _start_recovery(enemy: Enemy) -> void:
 func _damage_player(enemy: Enemy, direction: Vector2) -> void:
 	if player.invincible <= 0.0:
 		enemy.attack_hit = true
-	_injure(enemy.damage + difficulty_index * 2, direction)
+	_injure(enemy.damage + difficulty_index * 2, direction, enemy.kind)
 
 
-func _injure(damage: int, direction: Vector2, terrain: bool = false) -> void:
+func _injure(damage: int, direction: Vector2, kind: int) -> void:
 	if player.invincible > 0.0 or phase != Phase.PLAY:
 		return
 	if _heal_guard_available:
 		damage = roundi(float(damage) * 0.65)
 		_heal_guard_available = false
-	var armor := player.armor + _gear.on_hurt(_wave_elapsed, terrain, player.hp * 3 <= player.max_hp)
+	var armor := player.armor + _gear.on_hurt(_wave_elapsed, kind == -1, player.hp * 3 <= player.max_hp)
 	if _cleave_guard_left > 0.0:
 		armor += 4
-	player.hp = maxi(0, player.hp - maxi(1, damage - armor))
+	var lost := mini(player.hp, maxi(1, damage - armor))
+	player.hp -= lost
+	damage_taken[kind] = damage_taken.get(kind, 0) + lost
 	player.invincible = 0.72
 	player.position = _move_around_roots(player.position, direction * 22.0 * maxf(0.35, 1.0 - _gear.amount("flinch")), 12.0)
 	impact.emit(player.position, -1, true)
@@ -1342,6 +1434,7 @@ func _write_checkpoint() -> void:
 		"difficulty_index": difficulty_index,
 		"run_id": run_id,
 		"metrics": metrics.duplicate(true),
+		"damage_taken": damage_taken.duplicate(),
 		"healed_since_wave": _healed_since_wave,
 		"hp": player.hp,
 		"kills": kills,
@@ -1380,6 +1473,7 @@ func restore(data: Dictionary) -> bool:
 	difficulty_index = data.difficulty_index
 	run_id = data.run_id
 	metrics = data.metrics.duplicate(true)
+	damage_taken.assign(data.get("damage_taken", {}))
 	_healed_since_wave = data.healed_since_wave
 	wave = data.wave
 	kills = data.kills
@@ -1455,6 +1549,8 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 		return false
 	if typeof(data.get("run_id")) != TYPE_STRING or data.run_id.is_empty() or data.run_id.length() > 128 or typeof(data.get("healed_since_wave")) != TYPE_BOOL or not _valid_metrics(data.get("metrics"), int(hunt.boss)):
 		return false
+	if not _valid_damage_taken(data.get("damage_taken", {})):
+		return false
 	if typeof(data.get("heal_available")) != TYPE_BOOL or typeof(data.get("weapons")) != TYPE_ARRAY or typeof(data.get("owned_items")) != TYPE_ARRAY or typeof(data.get("offers")) != TYPE_ARRAY:
 		return false
 	if data.weapons.size() != SLOT_COUNT or data.weapons.count("") == SLOT_COUNT or data.owned_items.size() > 60:
@@ -1507,6 +1603,16 @@ static func _valid_equipment(state: Variant, ids: Array) -> bool:
 		seen[family] = true
 	for field in ["refresh_used", "discount_used", "camp_spent"]:
 		if not state.get(field) is bool:
+			return false
+	return true
+
+
+static func _valid_damage_taken(state: Variant) -> bool:
+	if not state is Dictionary or state.size() > Catalog.enemy_count() + 1:
+		return false
+	for kind in state:
+		var amount: Variant = state[kind]
+		if not kind is int or kind < -1 or kind >= Catalog.enemy_count() or not amount is int or amount < 1 or amount > 1000000:
 			return false
 	return true
 
