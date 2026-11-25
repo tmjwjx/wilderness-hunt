@@ -166,8 +166,8 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"family": "axe",
 	},
 	"bone_edge": {
-		"name": "骨刃", "description": "骨矛伤害增加 18%。",
-		"price": 10, "stat": "damage_scale", "value": 0.18,
+		"name": "骨刃", "description": "骨矛穿过第一只野兽后，对后排野兽伤害 +18%。",
+		"price": 10, "stat": "rear_damage", "value": 0.18,
 		"family": "spear",
 	},
 	"feather_string": {
@@ -175,10 +175,10 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"price": 9, "stat": "range", "value": 48,
 		"family": "dart",
 	},
-	"crush_rune": {
-		"name": "捣石纹", "description": "岩槌伤害增加 24%。",
-		"price": 12, "stat": "damage_scale", "value": 0.24,
-		"family": "hammer",
+	"hammer_rune": {
+		"name": "捣石纹", "description": "每次挥槌击中的第一只厚甲野兽额外承受 24% 伤害。",
+		"price": 12, "stat": "first_armor_damage", "value": 0.24,
+		"family": "hammer", "max_stacks": 1, "legacy_id": "crush_rune",
 	},
 	"thorn_bunch": {
 		"name": "扎刺草束", "description": "刺果的覆盖半径增加 15。",
@@ -186,69 +186,69 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"family": "bramble",
 	},
 	"grooved_stone": {
-		"name": "刻沟砾石", "description": "投索命中已减速野兽时额外增加伤害。",
-		"price": 11, "stat": "slow_damage", "value": 0.18,
+		"name": "刻沟砾石", "description": "投索命中已减速的野兽时，短时间内进一步减慢它。",
+		"price": 11, "stat": "deep_slow", "value": 0.65,
 		"family": "sling", "max_stacks": 1,
 	},
 	"forked_bone": {
-		"name": "开叉骨枝", "description": "骨矛的穿刺通道变宽。",
-		"price": 10, "stat": "area", "value": 6,
+		"name": "开叉骨枝", "description": "骨矛一次穿满可命中的一列野兽时，最后一只会短暂踉跄。",
+		"price": 10, "stat": "pierce_stagger", "value": 0.34,
 		"family": "spear", "max_stacks": 1,
 	},
 	"leaf_sigil": {
-		"name": "扫叶符", "description": "石斧轻微推开命中的野兽。",
-		"price": 10, "stat": "push", "value": 13,
+		"name": "扫叶符", "description": "石斧一次命中至少三只聚在一起的小兽时，推开兽群外缘。",
+		"price": 10, "stat": "group_push", "value": 13,
 		"family": "axe", "max_stacks": 1,
 	},
 	"branch_knot": {
-		"name": "结绳挡枝", "description": "靠近猎场危险区时，刺果覆盖半径增加。",
-		"price": 11, "stat": "hazard_area", "value": 24,
+		"name": "结绳挡枝", "description": "沿同一片树根或裂口连续绕过转角后，下一次刺果覆盖半径增加。",
+		"price": 11, "stat": "edge_area", "value": 24,
 		"family": "bramble", "max_stacks": 1,
 	},
 	"heavy_boots": {
-		"name": "厚靴纹", "description": "减轻泥地的移动惩罚。",
-		"price": 8, "stat": "mud_speed", "value": 0.15,
+		"name": "厚靴纹", "description": "进入浅泥后只在前一小段时间减速。每件再缩短 0.45 秒。",
+		"price": 8, "stat": "mud_time", "value": 0.45,
 	},
 	"armor_grit": {
-		"name": "碎甲砾", "description": "岩槌命中后留下破甲，下一次命中的伤害提高。",
+		"name": "碎甲砾", "description": "岩槌命中厚甲兽后短暂留下破甲，另一件武器命中时消耗破甲并提高伤害。",
 		"price": 12, "stat": "shatter", "value": 0.24,
 		"family": "hammer", "max_stacks": 1,
 	},
 	"padded_shoulders": {
-		"name": "缓冲肩垫", "description": "受伤推离距离减少 18%。",
-		"price": 8, "stat": "flinch", "value": 0.18,
+		"name": "缓冲肩垫", "description": "受伤后移动受阻的时间缩短 18%。",
+		"price": 8, "stat": "flinch_time", "value": 0.18,
 	},
 	"dried_greaves": {
 		"name": "干泥护腿", "description": "受到地形伤害时减伤 4 点。",
 		"price": 9, "stat": "terrain_armor", "value": 4,
 	},
 	"shield_shard": {
-		"name": "盾骨残片", "description": "生命不足三分之一时，每次受到的伤害减少 3 点。",
+		"name": "盾骨残片", "description": "生命不超过三分之一时，每波首次受伤开启 3 秒防护，最多挡 3 次伤害，每次减 3 点。",
 		"price": 10, "stat": "low_life_armor", "value": 3,
 		"max_stacks": 1,
 	},
 	"reed_coat": {
-		"name": "芦衣", "description": "离开减速区后，短时间受到的首次伤害减少。",
+		"name": "芦衣", "description": "离开浅泥后 2 秒内，首次受到的普通接触伤害减少。",
 		"price": 10, "stat": "exit_armor", "value": 5,
 		"max_stacks": 1,
 	},
 	"hide_needle": {
-		"name": "补皮针", "description": "营地补给后，下一波的第一次受伤额外减伤。",
+		"name": "补皮针", "description": "营地补给后，下一波前 12 秒内首次受伤额外减伤。",
 		"price": 8, "stat": "camp_guard", "value": 5,
 		"max_stacks": 1,
 	},
 	"gale_feather": {
-		"name": "逐风羽", "description": "持续走位一段时间后提高移动速度。",
+		"name": "逐风羽", "description": "保持正常速度移动一段时间后短时提速。有触发间隔。",
 		"price": 11, "stat": "sustain_speed", "value": 23,
 		"max_stacks": 1,
 	},
 	"quick_return": {
-		"name": "速归符", "description": "受伤后短时间内移速增加。",
+		"name": "速归符", "description": "承受至少 20 点基础伤害的重击后短时提速。",
 		"price": 10, "stat": "hurt_speed", "value": 30,
 		"max_stacks": 1,
 	},
 	"side_bone_ring": {
-		"name": "侧步骨环", "description": "明显改变方向时短时间内移速增加。",
+		"name": "侧步骨环", "description": "连续急转时，第三次变向短时提速。",
 		"price": 11, "stat": "turn_haste", "value": 27,
 		"max_stacks": 1,
 	},
@@ -263,7 +263,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"max_stacks": 1,
 	},
 	"flat_sole": {
-		"name": "扁底靴", "description": "成功躲过精英的一次攻击后短时间提速。",
+		"name": "扁底靴", "description": "躲过精英的攻击后，紧接的一次急转短时提速。",
 		"price": 12, "stat": "dodge_haste", "value": 36,
 		"max_stacks": 1,
 	},
@@ -292,7 +292,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"price": 8, "stat": "heal", "value": 5,
 	},
 	"reed_root": {
-		"name": "芦根片", "description": "每波首次从泥带踏回干地时少量回血。",
+		"name": "芦根片", "description": "离开浅泥后在干地安全停留片刻，恢复 6 点生命。每波限一次。",
 		"price": 10, "stat": "exit_heal", "value": 6,
 		"max_stacks": 1,
 	},
@@ -312,12 +312,12 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"max_stacks": 1,
 	},
 	"trail_stone": {
-		"name": "路标石", "description": "完成带路线加成的波次后额外结算 3 份材料。",
+		"name": "路标石", "description": "每个路线波击倒 3 只预告增加的野兽后，额外结算 3 材料。",
 		"price": 10, "stat": "route_supply", "value": 3,
 		"max_stacks": 1,
 	},
 	"ember_purse": {
-		"name": "火种袋", "description": "本营地没花材料时，下波结束额外补给。",
+		"name": "火种袋", "description": "本营地花费不超过 6 材料时存下 4，最多存 8。到路线营地发放。",
 		"price": 9, "stat": "frugal_supply", "value": 4,
 		"max_stacks": 1,
 	},
@@ -327,7 +327,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"max_stacks": 1,
 	},
 	"bone_clip": {
-		"name": "骨夹", "description": "首次购买不同家族的武器时返还少量材料。",
+		"name": "骨夹", "description": "每个营地，每个武器家族的首次购买返还 3 材料。",
 		"price": 9, "stat": "new_family_refund", "value": 3,
 		"max_stacks": 1,
 	},

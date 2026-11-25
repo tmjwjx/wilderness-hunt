@@ -20,6 +20,9 @@ var _boss_briefing: Label
 var _materials: Label
 var _pickup_materials: Label
 var _camp_supply: Label
+var _ember_payout: Label
+var _route_reward: Label
+var _ember_balance: Label
 var _gear: VBoxContainer
 var _inventory: VBoxContainer
 var _stock: VBoxContainer
@@ -62,8 +65,14 @@ func _ready() -> void:
 	_materials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pickup_materials = Ui.label(wallet_rows, "", 13, LIGHT)
 	_camp_supply = Ui.label(wallet_rows, "", 13, LIGHT)
+	_ember_payout = Ui.label(wallet_rows, "", 13, LIGHT)
+	_route_reward = Ui.label(wallet_rows, "", 13, LIGHT)
+	_ember_balance = Ui.label(wallet_rows, "", 13, LIGHT)
 	_pickup_materials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_camp_supply.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ember_payout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_route_reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ember_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override(&"separation", 16)
@@ -124,6 +133,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _refresh(preferred_slot: int = -1) -> void:
 	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
+	var route_target := game.route_challenge_enemy(game.wave + 1)
+	if route_target >= 0:
+		_summary.text += "\n" + _route_challenge_text(route_target)
 	var completed_wave := game.wave + 1
 	_boss_briefing.visible = completed_wave >= game.wave_count() - 3
 	if _boss_briefing.visible:
@@ -136,7 +148,13 @@ func _refresh(preferred_slot: int = -1) -> void:
 	_pickup_materials.visible = game.wave_pickup_materials >= 0
 	_pickup_materials.text = tr("拾取 +%d") % game.wave_pickup_materials
 	_camp_supply.visible = game.camp_supply_materials >= 0
-	_camp_supply.text = tr("营地补给 +%d") % game.camp_supply_materials
+	_camp_supply.text = tr("营地补给 +%d") % (game.camp_supply_materials - game.camp_ember_payout - game.camp_route_reward)
+	_ember_payout.visible = game.camp_ember_payout > 0
+	_ember_payout.text = tr("火种袋 +%d") % game.camp_ember_payout
+	_route_reward.visible = game.camp_route_reward > 0
+	_route_reward.text = tr("路标石 +%d") % game.camp_route_reward
+	_ember_balance.visible = game.ember_bank > 0
+	_ember_balance.text = tr("火种袋储备 %d/%d") % [game.ember_bank, Combat.EMBER_BANK_LIMIT]
 	_status.text = tr(_message)
 	if _replacement >= 0:
 		var price := game.weapon_purchase_cost(_replacement, 0)
@@ -253,6 +271,8 @@ func _show_routes() -> Button:
 		var approach := String(route.get("approach", ""))
 		if not approach.is_empty():
 			briefing += "\n" + tr(approach)
+		if "trail_stone" in game.owned_items:
+			briefing += "\n" + _route_challenge_text(int(route.bonus_kind))
 		var detail := Ui.label(group, briefing, 16, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var button := Ui.button(group, "选择这条路线", _choose_route.bind(index))
@@ -260,6 +280,10 @@ func _show_routes() -> Button:
 		if first == null:
 			first = button
 	return first
+
+
+func _route_challenge_text(kind: int) -> String:
+	return tr("路标石 · 击倒 %d 只%s") % [Combat.ROUTE_CHALLENGE_KILLS, tr(String(Catalog.enemy(kind).name))]
 
 
 func _show_shop() -> Button:
@@ -303,13 +327,17 @@ func _show_shop() -> Button:
 			var stack_rule := tr("已拥有 %d/%d") % [owned, limit] if limit > 0 else tr("可叠加")
 			Ui.label(group, tr("消耗品") if consumable else stack_rule, 12, MUTED)
 		var caption := tr("购买 · %d 材料") % int(offer["price"])
-		var blocked := "" if is_weapon else game.item_purchase_block(id)
+		var blocked := "" if is_weapon else game.item_purchase_block(id, int(offer["price"]))
 		if offer["purchased"]:
 			caption = "已购"
 		elif not blocked.is_empty():
 			caption = blocked
 		elif game.materials < int(offer["price"]):
 			caption = tr("需 %d 材料") % int(offer["price"])
+		elif is_weapon:
+			var quote := game.weapon_purchase_cost(index, maxi(0, game.weapons.find("")))
+			if quote >= 0 and quote < int(offer["price"]):
+				caption = tr("需 %d · 实付 %d") % [int(offer["price"]), quote]
 		var button := Ui.button(group, caption, _buy.bind(index))
 		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < int(offer["price"])
 		if not button.disabled and first == null:

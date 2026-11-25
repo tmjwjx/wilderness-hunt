@@ -10,7 +10,8 @@ const RUN_PROFILES := [
 	{
 		"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0],
 		"plans": {
-			3: {"routes": [0, 1, 0], "swaps": {15: {"slot": 3, "weapon": "hammer"}}},
+			0: {"routes": Policy.STARTER_DRY_ROUTES},
+			3: {"routes": [0, 0, 1], "swaps": {12: {"slot": 3, "weapon": "hammer"}}},
 		},
 	},
 	{"difficulty": 0, "seeds": [97601, 97602, 97603, 97604], "hunters": [1, 2, 1, 2]},
@@ -18,13 +19,12 @@ const RUN_PROFILES := [
 	{
 		"difficulty": 2, "seeds": [97601, 98003, 97603, 97604], "hunters": [1, 2, 1, 2],
 		"plans": {
+			0: {"routes": [0, 0, 0]},
 			1: {"routes": [0, 1, 0]},
+			2: {"routes": [0, 1, 0]},
 			3: {
 				"routes": [0, 1, 1],
-				"swaps": {
-					6: {"slot": 3, "weapon": "hammer_ripple"},
-					7: {"slot": 3, "weapon": "spear_fast"},
-				},
+				"swaps": {12: {"slot": 3, "weapon": "hammer"}},
 			},
 		},
 	},

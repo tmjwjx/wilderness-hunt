@@ -4,7 +4,7 @@
 
 - 游戏工程入口在 [godot/project.godot](godot/project.godot)，用 Godot 打开后按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
-- [0.6.6 验收记录](docs/洪荒猎场-0.6.6验收记录.md)记录四场首领战的机制和回归。[0.6.5 验收记录](docs/洪荒猎场-0.6.5验收记录.md)记录敌人反制和武器差异。[0.6.4 验收记录](docs/洪荒猎场-0.6.4验收记录.md)记录首发目录的四项机制和旧档兼容。[0.6.3 验收记录](docs/洪荒猎场-0.6.3验收记录.md)记录试玩数据、内容回归和可复跑的发布流程。[0.6.2 验收记录](docs/洪荒猎场-0.6.2验收记录.md)记录存档并发和中断恢复。[0.6.1 验收记录](docs/洪荒猎场-0.6.1验收记录.md)记录首领节奏和四图三档通关。[0.6.0 验收记录](docs/洪荒猎场-0.6.0验收记录.md)保留性能基线。
+- [0.6.7 验收记录](docs/洪荒猎场-0.6.7验收记录.md)记录装备触发、营地返还和旧档兼容。[0.6.6 验收记录](docs/洪荒猎场-0.6.6验收记录.md)记录四场首领战的机制和回归。[0.6.5 验收记录](docs/洪荒猎场-0.6.5验收记录.md)记录敌人反制和武器差异。[0.6.4 验收记录](docs/洪荒猎场-0.6.4验收记录.md)记录首发目录的四项机制和旧档兼容。[0.6.3 验收记录](docs/洪荒猎场-0.6.3验收记录.md)记录试玩数据、内容回归和可复跑的发布流程。[0.6.2 验收记录](docs/洪荒猎场-0.6.2验收记录.md)记录存档并发和中断恢复。[0.6.1 验收记录](docs/洪荒猎场-0.6.1验收记录.md)记录首领节奏和四图三档通关。[0.6.0 验收记录](docs/洪荒猎场-0.6.0验收记录.md)保留性能基线。
 - 本机导出的游戏包放在 `build/`。Git 跟踪源码、素材和配置。
 - 主菜单的「狩猎图鉴」可查看已遇见的野兽、已发现的武器、各猎场难度进度和最近 24 局的用时、路线、配装和受伤来源。设置可切换简体中文和英语，并独立调节音乐、音效和屏幕震动。
 
@@ -27,6 +27,10 @@ godot --headless --path godot --script res://tests/weapon_patterns.gd
 godot --headless --path godot --script res://tests/boss_dry_forest.gd
 godot --headless --path godot --script res://tests/boss_marsh.gd
 godot --headless --path godot --script res://tests/boss_volcano.gd
+godot --headless --path godot --script res://tests/output_items.gd
+godot --headless --path godot --script res://tests/control_items.gd
+godot --headless --path godot --script res://tests/survival_items.gd
+godot --headless --path godot --script res://tests/economy_items.gd
 godot --headless --path godot --script res://tests/normal_runs.gd -- --all-difficulties
 ```
 
@@ -34,7 +38,7 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 在原生窗口运行 `godot --path godot --audio-driver Dummy --script res://tests/peak_render.gd` 可复测 1080p 窗口下的四猎场帧时间。战斗精灵的几何绘制改动后，可用原生 Godot 运行 `res://tests/bake_arena_atlas.gd` 重新生成并导入图集。
 
-连续三局检验使用 `python3 godot/tests/native_soak.py --godot <编辑器可执行文件> --pack <已编号的候选载荷>`。载荷为 Mac 应用内的 PCK 或 Windows 解压后的 EXE，验收在目标系统运行。加 `--probe` 可只做资源加载检查。脚本将事件、内存采样和存档写到独立的报告目录。
+连续三局检验使用 `python3 godot/tests/native_soak.py --godot <编辑器可执行文件> --pack <已编号的候选载荷>`。载荷为 Mac 应用内的 PCK 或 Windows 解压后的 EXE，验收在目标系统运行。历史载荷使用构建清单对应提交的验收脚本。加 `--probe` 可只做资源加载检查。脚本将事件、内存采样和存档写到独立的报告目录。
 
 ## 本地导出
 

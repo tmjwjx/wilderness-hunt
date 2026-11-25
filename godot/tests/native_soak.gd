@@ -133,7 +133,7 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 				camps += 1
 				await create_timer(0.65).timeout
 				if not combat.route_options.is_empty():
-					var route_index := (region + camps + 1) % combat.route_options.size()
+					var route_index := int(_policy.starter_route(region, camps, routes.size(), combat.route_options.size()))
 					routes.append(String(combat.route_options[route_index].id))
 					_scene.camp._choose_route(route_index)
 				_policy.shop(combat, purchases)

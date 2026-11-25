@@ -81,12 +81,12 @@ const BASE_WEAPONS: Dictionary[String, Dictionary] = {
 
 const BASE_ITEMS: Dictionary[String, Dictionary] = {
 	"hard_stone": {
-		"name": "硬石", "description": "武器伤害 +12%。",
-		"price": 8, "stat": "damage_scale", "value": 0.12,
+		"name": "硬石", "description": "投索与骨镖的伤害 +12%。",
+		"price": 8, "stat": "damage_scale", "value": 0.12, "families": ["sling", "dart"],
 	},
 	"light_sling": {
-		"name": "轻投索", "description": "武器出手频率 +11%。",
-		"price": 9, "stat": "attack_speed", "value": 0.11,
+		"name": "轻投索", "description": "投索出手频率 +11%。",
+		"price": 9, "stat": "attack_speed", "value": 0.11, "family": "sling",
 	},
 	"running_sandals": {
 		"name": "疾行草鞋", "description": "移动速度 +18。",
@@ -96,21 +96,21 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 		"name": "兽皮护身", "description": "生命上限 +18，并恢复 18 点生命。",
 		"price": 10, "stat": "max_hp", "value": 18,
 	},
-	"horn_stone": {
-		"name": "尖角石", "description": "投射和直刺可额外击中一只野兽。",
-		"price": 12, "stat": "pierce", "value": 1,
+	"sharp_stone": {
+		"name": "尖角石", "description": "每波首次投向半程以外的投石可额外穿过一只野兽。",
+		"price": 12, "stat": "sharp_stone", "value": 1, "max_stacks": 1, "legacy_id": "horn_stone",
 	},
 	"material_bag": {
 		"name": "材料袋", "description": "材料拾取范围 +24。",
 		"price": 7, "stat": "pickup", "value": 24.0,
 	},
 	"vine_plate": {
-		"name": "藤甲片", "description": "每次承受的伤害减少 2 点。",
-		"price": 10, "stat": "armor", "value": 2,
+		"name": "藤甲片", "description": "受到普通接触伤害时减伤 2 点。",
+		"price": 10, "stat": "contact_armor", "value": 2,
 	},
 	"woven_wrap": {
-		"name": "越壑缠足", "description": "移动速度 +26，适合靠走位拉开空间。",
-		"price": 13, "stat": "speed", "value": 26.0,
+		"name": "越壑缠足", "description": "连续移动后急转，短时移速 +26。有触发间隔。",
+		"price": 13, "stat": "turn_stride", "value": 26.0,
 	},
 	"thorn_knot": {
 		"name": "冻湿草结", "description": "武器造成的减速延长 0.35 秒。",
@@ -125,12 +125,20 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 		"price": 6, "stat": "heavy_guard", "value": 6, "max_stacks": 1,
 	},
 	"binding": {
-		"name": "锤柄缚带", "description": "武器出手频率 +17%。",
-		"price": 13, "stat": "attack_speed", "value": 0.17,
+		"name": "锤柄缚带", "description": "岩槌出手频率 +17%。",
+		"price": 13, "stat": "attack_speed", "value": 0.17, "family": "hammer",
 	},
 }
 
 const LEGACY_ITEMS: Dictionary[String, Dictionary] = {
+	"horn_stone": {
+		"name": "尖角石", "description": "投射和直刺可额外击中一只野兽。",
+		"price": 12, "stat": "pierce", "value": 1,
+	},
+	"crush_rune": {
+		"name": "捣石纹", "description": "岩槌伤害增加 24%。",
+		"price": 12, "stat": "damage_scale", "value": 0.24, "family": "hammer",
+	},
 	"supply_stone": {
 		"name": "压袋石", "description": "此后每次波次结算多获得 2 份营地补给。",
 		"price": 9, "stat": "interest", "value": 2,

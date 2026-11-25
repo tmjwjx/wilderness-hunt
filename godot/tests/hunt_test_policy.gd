@@ -4,6 +4,7 @@ const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const PREDICT := 0.30
 const STEERING_DIRECTIONS := 16
+const STARTER_DRY_ROUTES := [1, 1, 0]
 
 var _directions: Array[Vector2] = []
 
@@ -12,6 +13,12 @@ func _init() -> void:
 	for index in range(STEERING_DIRECTIONS):
 		_directions.append(Vector2.from_angle(TAU * index / STEERING_DIRECTIONS))
 	_directions.append(Vector2.ZERO)
+
+
+func starter_route(region: int, camp: int, fork: int, choice_count: int) -> int:
+	if region == 0 and fork < STARTER_DRY_ROUTES.size():
+		return STARTER_DRY_ROUTES[fork]
+	return (region + camp + 1) % choice_count
 
 
 func shop(combat: Combat, purchases: Array[String]) -> void:
@@ -43,7 +50,7 @@ func shop(combat: Combat, purchases: Array[String]) -> void:
 			var offer := combat.offers[index]
 			if offer.purchased or int(offer.price) > combat.materials:
 				continue
-			if offer.kind == "item":
+			if offer.kind == "item" and combat.item_purchase_block(String(offer.id), int(offer.price)).is_empty():
 				var data := Catalog.item_data(offer.id)
 				var rank := _item_score(data, combat)
 				if rank > priority:
@@ -108,17 +115,21 @@ func pick_direction(combat: Combat, heading: Vector2, preferred_direction: int) 
 	var best := -INF
 	var move := Vector2.ZERO
 	var stride := combat.player.speed * PREDICT
+	var short_stride := combat._player_speed_factor(player_pos) * combat.player.speed * (
+		PREDICT - Combat.HUNTER_STAGGER_SLOW * minf(combat.player.stagger_left, PREDICT)
+	)
 	var entries: Array[Vector2] = []
 	for item in _directions:
 		entries.append(item)
 	if nearest_material != Vector2.INF:
 		entries.append(player_pos.direction_to(nearest_material))
 	for direction in entries:
-		var next := combat._move_around_roots(player_pos, direction * stride, 12.0)
+		var next := _forecast(combat, player_pos, direction, PREDICT, 0.0)
 		var midpoint := (player_pos + next) * 0.5
-		var long := combat._move_around_roots(next, direction * stride * 0.72, 12.0)
-		var score := -(direction * stride - (next - player_pos)).length() * 2.0
-		score -= (direction * stride * 0.72 - (long - next)).length() * 0.65
+		var long := _forecast(combat, next, direction, PREDICT * 0.72, PREDICT)
+		var long_stride := stride * 0.72 * combat._player_speed_factor(next)
+		var score := -(direction * short_stride - (next - player_pos)).length() * 2.0
+		score -= (direction * long_stride - (long - next)).length() * 0.65
 		var edge := minf(minf(next.x, next.y), minf(combat.size.x - next.x, combat.size.y - next.y))
 		score -= maxf(0.0, 135.0 - edge) * 1.0
 		score += direction.dot(heading) * 13.0 + direction.dot(_directions[preferred_direction]) * 2.5
@@ -169,3 +180,14 @@ func pick_direction(combat: Combat, heading: Vector2, preferred_direction: int) 
 			best = score
 			move = direction
 	return move
+
+
+func _forecast(combat: Combat, start: Vector2, direction: Vector2, seconds: float, offset: float) -> Vector2:
+	var here := start
+	var slice := seconds / 3.0
+	for index in range(3):
+		var step_time := offset + index * slice
+		var stagger := clampf(combat.player.stagger_left - step_time, 0.0, slice)
+		var stride := combat.player.speed * combat._player_speed_factor(here) * (slice - Combat.HUNTER_STAGGER_SLOW * stagger)
+		here = combat._move_around_roots(here, direction * stride, Combat.HUNTER_CONTACT_RADIUS)
+	return here

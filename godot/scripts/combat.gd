@@ -17,11 +17,16 @@ const Equipment = preload("res://scripts/hunt_equipment.gd")
 const SLOT_COUNT := 4
 const OFFER_COUNT := 4
 const CAMP_SUPPLY := 6
+const EMBER_BANK_LIMIT := 8
+const ROUTE_CHALLENGE_KILLS := 3
+const CAMP_INVESTMENT_MINIMUM_RETURN := 2
 const CAMP_PRICE_GROWTH := 0.42
 const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
 const HUNTER_CONTACT_RADIUS := 12.0
+const HUNTER_STAGGER_TIME := 0.14
+const HUNTER_STAGGER_SLOW := 0.45
 const COLLECT_TIME := 2.0
 const SPAWN_MARGIN := 33.0
 const SPAWN_CLEARANCE := 190.0
@@ -37,6 +42,12 @@ const SHELL_OPEN_TIME := 1.65
 const SHELL_TRIGGER_DAMAGE := 10
 const ARMOR_FACING_DOT := 0.55
 const REAR_SWIPE_ARC := PI * 0.78
+const ARMOR_FRACTURE_TIME := 2.25
+const DEEP_SLOW_SPEED := 0.34
+const SMALL_BEAST_RADIUS := 17.0
+const HERD_NEIGHBOR_DISTANCE := 54.0
+const BRANCH_EDGE_DISTANCE := 32.0
+const BRANCH_CORNER_TRAVEL := 48.0
 const ASHBACK_FISSURE_WARNING := 0.82
 const ASHBACK_FISSURE_ACTIVE := 0.42
 const ASHBACK_FISSURE_STAGGER := 0.25
@@ -61,6 +72,7 @@ class Player:
 	var pierce := 0
 	var slow := 0.0
 	var invincible := 0.0
+	var stagger_left := 0.0
 
 
 class Enemy:
@@ -77,10 +89,14 @@ class Enemy:
 	var tier: String
 	var boss_pattern: String
 	var slowed := 0.0
+	var deep_slowed := 0.0
+	var staggered := 0.0
 	var burn_damage := 0
 	var burn_left := 0.0
 	var burn_tick := 0.0
 	var fracture := 0.0
+	var fracture_slot := -1
+	var fracture_until := 0.0
 	var attack_hit := false
 	var attack := Attack.SEEK
 	var attack_time := 0.0
@@ -150,7 +166,8 @@ class Projectile:
 	var homebound := false
 	var total_passes := 1
 	var burn := 0
-	var slow_damage := 0.0
+	var deep_slow_duration := 0.0
+	var weapon_slot := -1
 
 	func _init(at: Vector2, direction: Vector2, power: int, hits: int, reach: float, size: float, speed: float = 695.0) -> void:
 		position = at
@@ -181,6 +198,7 @@ class MeleeStrike:
 	var arc: float
 	var width: float
 	var push: float
+	var weapon_slot := -1
 	var left := 0.0
 	var impact_origin := Vector2.ZERO
 
@@ -207,6 +225,7 @@ class Zone:
 	var cooldown := 0.0
 	var dormant: bool
 	var arming: float
+	var weapon_slot := -1
 
 	func _init(at: Vector2, spec: Dictionary, power: int, slow_bonus: float) -> void:
 		position = at
@@ -230,6 +249,9 @@ var kills := 0
 var materials := 0
 var wave_pickup_materials := 0
 var camp_supply_materials := 0
+var camp_ember_payout := 0
+var camp_route_reward := 0
+var ember_bank := 0
 var mud_ward_prepared := false
 var seconds_left := 45.0
 var selected_hunter := 0
@@ -266,13 +288,20 @@ var _healed_since_wave := false
 var _heal_guard_available := false
 var _gap_ready := false
 var _hazard_ready := false
+var _branch_knot_ready := false
+var _branch_knot_bank := -1
+var _branch_knot_side := Vector2.ZERO
+var _branch_knot_travel := 0.0
 var _mud_stride_left := 0.0
 var _mud_ward_active := false
+var _mud_contact := false
+var _mud_slow_left := 0.0
+var _advanced_last_tick := false
 var _gear := Equipment.new()
 var _refresh_used := false
 var _discount_used := false
-var _camp_spent := false
-var _refunded_families: Array[String] = []
+var _camp_materials_spent := 0
+var _route_target_kills := 0
 var _cleave_guard_left := 0.0
 var _trial := _new_trial_summary()
 
@@ -304,8 +333,10 @@ func start(hunter_index: int = 0, selected_region: int = 0, selected_difficulty:
 	weapon_levels[0] = 1
 	_refresh_used = false
 	_discount_used = false
-	_camp_spent = false
-	_refunded_families.clear()
+	_camp_materials_spent = 0
+	ember_bank = 0
+	camp_ember_payout = 0
+	camp_route_reward = 0
 	_route_chosen_after = 0
 	_chosen_route = -1
 	_rebuild_stats()
@@ -424,13 +455,10 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 		cost = weapon_purchase_cost(index, slot)
 		if cost < 0:
 			return false
-		var family := Equipment.family_of(id)
-		if not _refunded_families.has(family) and _gear.amount("new_family_refund") > 0.0:
-			_refunded_families.append(family)
 		weapons[slot] = id
 		weapon_levels[slot] = 1
 	else:
-		if not item_purchase_block(id).is_empty():
+		if not item_purchase_block(id, cost).is_empty():
 			return false
 		var item := Catalog.item_data(id)
 		if item.stat == "instant_heal":
@@ -442,21 +470,67 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 			owned_items.append(id)
 			_rebuild_stats()
 			player.hp += player.max_hp - old_max
-	materials -= cost
+	_spend_camp_materials(cost)
 	offer.purchased = true
-	_camp_spent = true
 	_write_checkpoint()
 	return true
 
 
-func item_purchase_block(id: String) -> String:
+func item_purchase_block(id: String, price: int = -1) -> String:
 	var item := Catalog.item_data(id)
-	match item.get("stat", ""):
+	var stat := String(item.get("stat", ""))
+	var route_block := _route_item_block(stat)
+	if not route_block.is_empty():
+		return route_block
+	var limit := _economy_price_limit(item)
+	if limit == 0 or (limit > 0 and price > limit):
+		return "剩余收益不足"
+	match stat:
 		"instant_heal":
 			return "生命已满" if player.hp == player.max_hp else ""
 		"mud_ward":
 			return "姜草丸已备好" if mud_ward_prepared else ""
 	return "" if _gear.can_add(id, owned_items) else "已达上限"
+
+
+func _route_item_block(stat: String) -> String:
+	if stat == "frugal_supply" and wave + 1 >= _last_route_wave():
+		return "本局已无后续路线营地"
+	if stat == "route_supply" and wave + 1 >= _last_route_wave() + 2:
+		return "本局已无后续路线波次"
+	return ""
+
+
+func _last_route_wave() -> int:
+	return int(_routes().keys().max())
+
+
+func _economy_price_limit(item: Dictionary) -> int:
+	var completed := wave + 1
+	match item.get("stat", ""):
+		"frugal_supply":
+			var deposit := int(item.value)
+			var future := _ember_potential(completed + 1, deposit) - CAMP_INVESTMENT_MINIMUM_RETURN
+			var with_this_camp := mini(CAMP_SUPPLY - _camp_materials_spent,
+				_ember_potential(completed, deposit) - CAMP_INVESTMENT_MINIMUM_RETURN)
+			return maxi(0, maxi(future, with_this_camp))
+		"route_supply":
+			var remaining := 0
+			for marker in _routes():
+				remaining += clampi(int(marker) + 2 - completed, 0, 2)
+			return maxi(0, remaining * int(item.value) - CAMP_INVESTMENT_MINIMUM_RETURN)
+	return -1
+
+
+func _ember_potential(first_camp: int, deposit: int) -> int:
+	var markers := _routes().keys()
+	markers.sort()
+	var total := 0
+	for marker in markers:
+		if marker > wave + 1:
+			total += mini(EMBER_BANK_LIMIT, maxi(0, int(marker) - first_camp) * deposit)
+			first_camp = int(marker)
+	return total
 
 
 static func is_consumable_item(id: String) -> bool:
@@ -470,20 +544,34 @@ func weapon_purchase_cost(index: int, slot: int) -> int:
 	if offer.kind != "weapon" or offer.purchased:
 		return -1
 	var refund := int(_gear.amount("replace_refund")) if not weapons[slot].is_empty() else 0
-	var family := Equipment.family_of(String(offer.id))
-	if not _refunded_families.has(family):
-		refund += int(_gear.amount("new_family_refund"))
+	var family_refund := int(_gear.amount("new_family_refund"))
+	if family_refund > 0 and Equipment.family_of(String(offer.id)) not in _camp_weapon_families():
+		refund += family_refund
 	return maxi(1, int(offer.price) - refund)
+
+
+func _camp_weapon_families() -> Array[String]:
+	var families: Array[String] = []
+	for offer in offers:
+		if offer.kind == "weapon" and offer.purchased:
+			var family := Equipment.family_of(String(offer.id))
+			if family not in families:
+				families.append(family)
+	return families
+
+
+func _spend_camp_materials(cost: int) -> void:
+	materials -= cost
+	_camp_materials_spent += cost
 
 
 func heal() -> bool:
 	if not _can_trade() or not heal_available or materials < HEAL_PRICE or player.hp == player.max_hp:
 		return false
-	materials -= HEAL_PRICE
+	_spend_camp_materials(HEAL_PRICE)
 	_restore_hp(recovery_amount())
 	heal_available = false
 	_healed_since_wave = true
-	_camp_spent = true
 	_write_checkpoint()
 	return true
 
@@ -504,10 +592,9 @@ func upgrade_weapon(slot: int) -> bool:
 	var price := upgrade_price(slot)
 	if price < 0 or materials < price:
 		return false
-	materials -= price
+	_spend_camp_materials(price)
 	weapon_levels[slot] += 1
 	_discount_used = true
-	_camp_spent = true
 	_write_checkpoint()
 	return true
 
@@ -551,9 +638,8 @@ func refresh_offers() -> bool:
 			available += 1
 	if available == 0:
 		return false
-	materials -= price
+	_spend_camp_materials(price)
 	_refresh_used = true
-	_camp_spent = true
 	_add_random_offers(Catalog.WEAPONS, "weapon", mini(2, available))
 	_add_random_offers(Catalog.ITEMS, "item", OFFER_COUNT - offers.size())
 	_write_checkpoint()
@@ -575,6 +661,8 @@ func _equipped(slot: int) -> bool:
 func continue_hunt() -> bool:
 	if phase != Phase.CAMP or not route_options.is_empty() or wave + 1 >= wave_count():
 		return false
+	camp_ember_payout = 0
+	camp_route_reward = 0
 	wave += 1
 	_begin_wave()
 	return true
@@ -596,18 +684,29 @@ func next_wave_summary() -> String:
 
 
 func step(delta: float, move: Vector2) -> void:
-	if phase not in [Phase.PLAY, Phase.COLLECT] or delta <= 0.0:
+	if phase not in [Phase.PLAY, Phase.COLLECT] or not is_finite(delta) or delta <= 0.0:
 		return
-	if is_finite(delta):
-		_trial.battle_seconds = minf(float(_trial.battle_seconds) + delta, TRIAL_SECONDS_LIMIT)
+	_trial.battle_seconds = minf(float(_trial.battle_seconds) + delta, TRIAL_SECONDS_LIMIT)
 	var previous_move := _move
 	_move = move.limit_length()
 	var start_position := player.position
+	var gear_now := _gear_clock()
+	_update_mud_contact(_terrain_contains(start_position, "mud"), gear_now)
 	if mud_ward_prepared or _mud_ward_active:
 		_update_mud_ward(start_position)
-	var speed := player.speed + _gear.movement_bonus(_move, previous_move, _wave_elapsed, delta)
-	player.position = _move_around_roots(start_position, _move * speed * _player_speed_factor(start_position) * delta, 12.0)
-	_update_player_terrain(start_position, delta)
+	var terrain_speed := _player_speed_factor(start_position)
+	var steady := _advanced_last_tick and terrain_speed >= 1.0 and player.stagger_left <= 0.0
+	var speed := player.speed + _gear.movement_bonus(_move, previous_move, gear_now, delta, steady, _advanced_last_tick)
+	var stride := 1.0 - HUNTER_STAGGER_SLOW * minf(player.stagger_left / delta, 1.0)
+	var distance := _move * speed * terrain_speed * stride * delta
+	player.position = _move_around_roots(start_position, distance, HUNTER_CONTACT_RADIUS)
+	if phase == Phase.PLAY:
+		_track_branch_knot(player.position - start_position)
+	_advanced_last_tick = distance.length_squared() > 0.0 and start_position.distance_squared_to(player.position) >= distance.length_squared() * 0.81
+	player.stagger_left = maxf(0.0, player.stagger_left - delta)
+	if _mud_contact:
+		_mud_slow_left = maxf(0.0, _mud_slow_left - delta)
+	_update_player_terrain(start_position, delta, gear_now)
 	_collect_drops()
 	if phase == Phase.COLLECT:
 		seconds_left = maxf(0.0, seconds_left - delta)
@@ -655,7 +754,7 @@ func _rebuild_stats() -> void:
 	player.slow = 0.0
 	for id in owned_items:
 		var item := Catalog.item_data(id)
-		if item.has("family"):
+		if item.has("family") or item.has("families"):
 			continue
 		var value: float = float(item.value)
 		match item.stat:
@@ -685,6 +784,9 @@ func _clear_field() -> void:
 	drops.clear()
 	zones.clear()
 	hazards.clear()
+	_branch_knot_ready = false
+	_branch_knot_bank = -1
+	_route_target_kills = 0
 
 
 func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
@@ -696,11 +798,15 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	heal_available = false
 	player.position = size * 0.5
 	player.invincible = 0.0
+	player.stagger_left = 0.0
 	player.angle = -0.6
 	_wave_elapsed = 0.0
 	_spawn_group = 0
 	_mud_stride_left = 0.0
 	_mud_ward_active = false
+	_mud_contact = false
+	_mud_slow_left = 0.0
+	_advanced_last_tick = false
 	_gap_ready = false
 	_hazard_ready = false
 	_cleave_guard_left = 0.0
@@ -725,16 +831,14 @@ func _enter_camp() -> void:
 	if player.hp * 2 < player.max_hp:
 		_restore_hp(int(_gear.amount("wave_heal")))
 	_record_survived_heal()
-	camp_supply_materials = CAMP_SUPPLY + player.interest + _route_bonus(wave)
-	if _has_route_for(wave):
-		camp_supply_materials += int(_gear.amount("route_supply"))
-	if wave > 0 and not _camp_spent:
-		camp_supply_materials += int(_gear.amount("frugal_supply"))
+	camp_ember_payout = _settle_ember_purse(next)
+	camp_route_reward = int(_gear.amount("route_supply")) if _route_target_kills >= ROUTE_CHALLENGE_KILLS else 0
+	camp_supply_materials = CAMP_SUPPLY + player.interest + _route_bonus(wave) + camp_ember_payout + camp_route_reward
 	materials += camp_supply_materials
 	_clear_field()
 	_refresh_used = false
 	_discount_used = false
-	_camp_spent = false
+	_camp_materials_spent = 0
 	offers.clear()
 	route_options.clear()
 	heal_available = true
@@ -748,6 +852,17 @@ func _enter_camp() -> void:
 		_stock_offers()
 	_set_phase(Phase.CAMP, true)
 	cue_played.emit(&"upgrade")
+
+
+func _settle_ember_purse(completed_wave: int) -> int:
+	var route_camps := _routes()
+	if completed_wave > 1 and completed_wave <= _last_route_wave() and _camp_materials_spent <= CAMP_SUPPLY:
+		ember_bank = mini(EMBER_BANK_LIMIT, ember_bank + int(_gear.amount("frugal_supply")))
+	if not route_camps.has(completed_wave):
+		return 0
+	var payout := ember_bank
+	ember_bank = 0
+	return payout
 
 
 func _stock_offers() -> void:
@@ -776,7 +891,7 @@ func _count_initial_stock() -> void:
 	for offer in offers:
 		if not _valid_saved_offer(offer) or offer.purchased:
 			continue
-		if offer.kind == "item" and not item_purchase_block(String(offer.id)).is_empty():
+		if offer.kind == "item" and not item_purchase_block(String(offer.id), int(offer.price)).is_empty():
 			continue
 		has_eligible_offer = true
 		if int(offer.price) <= materials:
@@ -791,7 +906,8 @@ func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
 	if type == "item":
 		var has_mud: bool = region().terrain == "mud"
 		pool = pool.filter(func(id: String):
-			return _gear.can_add(id, owned_items) and (Catalog.item_data(id).stat != "mud_ward" or has_mud)
+			var item := Catalog.item_data(id)
+			return _gear.can_add(id, owned_items) and _economy_price_limit(item) != 0 and (item.stat != "mud_ward" or has_mud)
 		)
 	for offer in offers:
 		pool.erase(offer.id)
@@ -804,7 +920,12 @@ func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
 func _add_offer(id: String, type: String, starter_price: bool = false) -> void:
 	var spec: Dictionary = Catalog.WEAPONS[id] if type == "weapon" else Catalog.item_data(id)
 	var multiplier := 1.0 if starter_price else 1.0 + wave * CAMP_PRICE_GROWTH
-	offers.append({"id": id, "kind": type, "price": roundi(float(spec.price) * multiplier), "purchased": false})
+	var price := roundi(float(spec.price) * multiplier)
+	if type == "item":
+		var limit := _economy_price_limit(spec)
+		if limit > 0:
+			price = mini(price, limit)
+	offers.append({"id": id, "kind": type, "price": price, "purchased": false})
 
 
 func _has_route_for(wave_index: int) -> bool:
@@ -817,6 +938,10 @@ func _route_bonus(wave_index: int) -> int:
 
 func _active_route(wave_index: int) -> Dictionary:
 	return _routes()[_route_chosen_after][_chosen_route] if _has_route_for(wave_index) else {}
+
+
+func route_challenge_enemy(wave_index: int) -> int:
+	return int(_active_route(wave_index).get("bonus_kind", -1)) if _gear.amount("route_supply") > 0.0 else -1
 
 
 func _spawn_pool(wave_index: int) -> Array:
@@ -936,10 +1061,9 @@ func _terrain_contains(position: Vector2, kind: String, padding: float = 0.0) ->
 
 func _player_speed_factor(position: Vector2) -> float:
 	if _terrain_contains(position, "mud"):
-		if _mud_ward_active:
+		if _mud_ward_active or (_mud_contact and _mud_slow_left <= 0.0):
 			return 1.0
-		var base := 0.86 if _hunter_perk() == "mud_stride" else 0.68
-		return minf(1.0, base + _gear.amount("mud_speed"))
+		return 0.86 if _hunter_perk() == "mud_stride" else 0.68
 	return 1.22 if _mud_stride_left > 0.0 else 1.0
 
 
@@ -951,14 +1075,28 @@ func _update_mud_ward(position: Vector2) -> void:
 		_mud_ward_active = true
 
 
-func _update_player_terrain(previous: Vector2, delta: float) -> void:
+func _gear_clock() -> float:
+	return _wave_elapsed + (COLLECT_TIME - seconds_left if phase == Phase.COLLECT else 0.0)
+
+
+func _update_mud_contact(wet: bool, now: float) -> void:
+	if wet == _mud_contact:
+		return
+	_mud_contact = wet
+	if wet:
+		_mud_slow_left = _gear.enter_mud()
+	else:
+		_mud_ward_active = false
+		_gear.leave_mud(now)
+		if _hunter_perk() == "mud_stride":
+			_mud_stride_left = 1.3
+
+
+func _update_player_terrain(previous: Vector2, delta: float, now: float) -> void:
 	_mud_stride_left = maxf(0.0, _mud_stride_left - delta)
 	var perk := _hunter_perk()
-	if _terrain_contains(previous, "mud") and not _terrain_contains(player.position, "mud"):
-		_mud_ward_active = false
-		_restore_hp(_gear.leave_mud(_wave_elapsed))
-		if perk == "mud_stride":
-			_mud_stride_left = 1.3
+	_update_mud_contact(_terrain_contains(player.position, "mud"), now + delta)
+	_restore_hp(_gear.dry_recovery(now + delta, player.hp < player.max_hp))
 	if perk == "gap_sweep" and _terrain_contains(previous, "roots", 36.0) and not _terrain_contains(player.position, "roots", 36.0):
 		_gap_ready = true
 	if perk == "hazard_burst":
@@ -1014,7 +1152,7 @@ func _collect_drops() -> void:
 	for i in range(drops.size() - 1, -1, -1):
 		if player.position.distance_squared_to(drops[i].position) <= player.pickup * player.pickup:
 			var amount := drops[i].amount
-			var extra := _gear.pick_up(amount, amount >= 3, player.hp * 2 < player.max_hp, _wave_elapsed)
+			var extra := _gear.pick_up(amount, amount >= 3, player.hp * 2 < player.max_hp, _gear_clock())
 			materials += amount + extra.x
 			wave_pickup_materials += amount + extra.x
 			_restore_hp(extra.y)
@@ -1242,22 +1380,62 @@ func _target_priority(enemy: Enemy, targeting: String, sight: float, radius: flo
 
 func _zone_radius(spec: Dictionary, family: String) -> float:
 	var radius := float(spec.radius) + _gear.amount("area", family)
-	if _terrain_contains(player.position, "roots", 40.0) or _terrain_contains(player.position, "fissure", 40.0):
-		radius += _gear.amount("hazard_area", family)
+	if _branch_knot_ready:
+		radius += _gear.amount("edge_area", family)
 	return radius
+
+
+func _track_branch_knot(motion: Vector2) -> void:
+	if _branch_knot_ready or _gear.amount("edge_area", "bramble") <= 0.0:
+		return
+	if motion.is_zero_approx():
+		_branch_knot_bank = -1
+		return
+	var bank := -1
+	var nearest := INF
+	var outside := Vector2.ZERO
+	for index in range(hazards.size()):
+		var hazard := hazards[index]
+		if hazard.kind not in ["roots", "fissure"]:
+			continue
+		var rect: Rect2 = hazard.rect
+		var offset := player.position - player.position.clamp(rect.position, rect.end)
+		var gap := offset.length_squared()
+		if gap <= 0.0 or gap > BRANCH_EDGE_DISTANCE * BRANCH_EDGE_DISTANCE:
+			continue
+		if index == _branch_knot_bank or gap < nearest:
+			bank = index
+			outside = offset
+			nearest = gap
+			if index == _branch_knot_bank:
+				break
+	if bank < 0:
+		_branch_knot_bank = -1
+		return
+	var side := Vector2(signf(outside.x), 0.0) if absf(outside.x) > absf(outside.y) else Vector2(0.0, signf(outside.y))
+	if bank == _branch_knot_bank:
+		_branch_knot_travel += motion.length()
+		var along_side := absf(motion.normalized().dot(side)) <= 0.35
+		if _branch_knot_travel >= BRANCH_CORNER_TRAVEL and is_zero_approx(side.dot(_branch_knot_side)) and along_side:
+			_branch_knot_ready = true
+			_branch_knot_bank = -1
+	else:
+		_branch_knot_bank = bank
+		_branch_knot_side = side
+		_branch_knot_travel = 0.0
 
 
 func _fire(delta: float) -> void:
 	_update_pending_strikes(delta)
 	var perk := _hunter_perk()
-	var haste := player.attack_speed
+	var kit_haste := 1.0
 	if perk == "varied_kit":
 		var families := {}
 		for id in weapons:
 			if not id.is_empty():
 				var weapon: Dictionary = Catalog.WEAPONS[id]
 				families[weapon.get("family", weapon.mode)] = true
-		haste *= 1.0 + 0.07 * maxf(0.0, families.size() - 1)
+		kit_haste += 0.07 * maxf(0.0, families.size() - 1)
 	for slot in range(SLOT_COUNT):
 		var id := weapons[slot]
 		if id.is_empty():
@@ -1280,7 +1458,8 @@ func _fire(delta: float) -> void:
 		player.angle = direction.angle()
 		var damage_scale := player.damage_scale
 		damage_scale *= (1.0 + 0.23 * (level - 1)) * (1.0 + _gear.family_amount("damage_scale", family))
-		if perk == "distance_sling" and family == "sling" and player.position.distance_to(target.position) >= reach * 0.5:
+		var distant_sling := family == "sling" and player.position.distance_squared_to(target.position) >= reach * reach * 0.25
+		if perk == "distance_sling" and distant_sling:
 			damage_scale *= 1.25
 		if perk == "hammer_shove" and mode == "slam" and target.behavior == "armor":
 			damage_scale *= 1.25
@@ -1297,27 +1476,34 @@ func _fire(delta: float) -> void:
 				var spread := float(spec.get("spread", 0.18))
 				for shot in range(count):
 					var aim := direction.rotated((shot - (count - 1) * 0.5) * spread)
-					var missile := Projectile.new(player.position, aim, power, 1 + pierce, reach + 18.0, float(spec.radius), float(spec.get("velocity", 695.0)))
+					var extra_pass := 1 if distant_sling and _gear.use_sharp_stone() else 0
+					var missile := Projectile.new(player.position, aim, power, 1 + pierce + extra_pass, reach + 18.0, float(spec.radius), float(spec.get("velocity", 695.0)))
 					missile.returning = bool(spec.get("returning", false))
 					missile.burn = int(spec.get("burn", 0))
-					missile.slow_damage = _gear.amount("slow_damage", family)
+					missile.deep_slow_duration = _gear.amount("deep_slow", family)
+					missile.weapon_slot = slot
 					projectiles.append(missile)
 			"zone":
 				var slow_bonus := player.slow + (0.6 if perk == "bramble_slow" and family == "bramble" else 0.0)
 				var zone := Zone.new(target.position, spec, power, slow_bonus)
 				zone.radius = area
+				zone.weapon_slot = slot
 				zones.append(zone)
+				if family == "bramble":
+					_branch_knot_ready = false
 			_:
-				_attack_melee(spec, direction, power, pierce, reach, family)
+				_attack_melee(spec, direction, power, pierce, reach, family, slot)
 				if family == "axe":
 					_gap_ready = false
 		var speed_bonus := 1.2 if perk == "moving_shot" and mode == "projectile" and _move.length_squared() > 0.10 else 1.0
-		_weapon_cooldowns[slot] = maxf(0.12, float(spec.interval) / (haste * speed_bonus * (1.0 + 0.08 * (level - 1))))
+		var haste := player.attack_speed + _gear.family_amount("attack_speed", family)
+		_weapon_cooldowns[slot] = maxf(0.12, float(spec.interval) / (haste * kit_haste * speed_bonus * (1.0 + 0.08 * (level - 1))))
 		cue_played.emit(&"shot")
 
 
-func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String) -> void:
+func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String, slot: int = -1) -> void:
 	var strike := MeleeStrike.new(spec, family, direction, power, pierce, reach)
+	strike.weapon_slot = slot
 	var trail_bonus := 0.55 if family == "axe" and _gap_ready else 0.0
 	strike.arc = minf(TAU, strike.arc + _gear.amount("angle", family) + trail_bonus)
 	strike.width += _gear.amount("area", family)
@@ -1384,19 +1570,77 @@ func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
 	var aftershock := mode == "aftershock"
 	var armor_breaking := not aftershock and family in ["spear", "hammer"]
 	var shatter := 0.0 if aftershock else _gear.amount("shatter", family)
-	for enemy in hits:
-		_hit_enemy(enemy, strike.power, origin, armor_breaking, not aftershock)
-		if enemy.hp > 0:
-			enemy.fracture = maxf(enemy.fracture, shatter)
+	var rear_bonus := _gear.family_amount("rear_damage", family) if mode == "pierce" else 0.0
+	var armor_bonus := 0.0 if aftershock else _gear.family_amount("first_armor_damage", family)
+	var first_armored: Enemy
+	if armor_bonus > 0.0:
+		var closest := INF
+		for enemy in hits:
+			var gap := origin.distance_squared_to(enemy.position)
+			if enemy.behavior == "armor" and gap < closest:
+				first_armored = enemy
+				closest = gap
+	for index in range(hits.size()):
+		var enemy := hits[index]
+		var bonus := rear_bonus if index > 0 else 0.0
+		if enemy == first_armored:
+			bonus += armor_bonus
+		var hit_power := roundi(strike.power * (1.0 + bonus)) if bonus > 0.0 else strike.power
+		_hit_enemy(enemy, hit_power, origin, armor_breaking, not aftershock, strike.weapon_slot)
+		if shatter > 0.0 and strike.weapon_slot >= 0 and enemy.hp > 0 and enemy.behavior == "armor":
+			enemy.fracture = shatter
+			enemy.fracture_slot = strike.weapon_slot
+			enemy.fracture_until = _wave_elapsed + ARMOR_FRACTURE_TIME
 		if family == "axe" and enemy.hp == 0:
 			metrics.sweep_kills += 1
 			if _hunter_perk() == "cleave_guard":
 				_cleave_guard_left = 0.85
 		if strike.push > 0.0 and enemy.tier != "boss":
 			enemy.position = _move_around_roots(enemy.position, origin.direction_to(enemy.position) * strike.push, enemy.radius)
+	if mode == "pierce" and hits.size() > 1 and hits.size() == 1 + strike.pierce:
+		var last := hits.back() as Enemy
+		if last.hp > 0 and last.tier != "boss":
+			last.staggered = maxf(last.staggered, _gear.amount("pierce_stagger", family))
+	if family == "axe" and hits.size() >= 3:
+		var group_push := _gear.amount("group_push", family)
+		if group_push > 0.0:
+			_push_herd_edges(hits, group_push)
 	var shape := strike.width if mode == "strip" else (0.0 if mode == "pierce" else strike.arc)
 	melee_swing.emit(origin, strike.direction.angle(), strike.reach, shape, mode)
 	return not hits.is_empty()
+
+
+func _push_herd_edges(hits: Array[Enemy], push: float) -> void:
+	var ungrouped: Array[Enemy] = []
+	for enemy in hits:
+		if enemy.tier == "normal" and enemy.radius <= SMALL_BEAST_RADIUS:
+			ungrouped.append(enemy)
+	var spacing_squared := HERD_NEIGHBOR_DISTANCE * HERD_NEIGHBOR_DISTANCE
+	while ungrouped.size() >= 3:
+		var herd: Array[Enemy] = [ungrouped.pop_back()]
+		var member := 0
+		while member < herd.size():
+			for index in range(ungrouped.size() - 1, -1, -1):
+				if herd[member].position.distance_squared_to(ungrouped[index].position) <= spacing_squared:
+					herd.append(ungrouped[index])
+					ungrouped.remove_at(index)
+			member += 1
+		if herd.size() >= 3:
+			_repel_herd_perimeter(herd, push)
+
+
+func _repel_herd_perimeter(herd: Array[Enemy], push: float) -> void:
+	var center := Vector2.ZERO
+	var points := PackedVector2Array()
+	for enemy in herd:
+		center += enemy.position
+		points.append(enemy.position)
+	center /= herd.size()
+	var perimeter := Geometry2D.convex_hull(points)
+	for enemy in herd:
+		if enemy.hp > 0 and enemy.position in perimeter:
+			var motion := center.direction_to(enemy.position) * push
+			enemy.position = _move_around_roots(enemy.position, motion, enemy.radius)
 
 
 func _update_projectiles(delta: float) -> void:
@@ -1426,8 +1670,10 @@ func _update_projectiles(delta: float) -> void:
 			hits.sort_custom(func(a: Enemy, b: Enemy): return from.distance_squared_to(a.position) < from.distance_squared_to(b.position))
 		var incoming := projectile.velocity.normalized()
 		for enemy in hits:
-			var damage := roundi(projectile.damage * (1.0 + projectile.slow_damage)) if enemy.slowed > 0.0 else projectile.damage
-			_hit_enemy(enemy, damage, enemy.position - incoming)
+			_hit_enemy(enemy, projectile.damage, enemy.position - incoming, false, true, projectile.weapon_slot)
+			if projectile.deep_slow_duration > 0.0 and enemy.hp > 0 and enemy.tier != "boss" and enemy.slowed > 0.0:
+				enemy.deep_slowed = maxf(enemy.deep_slowed, projectile.deep_slow_duration)
+				enemy.slowed = maxf(enemy.slowed, enemy.deep_slowed)
 			if enemy.hp > 0 and projectile.burn > 0:
 				enemy.burn_damage = maxi(enemy.burn_damage, projectile.burn)
 				enemy.burn_left = 1.5
@@ -1489,14 +1735,16 @@ func _update_zones(delta: float) -> void:
 		zone.cooldown += zone.interval
 		for enemy in enemies:
 			if enemy.hp > 0 and enemy.position.distance_squared_to(zone.position) <= zone.radius * zone.radius:
-				_hit_enemy(enemy, zone.damage, zone.position, false, false)
+				_hit_enemy(enemy, zone.damage, zone.position, false, false, zone.weapon_slot)
 				if enemy.tier != "boss":
 					enemy.slowed = maxf(enemy.slowed, zone.slow)
 
 
-func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = false, direct: bool = true) -> void:
-	var damage := roundi(float(power) * (1.0 + enemy.fracture))
-	enemy.fracture = 0.0
+func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = false, direct: bool = true, weapon_slot: int = -1) -> void:
+	var damage := power
+	if weapon_slot >= 0 and weapon_slot != enemy.fracture_slot and _wave_elapsed < enemy.fracture_until:
+		damage = roundi(float(power) * (1.0 + enemy.fracture))
+		_clear_fracture(enemy)
 	if enemy.tier == "boss":
 		damage = roundi(damage * (1.5 if enemy.vulnerable else 0.32))
 	elif not breaks_armor and enemy.behavior == "armor" and _blocks_armor_hit(enemy, origin):
@@ -1507,6 +1755,12 @@ func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = 
 		enemy.shell_guard = enemy.shell_duration
 		enemy.shell_rearm = enemy.shell_duration + SHELL_OPEN_TIME
 	impact.emit(enemy.position, enemy.kind, enemy.hp == 0)
+
+
+func _clear_fracture(enemy: Enemy) -> void:
+	enemy.fracture = 0.0
+	enemy.fracture_slot = -1
+	enemy.fracture_until = 0.0
 
 
 func _blocks_armor_hit(enemy: Enemy, origin: Vector2) -> bool:
@@ -1526,6 +1780,8 @@ func _remove_defeated() -> void:
 		if enemy.tier == "boss":
 			boss_defeated = true
 		else:
+			if _route_target_kills < ROUTE_CHALLENGE_KILLS and enemy.kind == route_challenge_enemy(wave):
+				_route_target_kills += 1
 			var amount := 3 if enemy.tier == "elite" else 1
 			if enemy.tier == "elite" and not metrics.elite_kinds.has(enemy.kind):
 				metrics.elite_kinds.append(enemy.kind)
@@ -1542,6 +1798,10 @@ func _update_enemies(delta: float) -> void:
 	for enemy in enemies:
 		enemy.hit = maxf(0.0, enemy.hit - delta)
 		enemy.slowed = maxf(0.0, enemy.slowed - delta)
+		enemy.deep_slowed = maxf(0.0, enemy.deep_slowed - delta)
+		enemy.staggered = maxf(0.0, enemy.staggered - delta)
+		if enemy.fracture > 0.0 and _wave_elapsed >= enemy.fracture_until:
+			_clear_fracture(enemy)
 		if enemy.shell_rearm > 0.0:
 			enemy.shell_guard = maxf(0.0, enemy.shell_guard - delta)
 			enemy.shell_rearm = maxf(0.0, enemy.shell_rearm - delta)
@@ -1563,7 +1823,7 @@ func _update_enemies(delta: float) -> void:
 			var push := direction * (distance - gap) * 0.3
 			enemy.position = _move_around_roots(enemy.position, push, enemy.radius)
 			other.position = _move_around_roots(other.position, -push, other.radius)
-		if enemy.tier == "boss":
+		if enemy.tier == "boss" or enemy.staggered > 0.0:
 			continue
 		var radius := enemy.radius + HUNTER_CONTACT_RADIUS
 		if enemy.position.distance_squared_to(player.position) <= radius * radius:
@@ -1573,7 +1833,9 @@ func _update_enemies(delta: float) -> void:
 
 
 func _move_enemy(enemy: Enemy, delta: float) -> void:
-	var slow_factor := 0.55 if enemy.slowed > 0.0 else 1.0
+	if enemy.staggered > 0.0:
+		return
+	var slow_factor := DEEP_SLOW_SPEED if enemy.deep_slowed > 0.0 else (0.55 if enemy.slowed > 0.0 else 1.0)
 	if enemy.tier != "boss" and _terrain_contains(enemy.position, "mud"):
 		slow_factor *= 0.78
 	if enemy.shell_guard > 0.0:
@@ -1859,7 +2121,7 @@ func _advance_boss_lane(enemy: Enemy, delta: float) -> void:
 		var closest := previous if previous == enemy.position else Geometry2D.get_closest_point_to_segment(player.position, previous, enemy.position)
 		var half_width := GREATJAW_BITE_HALF_WIDTH if enemy.attack_bite else enemy.radius + HUNTER_CONTACT_RADIUS
 		if player.position.distance_squared_to(closest) <= half_width * half_width:
-			_damage_player(enemy, enemy.attack_direction)
+			_damage_player(enemy, enemy.attack_direction, false)
 	_align_boss_lane(enemy)
 	if is_zero_approx(enemy.attack_range):
 		_start_recovery(enemy)
@@ -1892,7 +2154,7 @@ func _ground_attack(enemy: Enemy) -> void:
 	if enemy.warns_with_fissures():
 		return
 	if enemy.attack_target.distance_squared_to(player.position) <= enemy.attack_range * enemy.attack_range:
-		_damage_player(enemy, enemy.attack_target.direction_to(player.position))
+		_damage_player(enemy, enemy.attack_target.direction_to(player.position), false)
 	if enemy.attack_lands:
 		var landing := _move_around_roots(enemy.position, enemy.attack_target - enemy.position, enemy.radius)
 		enemy.position = landing
@@ -1901,7 +2163,7 @@ func _ground_attack(enemy: Enemy) -> void:
 func _sweep_enemy(enemy: Enemy) -> void:
 	var relative := player.position - enemy.position
 	if relative.length_squared() <= enemy.attack_range * enemy.attack_range and (relative.is_zero_approx() or relative.normalized().dot(enemy.attack_direction) >= cos(enemy.attack_arc * 0.5)):
-		_damage_player(enemy, enemy.attack_direction)
+		_damage_player(enemy, enemy.attack_direction, false)
 
 
 func _start_recovery(enemy: Enemy) -> void:
@@ -1913,27 +2175,28 @@ func _start_recovery(enemy: Enemy) -> void:
 	enemy.attack_time = 0.32 if enemy.charge_remaining > 0 else (open_time if enemy.vulnerable else 0.72)
 
 
-func _damage_player(enemy: Enemy, direction: Vector2) -> void:
+func _damage_player(enemy: Enemy, direction: Vector2, contact: bool = true) -> void:
 	if player.invincible <= 0.0:
 		enemy.attack_hit = true
-	_injure(enemy.damage + difficulty_index * 2, direction, enemy.kind)
+	_injure(enemy.damage + difficulty_index * 2, direction, enemy.kind, contact)
 
 
-func _injure(damage: int, direction: Vector2, kind: int) -> void:
+func _injure(damage: int, direction: Vector2, kind: int, contact: bool = true) -> void:
 	if player.invincible > 0.0 or phase != Phase.PLAY:
 		return
 	var incoming_damage := damage
 	if _heal_guard_available:
 		damage = roundi(float(damage) * 0.65)
 		_heal_guard_available = false
-	var armor := player.armor + _gear.on_hurt(_wave_elapsed, kind == -1, player.hp * 3 <= player.max_hp, incoming_damage)
+	var armor := player.armor + _gear.on_hurt(_wave_elapsed, kind == -1, contact and kind >= 0, player.hp * 3 <= player.max_hp, incoming_damage)
 	if _cleave_guard_left > 0.0:
 		armor += 4
 	var lost := mini(player.hp, maxi(1, damage - armor))
 	player.hp -= lost
 	damage_taken[kind] = damage_taken.get(kind, 0) + lost
 	player.invincible = 0.72
-	player.position = _move_around_roots(player.position, direction * 22.0 * maxf(0.35, 1.0 - _gear.amount("flinch")), 12.0)
+	player.stagger_left = HUNTER_STAGGER_TIME * maxf(0.0, 1.0 - _gear.amount("flinch_time"))
+	player.position = _move_around_roots(player.position, direction * 22.0, HUNTER_CONTACT_RADIUS)
 	impact.emit(player.position, -1, true)
 	cue_played.emit(&"damage")
 	if player.hp == 0:
@@ -1973,14 +2236,20 @@ func _write_checkpoint() -> void:
 		"materials": materials,
 		"wave_pickup_materials": wave_pickup_materials,
 		"camp_supply_materials": camp_supply_materials,
+		"camp_economy": {
+			"spent": _camp_materials_spent,
+			"ember_bank": ember_bank,
+			"ember_payout": camp_ember_payout,
+			"route_reward": camp_route_reward,
+		},
 		"mud_ward_prepared": mud_ward_prepared,
 		"weapons": weapons.duplicate(),
 		"equipment": {
 			"levels": weapon_levels.duplicate(),
 			"refresh_used": _refresh_used,
 			"discount_used": _discount_used,
-			"camp_spent": _camp_spent,
-			"refunded_families": _refunded_families.duplicate(),
+			"camp_spent": _camp_materials_spent > 0,
+			"refunded_families": _camp_weapon_families(),
 		},
 		"owned_items": owned_items.duplicate(),
 		"offers": offers.duplicate(true),
@@ -2024,14 +2293,18 @@ func restore(data: Dictionary) -> bool:
 	var unknown := -1 if data.phase == Phase.CAMP else 0
 	wave_pickup_materials = data.get("wave_pickup_materials", unknown)
 	camp_supply_materials = data.get("camp_supply_materials", unknown)
+	var economy: Dictionary = data.get("camp_economy", {})
+	# Older saves tracked whether the player spent anything, without recording the amount.
+	_camp_materials_spent = economy.get("spent", (CAMP_SUPPLY + 1) if data.equipment.camp_spent else 0)
+	ember_bank = economy.get("ember_bank", 0)
+	camp_ember_payout = economy.get("ember_payout", 0)
+	camp_route_reward = economy.get("route_reward", 0)
 	mud_ward_prepared = data.get("mud_ward_prepared", false)
 	_mud_ward_active = false
 	weapons.assign(data.weapons)
 	weapon_levels.assign(data.equipment.levels)
 	_refresh_used = data.equipment.refresh_used
 	_discount_used = data.equipment.discount_used
-	_camp_spent = data.equipment.camp_spent
-	_refunded_families.assign(data.equipment.refunded_families)
 	owned_items.assign(data.owned_items)
 	offers.assign(data.offers.duplicate(true))
 	heal_available = data.heal_available
@@ -2112,6 +2385,8 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 			return false
 	if not _valid_equipment(data.get("equipment"), data.weapons):
 		return false
+	if not _valid_camp_economy(data, routes):
+		return false
 	var max_hp := int(Catalog.HUNTERS[data.selected_hunter].hp)
 	for id in data.owned_items:
 		if typeof(id) != TYPE_STRING:
@@ -2165,6 +2440,23 @@ static func _valid_equipment(state: Variant, ids: Array) -> bool:
 		if not state.get(field) is bool:
 			return false
 	return true
+
+
+static func _valid_camp_economy(data: Dictionary, routes: Dictionary) -> bool:
+	var economy: Variant = data.get("camp_economy", {})
+	if not economy is Dictionary:
+		return false
+	if not data.has("camp_economy"):
+		return true
+	var limits := {"spent": 1000000, "ember_bank": EMBER_BANK_LIMIT, "ember_payout": EMBER_BANK_LIMIT, "route_reward": 3}
+	for field in limits:
+		var amount: Variant = economy.get(field)
+		if not amount is int or amount < 0 or amount > limits[field]:
+			return false
+	if data.phase == Phase.PLAY:
+		return economy.ember_payout == 0 and economy.route_reward == 0
+	var supply := int(data.get("camp_supply_materials", -1))
+	return (economy.ember_payout == 0 or routes.has(data.wave + 1)) and economy.ember_payout + economy.route_reward <= maxi(0, supply)
 
 
 static func _valid_damage_taken(state: Variant) -> bool:
