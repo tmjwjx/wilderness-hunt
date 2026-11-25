@@ -54,6 +54,7 @@ func verify() -> void:
 	_check(scene.game.phase == Combat.Phase.PLAY, "menu button resumes a hunt")
 	Input.joy_connection_changed.emit(DEVICE, false)
 	_check(scene.game.phase == Combat.Phase.PAUSE and scene._controller == -1, "disconnection pauses and restores keyboard hints")
+	await _verify_camp_abilities(scene)
 
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
@@ -62,6 +63,65 @@ func verify() -> void:
 		Store.clear(path)
 	print("Controller input checks: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _verify_camp_abilities(scene: Control) -> void:
+	var game: Combat = scene.game
+	game.toggle_pause()
+	game._enter_camp()
+	game.materials = 200
+	game.offers.assign([
+		{"id": "material_bag", "kind": "item", "price": 7, "purchased": false},
+		{"id": "light_sling", "kind": "item", "price": 9, "purchased": false},
+		{"id": "ginger_pill", "kind": "item", "price": 6, "purchased": false},
+		{"id": "axe", "kind": "weapon", "price": 6, "purchased": false},
+		{"id": "spear", "kind": "weapon", "price": 7, "purchased": false},
+		{"id": "dart", "kind": "weapon", "price": 7, "purchased": false},
+		{"id": "hammer", "kind": "weapon", "price": 7, "purchased": false},
+	])
+	var camp = scene.camp
+	var base_interval := float(game.weapon_passive_stats(0).interval)
+	_check(game.buy_offer(0) and game.buy_offer(1) and game.buy_offer(2), "buys passive effects and prepares the next-wave consumable")
+	for index in range(3, 6):
+		_check(game.buy_offer(index), "fills a weapon slot")
+	camp.present(game)
+	await process_frame
+	_button(JOY_BUTTON_DPAD_LEFT)
+	_check(root.gui_get_focus_owner() == camp._resource_sell_buttons.get("material_bag"), "shop still reaches the resource sale")
+	_button(JOY_BUTTON_DPAD_UP)
+	_check(root.gui_get_focus_owner() == camp._abilities_button, "resource sale reaches Hunt Abilities")
+	_button(JOY_BUTTON_A)
+	await process_frame
+	var abilities := camp._abilities_text.get_parsed_text() as String
+	var interval := float(game.weapon_passive_stats(0).interval)
+	_check(camp._abilities_overlay.visible and interval < base_interval, "A opens Hunt Abilities with the equipped weapon's modified attack interval")
+	_check(abilities.contains(camp.tr("常驻伤害 %d · 间隔 %.2f 秒") % [game.weapon_passive_stats(0).damage, interval]), "weapon stats match the battle calculation")
+	_check(abilities.contains(camp.tr("生命 %d / %d · 移速 %d · 拾取范围 %d") % [game.player.hp, game.player.max_hp, game.player.speed, game.player.pickup]), "hunter stats include purchased bonuses")
+	_check(abilities.contains(camp.tr("姜草丸已备好")), "prepared next-wave consumable appears in Hunt Abilities")
+	_click((camp._footer.get_child(-1) as Control).get_global_rect().get_center())
+	_check(game.phase == Combat.Phase.CAMP and camp._abilities_close.has_focus(), "a click outside the abilities panel preserves its focus and blocks underlying camp actions")
+	_button(JOY_BUTTON_B)
+	await process_frame
+	_check(not camp._abilities_overlay.visible and root.gui_get_focus_owner() == camp._abilities_button and game.phase == Combat.Phase.CAMP, "B closes only Hunt Abilities and restores focus")
+	_button(JOY_BUTTON_DPAD_RIGHT)
+	_button(JOY_BUTTON_A)
+	await process_frame
+	_check(root.gui_get_focus_owner() == camp._slots.front() and camp._abilities_button.disabled, "full loadout enters the replacement slots")
+	_button(JOY_BUTTON_DPAD_UP)
+	_check(root.gui_get_focus_owner() != camp._abilities_button, "disabled Hunt Abilities does not take replacement focus")
+	_button(JOY_BUTTON_B)
+	await process_frame
+	_check(camp._replacement == -1 and not camp._abilities_button.disabled, "B cancels replacement and restores Hunt Abilities")
+
+
+func _click(position: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = position
+		event.global_position = position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		root.push_input(event, true)
 
 
 func _button(index: JoyButton) -> void:

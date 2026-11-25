@@ -32,6 +32,11 @@ var _save_status: Label
 var _slots: Array[Button] = []
 var _upgrade_buttons: Array[Button] = []
 var _resource_sell_buttons: Dictionary[String, Button] = {}
+var _camp_layout: MarginContainer
+var _abilities_button: Button
+var _abilities_overlay: ColorRect
+var _abilities_close: Button
+var _abilities_text: RichTextLabel
 var _sell_dialog: ConfirmationDialog
 var _pending_sale: Callable
 var _sale_focus: Control
@@ -46,6 +51,7 @@ func _ready() -> void:
 	for side in ["top", "bottom"]:
 		margins.add_theme_constant_override("margin_" + side, 32)
 	add_child(margins)
+	_camp_layout = margins
 	var layout := Ui.column(margins, 14)
 	var header := HBoxContainer.new()
 	layout.add_child(header)
@@ -83,7 +89,13 @@ func _ready() -> void:
 	inventory_card.custom_minimum_size.x = 368.0
 	body.add_child(inventory_card)
 	var inventory_layout := Ui.column(inventory_card, 10)
-	Ui.label(inventory_layout, "随身装备", 24)
+	var gear_header := HBoxContainer.new()
+	inventory_layout.add_child(gear_header)
+	var gear_title := Ui.label(gear_header, "随身装备", 24)
+	gear_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gear_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_abilities_button = Ui.button(gear_header, "本局能力", _show_abilities)
+	_abilities_button.custom_minimum_size.y = 32.0
 	_gear = Ui.column(inventory_layout, 5)
 	Ui.label(inventory_layout, "营地物品", 19)
 	var scroll := ScrollContainer.new()
@@ -110,6 +122,7 @@ func _ready() -> void:
 	_footer = HBoxContainer.new()
 	_footer.add_theme_constant_override(&"separation", 12)
 	layout.add_child(_footer)
+	_build_abilities_overlay()
 	_sell_dialog = ConfirmationDialog.new()
 	_sell_dialog.confirmed.connect(_confirm_sell)
 	_sell_dialog.canceled.connect(_cancel_sell)
@@ -120,6 +133,8 @@ func _ready() -> void:
 func present(model: Combat) -> void:
 	game = model
 	_replacement = -1
+	_abilities_overlay.hide()
+	_camp_layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	_sell_dialog.hide()
 	_pending_sale = Callable()
 	_sale_focus = null
@@ -206,7 +221,13 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	var continue_button := Ui.button(_footer, "继续狩猎", func(): game.continue_hunt(), true)
 	continue_button.disabled = not game.route_options.is_empty() or _replacement >= 0
 	continue_button.custom_minimum_size.x = 138.0
-	_link_resource_focus(first_available if first_available != null else save_button, continue_button)
+	var entry := first_available if first_available != null else save_button
+	_abilities_button.disabled = _replacement >= 0
+	_abilities_button.focus_mode = Control.FOCUS_NONE if _abilities_button.disabled else Control.FOCUS_ALL
+	if entry != null and not _abilities_button.disabled:
+		_abilities_button.focus_neighbor_right = _abilities_button.get_path_to(entry)
+		entry.focus_neighbor_left = entry.get_path_to(_abilities_button)
+	_link_resource_focus(entry, continue_button)
 
 	if _replacement >= 0:
 		_slots.front().grab_focus()
@@ -247,9 +268,7 @@ func _refresh_inventory() -> void:
 	if game.owned_items.is_empty():
 		Ui.label(_inventory, "暂无", 15, MUTED)
 		return
-	var counts := {}
-	for id in game.owned_items:
-		counts[id] = counts.get(id, 0) + 1
+	var counts := _item_counts()
 	for id in counts:
 		var item := Catalog.item_data(id)
 		var name_text := tr(String(item["name"]))
@@ -271,6 +290,89 @@ func _refresh_inventory() -> void:
 		_resource_sell_buttons[id] = sell_button
 
 
+func _item_counts() -> Dictionary[String, int]:
+	var counts: Dictionary[String, int] = {}
+	for id in game.owned_items:
+		counts[id] = counts.get(id, 0) + 1
+	return counts
+
+
+func _build_abilities_overlay() -> void:
+	_abilities_overlay = ColorRect.new()
+	_abilities_overlay.color = Color("21140ccb")
+	_abilities_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_abilities_overlay)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_abilities_overlay.add_child(center)
+	var card := Ui.panel(PAPER, EDGE, 22)
+	center.add_child(card)
+	var body := Ui.column(card, 12)
+	Ui.label(body, "本局能力", 24)
+	_abilities_text = RichTextLabel.new()
+	_abilities_text.custom_minimum_size = Vector2(530, 320)
+	_abilities_text.add_theme_font_size_override(&"normal_font_size", 17)
+	_abilities_text.add_theme_color_override(&"default_color", INK)
+	body.add_child(_abilities_text)
+	_abilities_close = Ui.button(body, "关闭", _close_abilities, true)
+	_abilities_close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_abilities_close.custom_minimum_size.x = 112.0
+	_abilities_close.gui_input.connect(_abilities_input)
+	_abilities_overlay.hide()
+
+
+func _show_abilities() -> void:
+	var hunter: Dictionary = Catalog.HUNTERS[game.selected_hunter]
+	var player := game.player
+	_abilities_text.clear()
+	_add_ability(tr(String(hunter.name)), tr("被动 · %s") % tr(String(hunter.description)))
+	var attributes := tr("生命 %d / %d · 移速 %d · 拾取范围 %d") % [player.hp, player.max_hp, player.speed, player.pickup]
+	_add_ability(tr("猎人属性"), attributes)
+	for slot in range(game.weapons.size()):
+		var id := game.weapons[slot]
+		if not id.is_empty():
+			var weapon: Dictionary = Catalog.WEAPONS[id]
+			var heading := tr(String(weapon.name)) + tr(" · %d 级") % game.weapon_levels[slot]
+			var stats := game.weapon_passive_stats(slot)
+			var damage := tr("常驻伤害 %d · 间隔 %.2f 秒") % [stats.damage, stats.interval]
+			_add_ability(heading, damage + "\n" + tr(String(weapon.description)))
+	var counts := _item_counts()
+	for id in counts:
+		var item := Catalog.item_data(id)
+		_add_ability("%s × %d" % [tr(String(item.name)), counts[id]], tr(String(item.description)))
+	if game.mud_ward_prepared:
+		var ginger := Catalog.item_data("ginger_pill")
+		_add_ability(tr("姜草丸已备好"), tr(String(ginger.description)))
+	_camp_layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	_abilities_overlay.show()
+	_abilities_text.scroll_to_line(0)
+	_abilities_close.grab_focus()
+
+
+func _add_ability(heading: String, description: String) -> void:
+	_abilities_text.push_bold()
+	_abilities_text.add_text(heading)
+	_abilities_text.pop()
+	_abilities_text.add_text("\n" + description + "\n\n")
+
+
+func _abilities_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_cancel"):
+		_abilities_close.accept_event()
+		_close_abilities()
+	elif event.is_action_pressed(&"ui_down", true) or event.is_action_pressed(&"ui_up", true):
+		_abilities_close.accept_event()
+		var scroll_bar := _abilities_text.get_v_scroll_bar()
+		scroll_bar.value += 56 if event.is_action_pressed(&"ui_down", true) else -56
+
+
+func _close_abilities() -> void:
+	_abilities_overlay.hide()
+	_camp_layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	_abilities_button.grab_focus()
+
+
 func _link_resource_focus(entry: Button, continue_button: Button) -> void:
 	if _resource_sell_buttons.is_empty():
 		return
@@ -284,6 +386,8 @@ func _link_resource_focus(entry: Button, continue_button: Button) -> void:
 		button.focus_neighbor_bottom = button.get_path_to(buttons[index + 1] if index + 1 < buttons.size() else continue_button)
 		if index > 0:
 			button.focus_neighbor_top = button.get_path_to(buttons[index - 1])
+		else:
+			button.focus_neighbor_top = button.get_path_to(_abilities_button)
 		button.gui_input.connect(_leave_resource_focus.bind(entry))
 
 

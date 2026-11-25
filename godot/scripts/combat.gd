@@ -1677,9 +1677,26 @@ func hunter_attack_prepared() -> bool:
 	return _gap_ready or _hazard_ready or _wave_elapsed < _roaming_boost_until
 
 
-func _fire(delta: float) -> void:
-	_update_pending_strikes(delta)
-	var perk := _hunter_perk()
+func weapon_passive_stats(slot: int) -> Dictionary:
+	var spec: Dictionary = Catalog.WEAPONS[weapons[slot]]
+	var family := Equipment.family_of(weapons[slot])
+	var level := weapon_levels[slot]
+	return {
+		"damage": maxi(1, roundi(float(spec.damage) * _weapon_damage_scale(level, family))),
+		"interval": _weapon_interval(float(spec.interval), level, family, _kit_haste(_hunter_perk()), 1.0),
+	}
+
+
+func _weapon_damage_scale(level: int, family: String) -> float:
+	return player.damage_scale * ((1.0 + 0.23 * (level - 1)) * (1.0 + _gear.family_amount("damage_scale", family)))
+
+
+func _weapon_interval(interval: float, level: int, family: String, kit_haste: float, speed_bonus: float) -> float:
+	var haste := player.attack_speed + _gear.family_amount("attack_speed", family)
+	return maxf(0.12, interval / (haste * kit_haste * speed_bonus * (1.0 + 0.08 * (level - 1))))
+
+
+func _kit_haste(perk: String) -> float:
 	var kit_haste := 1.0
 	if perk == "varied_kit":
 		var families := {}
@@ -1688,6 +1705,13 @@ func _fire(delta: float) -> void:
 				var weapon: Dictionary = Catalog.WEAPONS[id]
 				families[weapon.get("family", weapon.mode)] = true
 		kit_haste += 0.07 * maxf(0.0, families.size() - 1)
+	return kit_haste
+
+
+func _fire(delta: float) -> void:
+	_update_pending_strikes(delta)
+	var perk := _hunter_perk()
+	var kit_haste := _kit_haste(perk)
 	for slot in range(SLOT_COUNT):
 		var id := weapons[slot]
 		if id.is_empty():
@@ -1708,8 +1732,7 @@ func _fire(delta: float) -> void:
 		if direction.is_zero_approx():
 			direction = Vector2.from_angle(player.angle)
 		player.angle = direction.angle()
-		var damage_scale := player.damage_scale
-		damage_scale *= (1.0 + 0.23 * (level - 1)) * (1.0 + _gear.family_amount("damage_scale", family))
+		var damage_scale := _weapon_damage_scale(level, family)
 		if _hazard_ready:
 			damage_scale *= 1.35
 			_hazard_ready = false
@@ -1758,8 +1781,7 @@ func _fire(delta: float) -> void:
 				if family == "axe":
 					_gap_ready = false
 		var speed_bonus := 1.2 if mode == "projectile" and _wave_elapsed < _roaming_boost_until else 1.0
-		var haste := player.attack_speed + _gear.family_amount("attack_speed", family)
-		_weapon_cooldowns[slot] = maxf(0.12, float(spec.interval) / (haste * kit_haste * speed_bonus * (1.0 + 0.08 * (level - 1))))
+		_weapon_cooldowns[slot] = _weapon_interval(float(spec.interval), level, family, kit_haste, speed_bonus)
 		cue_played.emit(&"shot")
 
 
