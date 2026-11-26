@@ -95,9 +95,8 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, pl
 				routes.append(String(combat.route_options[route_index].id))
 				if not combat.choose_route(route_index):
 					break
-			if swaps.has(camp_count) and not _buy_planned_weapon(combat, swaps[camp_count], purchase_log):
-				printerr("Planned weapon not available at camp ", camp_count)
-				break
+			if swaps.has(camp_count):
+				_try_planned_swap(combat, swaps[camp_count], purchase_log)
 			_policy.shop(combat, purchase_log)
 			if not combat.continue_hunt():
 				break
@@ -125,6 +124,16 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, pl
 		"weapons": combat.weapons, "levels": combat.weapon_levels, "purchases": purchase_log, "damage_taken": combat.damage_taken,
 	}))
 	return complete
+
+
+func _try_planned_swap(game: Combat, swap: Dictionary, purchases: Array[String]) -> void:
+	if _buy_planned_weapon(game, swap, purchases):
+		return
+	if game.refresh_offers():
+		purchases.append("refresh@%d" % (game.wave + 1))
+		if _buy_planned_weapon(game, swap, purchases):
+			return
+	purchases.append("out_of_stock:%s@%d" % [swap.weapon, game.wave + 1])
 
 
 func _buy_planned_weapon(game: Combat, swap: Dictionary, purchases: Array[String]) -> bool:
