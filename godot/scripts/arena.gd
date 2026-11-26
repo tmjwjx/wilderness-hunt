@@ -2,15 +2,12 @@ extends Control
 
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const HunterArt = preload("res://scripts/hunter_art.gd")
+const HunterPose = preload("res://scripts/hunter_pose.gd")
 const HEIGHT := 620.0
 const OUTLINE := Color("38251c")
 const SHADOW := Color("794f3583")
 const BONE := Color("fce5b2")
-const HUNTER_CLOTHES := [
-	Color("828451"), Color("a06540"), Color("686d56"), Color("a07b4c"),
-	Color("77533d"), Color("598060"), Color("a7855d"), Color("657572"),
-	Color("806d86"), Color("a95e3c"), Color("776154"), Color("897a48"),
-]
 const SWING_LIFETIME := 0.24
 const SHAKE_LIFETIME := 0.16
 const ATLAS_PATH := "res://assets/arena-sprites.png"
@@ -21,6 +18,8 @@ const HUNTER_FRAME := Vector2(82, 88)
 const MATERIAL_FRAME := Vector2(34, 32)
 const PEBBLE_FRAME := Vector2(44, 22)
 const SPARK_FRAME := Vector2(10, 10)
+const WEAPON_FRAME := Vector2(78, 34)
+const HUNTER_WEAPONS := [&"sling", &"dart", &"spear", &"axe", &"hammer", &"bramble"]
 
 
 class Spark:
@@ -64,24 +63,31 @@ var _screen_shake := true
 var _shake_left := 0.0
 var _shake_offset := Vector2.ZERO
 var _atlas: Texture2D
+var _hunter_pose := HunterPose.new()
 
 
 func attach(round: Combat) -> void:
 	game = round
-	if ResourceLoader.exists(ATLAS_PATH):
-		_atlas = load(ATLAS_PATH) as Texture2D
-		if _atlas != null and _atlas.get_size() != Vector2(atlas_size()):
-			_atlas = null
+	load_sprite_atlas()
 	game.impact.connect(_on_impact)
 	game.melee_swing.connect(_on_swing)
+	game.hunter_attacked.connect(_hunter_pose.attack)
 	game.phase_changed.connect(_on_phase_changed)
 	resized.connect(_sync_size)
 	_sync_size()
 
 
+func load_sprite_atlas() -> void:
+	if ResourceLoader.exists(ATLAS_PATH):
+		_atlas = load(ATLAS_PATH) as Texture2D
+		if _atlas != null and _atlas.get_size() != Vector2(atlas_size()):
+			_atlas = null
+
+
 func reset_effects() -> void:
 	_sparks.clear()
 	_swings.clear()
+	_hunter_pose.reset()
 	_reset_shake()
 
 
@@ -100,12 +106,15 @@ func _reset_shake() -> void:
 func _on_phase_changed() -> void:
 	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
 		_reset_shake()
+	if game.phase in [Combat.Phase.TITLE, Combat.Phase.CAMP, Combat.Phase.WON, Combat.Phase.LOST]:
+		_hunter_pose.reset()
 	queue_redraw()
 
 
 func tick(delta: float) -> void:
 	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
 		return
+	_hunter_pose.tick(delta, game.player.visual_travel)
 	if _shake_left > 0.0:
 		_shake_left = maxf(0.0, _shake_left - delta)
 		var remaining := _shake_left / SHAKE_LIFETIME
@@ -133,6 +142,8 @@ func _sync_size() -> void:
 
 
 func _on_impact(at: Vector2, kind: int, burst: bool) -> void:
+	if kind == -1:
+		_hunter_pose.hurt()
 	if _screen_shake and (kind == -1 or (burst and kind == int(game.region().boss))):
 		_shake_left = SHAKE_LIFETIME
 	var color := BONE
@@ -210,20 +221,13 @@ func _draw() -> void:
 
 	var hunter := game.player
 	if hunter.hp > 0:
-		var bob := sin(hunter.position.x * 0.065 + hunter.position.y * 0.055) * 0.85
-		var position := hunter.position + Vector2(0, bob)
-		var facing := cos(hunter.angle)
 		if game.hunter_guard_active() or game.hunter_attack_prepared():
 			_place(hunter.position + Vector2(0.0, 10.0))
 			if game.hunter_guard_active():
 				draw_arc(Vector2.ZERO, 31.0, 0.0, TAU, 24, Color("91c3a4d0"), 2.5, true)
 			else:
 				draw_arc(Vector2.ZERO, 31.0, PI * 0.15, PI * 0.85, 12, Color("ffd383e0"), 3.0, true)
-		if _atlas == null:
-			_draw_hunter(position, facing, 1.05, hunter.invincible > 0.56)
-		else:
-			_place(position, 1.05, facing < 0.0)
-			_draw_sprite(hunter_cell(game.selected_hunter, hunter.invincible > 0.56), HUNTER_FRAME)
+		_draw_hunter_motion(hunter.position)
 		if hunter.invincible > 0.0:
 			_place(hunter.position)
 			draw_arc(Vector2.ZERO, 25.0, 0.0, TAU, 40, Color("fff0ba9f"), 2.0, true)
@@ -246,7 +250,7 @@ static func dust_beast_tint(distance: float, boss: bool) -> Color:
 
 
 static func atlas_size() -> Vector2i:
-	var rows := ceili(float(material_cell() + 4) / ATLAS_COLUMNS)
+	var rows := ceili(float(material_cell() + 5) / ATLAS_COLUMNS)
 	return Vector2i(ATLAS_CELL * ATLAS_SCALE * Vector2(ATLAS_COLUMNS, rows))
 
 
@@ -268,6 +272,13 @@ static func material_cell() -> int:
 	return (Catalog.enemy_count() + Catalog.HUNTERS.size()) * 2
 
 
+static func weapon_atlas_center(weapon: StringName) -> Vector2:
+	var index := maxi(0, HUNTER_WEAPONS.find(weapon))
+	@warning_ignore("integer_division")
+	var tile := Vector2((index % 2) * 2 - 1, index / 2 - 1)
+	return atlas_center(material_cell() + 4) + tile * 42.0
+
+
 static func beast_frame(kind: int) -> Vector2:
 	match int(Catalog.enemy(kind).get("art", kind)):
 		Catalog.EnemyKind.BOSS: return Vector2(204, 148)
@@ -279,7 +290,11 @@ static func beast_frame(kind: int) -> Vector2:
 
 
 func _draw_sprite(index: int, frame: Vector2, modulate_color := Color.WHITE) -> void:
-	var source := Rect2((atlas_center(index) - frame * 0.5) * ATLAS_SCALE, frame * ATLAS_SCALE)
+	_draw_atlas_region(atlas_center(index), frame, modulate_color)
+
+
+func _draw_atlas_region(center: Vector2, frame: Vector2, modulate_color := Color.WHITE) -> void:
+	var source := Rect2((center - frame * 0.5) * ATLAS_SCALE, frame * ATLAS_SCALE)
 	draw_texture_rect_region(_atlas, Rect2(-frame * 0.5, frame), source, modulate_color)
 
 
@@ -503,52 +518,138 @@ func _shape(vertices: PackedVector2Array, fill: Color, stroke := 2.0) -> void:
 
 func _draw_hunter(at: Vector2, facing: float, factor: float, damaged := false) -> void:
 	_place(at, factor, facing < 0.0)
-	_oval(Vector2(0, 14), Vector2(22, 8), SHADOW)
-	_oval(Vector2(-9, 15), Vector2(5.5, 7.4), Color("a6633e"), 1.8)
-	_oval(Vector2(9, 15), Vector2(5.5, 7.4), Color("a6633e"), 1.8)
+	HunterArt.paint(self, game.selected_hunter, damaged)
 
-	_oval(Vector2(-3, 6), Vector2(15, 13), Color("9f683a"), 2.4)
-	_shape(PackedVector2Array([
-		Vector2(-16, 1), Vector2(-8, -4), Vector2(-1, 3), Vector2(9, 0), Vector2(10, 14),
-		Vector2(5, 18), Vector2(2, 14), Vector2(-4, 18), Vector2(-8, 14), Vector2(-13, 16),
-	]), HUNTER_CLOTHES[game.selected_hunter % HUNTER_CLOTHES.size()], 1.9)
-	_oval(Vector2(-16, 3), Vector2(5.4, 6.2), Color("cc8b54"), 1.6)
-	_oval(Vector2(14, 4), Vector2(5.7, 6.1), Color("cc8b54"), 1.6)
 
-	var skin := Color("ffe7b5") if damaged else Color("e1a467")
-	_oval(Vector2(-17, -9), Vector2(5.4, 7), Color("c47d4e"), 1.9)
-	_oval(Vector2(16, -9), Vector2(5.4, 7), Color("c47d4e"), 1.9)
-	_oval(Vector2(0, -8), Vector2(19, 16.4), skin, 2.1)
-	_shape(PackedVector2Array([
-		Vector2(-18, -10), Vector2(-19, -21), Vector2(-12, -19), Vector2(-11, -29),
-		Vector2(-3, -23), Vector2(1, -31), Vector2(8, -25), Vector2(14, -27),
-		Vector2(18, -20), Vector2(16, -15), Vector2(9, -18), Vector2(7, -13),
-		Vector2(1, -18), Vector2(-5, -14), Vector2(-10, -18),
-	]), Color("5e3c27"), 2.0)
-	draw_polyline(PackedVector2Array([Vector2(-13, -21), Vector2(-10, -24), Vector2(-7, -21)]), Color("a17242"), 1.4, true)
-	_oval(Vector2(-6, -7), Vector2(2.25, 3.35), OUTLINE)
-	_oval(Vector2(6, -7), Vector2(2.25, 3.35), OUTLINE)
-	draw_circle(Vector2(-1, -3), 1.7, Color("af663d"), true, -1.0, true)
-	draw_arc(Vector2(0, -1), 3.5, 0.34, 2.7, 8, OUTLINE, 1.5, true)
-	draw_line(Vector2(-15, -7), Vector2(-12, -3), Color("a6412e"), 2.2, true)
-	draw_line(Vector2(-12, -8), Vector2(-9, -4), Color("a6412e"), 2.2, true)
-	for offset in [-4.5, 1.0, 6.5]:
-		draw_circle(Vector2(offset, 9.5), 2.0, BONE, true, -1.0, true)
+func _draw_hunter_motion(at: Vector2) -> void:
+	paint_hunter(at, game.selected_hunter, _hunter_idle_weapon(), _hunter_pose)
 
-	var hunter_weapon: String = Catalog.HUNTERS[game.selected_hunter]["weapon"]
-	var weapon_mode: String = Catalog.WEAPONS[hunter_weapon]["mode"]
-	match weapon_mode:
-		"pierce":
-			draw_line(Vector2(16, 22), Vector2(26, -21), OUTLINE, 4.0, true)
-			draw_line(Vector2(16, 22), Vector2(26, -21), Color("a67649"), 2.0, true)
-			_shape(PackedVector2Array([Vector2(23, -17), Vector2(30, -29), Vector2(31, -15)]), BONE, 1.5)
-		"zone":
-			_oval(Vector2(21, 7), Vector2(6.5, 5.8), Color("a7493b"), 1.6)
-			draw_line(Vector2(20, 2), Vector2(24, -2), Color("5d663c"), 2.0, true)
+
+func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose: HunterPose, factor := 1.05) -> void:
+	var profile := HunterArt.PROFILES[hunter_index]
+	var skin: Color = profile.skin
+	var cloth: Color = profile.cloth
+	var facing := pose.facing
+	var attack := pose.attack_amount()
+	var recoil := pose.hurt_amount()
+	var damaged := recoil > 0.28
+	var aim := Vector2(pose.attack_aim.x * facing, pose.attack_aim.y)
+	var weapon := pose.attack_family if attack > 0.0 else idle_weapon
+	var bulk := float(profile.width)
+	var torso := at + Vector2(facing * (attack * 2.8 - recoil * 4.2), pose.body_bob() + recoil * 2.1)
+	var lean := facing * (0.045 * pose.gait + attack * 0.09 - recoil * 0.24)
+	var stretch := Vector2(1.0 + recoil * 0.07, 1.0 - recoil * 0.10)
+	_place(at, factor, facing < 0.0)
+	_oval(Vector2(0, 19), Vector2(21, 6.5), SHADOW)
+	_draw_hunter_boot(Vector2(-bulk * 0.44, 15), pose.step_offset(true), cloth.darkened(0.37), skin.darkened(0.24))
+	_draw_hunter_boot(Vector2(bulk * 0.45, 16), pose.step_offset(false), cloth.darkened(0.30), skin.darkened(0.15))
+	_place(torso, factor, facing < 0.0, lean, stretch)
+	if _atlas == null:
+		HunterArt.paint(self, hunter_index, damaged)
+	else:
+		_draw_sprite(hunter_cell(hunter_index, damaged), HUNTER_FRAME)
+	_draw_hunter_weapon(weapon, aim, attack, bulk, skin.lerp(Color("ffd6a2"), recoil * 0.52), cloth)
+
+
+func _hunter_idle_weapon() -> StringName:
+	for id in game.weapons:
+		if not id.is_empty():
+			return StringName(Catalog.WEAPONS[id].get("family", id))
+	var starter: String = Catalog.HUNTERS[game.selected_hunter].weapon
+	return StringName(Catalog.WEAPONS[starter].get("family", starter))
+
+
+func _draw_hunter_boot(hip: Vector2, stride: Vector2, leather: Color, skin: Color) -> void:
+	var foot := hip + Vector2(1.0, 6.0) + stride
+	draw_line(hip, foot, OUTLINE, 8.0, true)
+	draw_line(hip, foot, skin, 5.1, true)
+	_oval(foot + Vector2(1.0, 1.0), Vector2(5.6, 3.9), leather, 1.35)
+	draw_line(foot + Vector2(-2.5, 0), foot + Vector2(2.5, -0.7), leather.lightened(0.24), 1.6, true)
+
+
+func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: float, skin: Color, cloth: Color) -> void:
+	var shoulder := Vector2(bulk * 0.65, 1.0)
+	var rest := Vector2(bulk * 0.85 + 5.0, 7.0)
+	var idle_angle := -0.36
+	var release := rest + aim * 11.0 + Vector2(0, -6)
+	match weapon:
+		&"sling":
+			idle_angle = -0.48
+			release += Vector2(1, -4)
+		&"dart":
+			release = rest + aim * 15.0 + Vector2(2, -6)
+		&"spear":
+			idle_angle = -1.11
+			release = rest + aim * 16.0
+		&"axe":
+			idle_angle = -0.94
+			release = rest + aim * 12.0 + Vector2(2, -5)
+		&"hammer":
+			idle_angle = -1.22
+			release = rest + aim * 13.0 + Vector2(1, 8)
+		&"bramble":
+			idle_angle = -0.15
+			release = rest + aim * 12 + Vector2(1, -7)
+	var hand := rest.lerp(release, attack)
+	var rotation := lerp_angle(idle_angle, aim.angle(), attack)
+	if weapon == &"sling" or weapon == &"axe":
+		rotation += sin(attack * PI) * 0.50
+	if weapon in [&"spear", &"hammer"] and attack > 0.18:
+		var off_hand := hand - Vector2.from_angle(rotation) * 11.0
+		draw_line(Vector2(-bulk * 0.62, 4), off_hand, OUTLINE, 6.1, true)
+		draw_line(Vector2(-bulk * 0.62, 4), off_hand, cloth.darkened(0.17), 3.8, true)
+	draw_line(shoulder, hand, OUTLINE, 8.3, true)
+	draw_line(shoulder, hand, skin, 5.5, true)
+	draw_line(shoulder, shoulder.lerp(hand, 0.44), cloth.lightened(0.12), 4.2, true)
+	var weapon_transform := _sprite * Transform2D(rotation, hand)
+	if _atlas == null:
+		draw_set_transform_matrix(weapon_transform)
+		_draw_held_weapon(weapon)
+	else:
+		var throw_stretch := 1.0 + attack * (0.22 if weapon == &"sling" or weapon == &"bramble" else 0.0)
+		draw_set_transform_matrix(weapon_transform * Transform2D(Vector2(throw_stretch, 0.0), Vector2.DOWN, Vector2.ZERO))
+		_draw_atlas_region(weapon_atlas_center(weapon), WEAPON_FRAME)
+	draw_set_transform_matrix(weapon_transform)
+	draw_circle(Vector2.ZERO, 4.0, OUTLINE, true, -1.0, true)
+	draw_circle(Vector2.ZERO, 2.7, skin, true, -1.0, true)
+	draw_set_transform_matrix(_sprite)
+
+
+func _draw_held_weapon(weapon: StringName) -> void:
+	var wood := Color("99704b")
+	var stone := Color("85766d")
+	match weapon:
+		&"spear":
+			draw_line(Vector2(-16, 0), Vector2(24, 0), OUTLINE, 4.8, true)
+			draw_line(Vector2(-16, 0), Vector2(24, 0), wood, 2.4, true)
+			_shape(PackedVector2Array([Vector2(19,-5), Vector2(32,0), Vector2(19,5), Vector2(21,0)]), BONE, 1.5)
+		&"axe":
+			draw_line(Vector2(-10, 0), Vector2(18, 0), OUTLINE, 5.5, true)
+			draw_line(Vector2(-10, 0), Vector2(18, 0), wood, 2.6, true)
+			_shape(PackedVector2Array([Vector2(12,-4), Vector2(15,-11), Vector2(25,-9), Vector2(30,-1), Vector2(20,5), Vector2(13,4)]), stone.lightened(0.08), 1.9)
+			draw_line(Vector2(24,-7), Vector2(28,-1), Color("bba995"), 1.7, true)
+		&"hammer":
+			draw_line(Vector2(-13, 0), Vector2(23, 0), OUTLINE, 6.3, true)
+			draw_line(Vector2(-13, 0), Vector2(23, 0), wood, 3.2, true)
+			_shape(PackedVector2Array([Vector2(15,-7), Vector2(26,-10), Vector2(34,-5), Vector2(34,6), Vector2(24,10), Vector2(15,6)]), stone.darkened(0.12), 2.2)
+			draw_line(Vector2(19,-6), Vector2(28,-6), Color("be9b6b"), 2.0, true)
+		&"dart":
+			draw_line(Vector2(-3, 0), Vector2(17, 0), OUTLINE, 4.0, true)
+			draw_line(Vector2(-3, 0), Vector2(17, 0), Color("d8b383"), 2.0, true)
+			_shape(PackedVector2Array([Vector2(11,-3.5), Vector2(22,0), Vector2(11,3.5)]), BONE, 1.2)
+		&"bramble":
+			var berries := Vector2(8.0, -0.5)
+			draw_line(berries, berries + Vector2(3, -9), Color("768752"), 2.8, true)
+			_shape(PackedVector2Array([berries + Vector2(2,-5), berries + Vector2(4,-12), berries + Vector2(9,-8)]), Color("a1a563"), 1.1)
+			for offset in [Vector2(-2,0), Vector2(3,-2), Vector2(4,3)]:
+				draw_circle(berries + offset, 3.9, OUTLINE, true, -1.0, true)
+				draw_circle(berries + offset, 2.8, Color("bc5c47"), true, -1.0, true)
 		_:
-			draw_arc(Vector2(22, 4), 7.2, -1.04, 1.58, 14, Color("693d24"), 2.3, true)
-			draw_line(Vector2(18, 7), Vector2(26, 10), Color("693d24"), 1.8, true)
-			_oval(Vector2(26, 9), Vector2(4.1, 3.0), Color("928367"), 1.1)
+			var apex := Vector2(14.0, -5.0)
+			var bottom := Vector2(10.0, 6.0)
+			draw_polyline(PackedVector2Array([Vector2.ZERO, apex, apex.lerp(bottom, 0.55) + Vector2(4,0), bottom, Vector2.ZERO]), Color("906247"), 2.4, true)
+			draw_circle(bottom, 3.8, OUTLINE, true, -1.0, true)
+			draw_circle(bottom, 2.6, stone, true, -1.0, true)
 
 
 func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false, tint := Color.WHITE, pose := Vector2.ONE) -> void:

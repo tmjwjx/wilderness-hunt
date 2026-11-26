@@ -3,10 +3,13 @@ extends ColorRect
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
+const HunterPreview = preload("res://scripts/hunter_preview.gd")
+const GroundPreview = preload("res://scripts/ground_preview.gd")
 const LIGHT := Color("fff0cf")
-const PAPER := Color("f1deb8")
-const EDGE := Color("9c714e")
-const MUTED := Color("76583a")
+const MUTED := Color("dbc2a0")
+const GOLD := Color("e5b26c")
+const EDGE := Color("795232")
+const REGION_ACCENTS := [Color("d09154"), Color("87936a"), Color("6b9b91"), Color("dc7950")]
 const ROSTER_COLUMNS := 3
 const HUNTER_TRADEOFFS := {
 	"distance_sling": "拉开距离才有额外伤害，贴身时按投索的基础伤害结算。",
@@ -33,6 +36,11 @@ var _progress: HuntProgress
 var _choices: Array[Button] = []
 var _regions: Array[Button] = []
 var _difficulties: Array[Button] = []
+var _tile_models: Array[HunterPreview] = []
+var _tile_names: Array[Label] = []
+var _tile_locks: Array[Label] = []
+var _region_preview: GroundPreview
+var _hunter_preview: HunterPreview
 var _boss_name: Label
 var _region_detail: Label
 var _hunter_name: Label
@@ -43,110 +51,190 @@ var _start: Button
 
 
 func _ready() -> void:
-	color = Color("2a1b14f9")
+	color = Color("23160fff")
 	var margins := MarginContainer.new()
 	add_child(margins)
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
-		margins.add_theme_constant_override("margin_" + side, 52)
+		margins.add_theme_constant_override("margin_" + side, 38)
 	for side in ["top", "bottom"]:
-		margins.add_theme_constant_override("margin_" + side, 32)
+		margins.add_theme_constant_override("margin_" + side, 24)
 	var layout := Ui.column(margins, 12)
-	Ui.label(layout, "狩猎筹备", 40, LIGHT)
-	Ui.label(layout, "选择猎场、难度和出战猎人", 17, Color("e7bc85"))
+	Ui.label(layout, "狩猎筹备", 38, LIGHT)
 
 	var body := HBoxContainer.new()
-	body.add_theme_constant_override(&"separation", 14)
+	body.add_theme_constant_override(&"separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(body)
-	var region_card := Ui.panel(PAPER, EDGE)
-	region_card.custom_minimum_size.x = 330.0
-	body.add_child(region_card)
-	var region_column := Ui.column(region_card, 6)
-	Ui.label(region_column, "猎场", 23)
+	_build_grounds(body)
+	_build_gallery(body)
+	_build_profile(body)
+
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override(&"separation", 14)
+	layout.add_child(footer)
+	Ui.button(footer, "返回营地", func(): cancel_requested.emit())
+	_requirements = Ui.label(footer, "", 16, MUTED)
+	_requirements.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_requirements.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_requirements.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_requirements.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_start = Ui.button(footer, "出发狩猎", _start_hunt, true)
+	_start.custom_minimum_size = Vector2(168, 43)
+
+
+func _build_grounds(parent: HBoxContainer) -> void:
+	var panel := Ui.panel(Color("352419"), EDGE, 13)
+	panel.custom_minimum_size.x = 336.0
+	parent.add_child(panel)
+	var column := Ui.column(panel, 6)
+	Ui.label(column, "猎场", 23, LIGHT)
+	_region_preview = GroundPreview.new()
+	_region_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_region_preview.custom_minimum_size.y = 126.0
+	column.add_child(_region_preview)
+	var region_list := Ui.column(column, 4)
 	for index in range(Catalog.REGIONS.size()):
-		var button := Ui.button(region_column, String(Catalog.REGIONS[index]["name"]), _select_region.bind(index))
+		var button := Ui.button(region_list, "", _select_region.bind(index))
+		button.custom_minimum_size.y = 31
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		_regions.append(button)
-	var region_brief := Ui.column(region_column, 4)
-	_boss_name = Ui.label(region_brief, "", 17)
-	_region_detail = _details(region_brief)
-	Ui.label(region_column, "难度", 23)
-	var difficulty_row := HBoxContainer.new()
-	difficulty_row.add_theme_constant_override(&"separation", 6)
-	region_column.add_child(difficulty_row)
+	_boss_name = Ui.label(column, "", 16, GOLD)
+	_region_detail = _details(column)
+	Ui.label(column, "难度", 20, LIGHT)
+	var difficulties := HBoxContainer.new()
+	difficulties.add_theme_constant_override(&"separation", 4)
+	column.add_child(difficulties)
 	for index in range(HuntProgress.DIFFICULTIES.size()):
-		var button := Ui.button(difficulty_row, HuntProgress.DIFFICULTIES[index], _select_difficulty.bind(index))
+		var button := Ui.button(difficulties, "", _select_difficulty.bind(index))
+		button.add_theme_font_size_override(&"font_size", 13)
+		button.custom_minimum_size.y = 32
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		_difficulties.append(button)
-	_difficulty_detail = _details(region_column)
-	_difficulty_detail.custom_minimum_size.y = 60.0
+	_difficulty_detail = _details(column)
 
-	var roster_card := Ui.panel(PAPER, EDGE)
-	roster_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(roster_card)
-	var roster := Ui.column(roster_card, 9)
-	Ui.label(roster, "猎人名册", 23)
+
+func _build_gallery(parent: HBoxContainer) -> void:
+	var panel := Ui.panel(Color("2c1e16"), EDGE, 12)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	var column := Ui.column(panel, 8)
+	Ui.label(column, "猎人名册", 23, LIGHT)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	roster.add_child(scroll)
+	column.add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = ROSTER_COLUMNS
-	grid.add_theme_constant_override(&"h_separation", 8)
-	grid.add_theme_constant_override(&"v_separation", 8)
+	grid.add_theme_constant_override(&"h_separation", 7)
+	grid.add_theme_constant_override(&"v_separation", 7)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 	for index in range(Catalog.HUNTERS.size()):
-		var hunter: Dictionary = Catalog.HUNTERS[index]
-		var button := Ui.button(grid, String(hunter["name"]), _select_hunter.bind(index))
-		button.custom_minimum_size.y = 48.0
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.toggle_mode = true
-		_choices.append(button)
+		_add_hunter_tile(grid, index)
 	for index in range(_choices.size()):
 		var button := _choices[index]
 		if index >= ROSTER_COLUMNS:
 			button.focus_neighbor_top = button.get_path_to(_choices[index - ROSTER_COLUMNS])
 		if index + ROSTER_COLUMNS < _choices.size():
 			button.focus_neighbor_bottom = button.get_path_to(_choices[index + ROSTER_COLUMNS])
-	var profile := Ui.column(roster, 4)
-	_hunter_name = Ui.label(profile, "", 20)
-	_hunter_detail = _details(profile)
-	_hunter_detail.custom_minimum_size.y = 132.0
 
-	_requirements = Ui.label(layout, "", 16, Color("ffd5ab"))
-	_requirements.custom_minimum_size.y = 31.0
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override(&"separation", 10)
-	layout.add_child(footer)
-	Ui.button(footer, "返回营地", func(): cancel_requested.emit())
-	var stretch := Control.new()
-	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_child(stretch)
-	_start = Ui.button(footer, "出发狩猎", _start_hunt, true)
-	_start.custom_minimum_size.x = 166.0
+
+func _add_hunter_tile(grid: GridContainer, index: int) -> void:
+	var button := Ui.button(grid, "", _select_hunter.bind(index))
+	button.custom_minimum_size = Vector2(92, 111)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	button.toggle_mode = true
+	button.add_theme_stylebox_override(&"normal", _tile_style(Color("5f422c"), Color("251a13"), 2))
+	button.add_theme_stylebox_override(&"hover", _tile_style(Color("b88952"), Color("382619"), 2))
+	button.add_theme_stylebox_override(&"pressed", _tile_style(GOLD, Color("543821"), 3))
+	var focus := _tile_style(Color("ffe6af"), Color.TRANSPARENT, 2)
+	focus.draw_center = false
+	button.add_theme_stylebox_override(&"focus", focus)
+	_choices.append(button)
+
+	var portrait := HunterPreview.new()
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(portrait)
+	portrait.present_hunter(index)
+	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	portrait.offset_left = 4
+	portrait.offset_top = 4
+	portrait.offset_right = -4
+	portrait.offset_bottom = -4
+	_tile_models.append(portrait)
+
+	var caption := ColorRect.new()
+	caption.color = Color("1d140fea")
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.add_child(caption)
+	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	caption.offset_top = -27
+	var title := Ui.label(caption, "", 14, LIGHT)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title.offset_left = 3
+	title.offset_right = -3
+	_tile_names.append(title)
+
+	var locked := Ui.label(portrait, "", 12, LIGHT)
+	locked.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	locked.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	locked.add_theme_color_override(&"font_outline_color", Color("24130c"))
+	locked.add_theme_constant_override(&"outline_size", 5)
+	locked.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	locked.offset_top = 4
+	locked.offset_right = -6
+	_tile_locks.append(locked)
+
+
+func _build_profile(parent: HBoxContainer) -> void:
+	var panel := Ui.panel(Color("362319"), EDGE, 14)
+	panel.custom_minimum_size.x = 318
+	parent.add_child(panel)
+	var column := Ui.column(panel, 8)
+	_hunter_preview = HunterPreview.new()
+	_hunter_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hunter_preview.custom_minimum_size.y = 220
+	column.add_child(_hunter_preview)
+	_hunter_name = Ui.label(column, "", 25, LIGHT)
+	_hunter_detail = _details(column)
+	_hunter_detail.add_theme_font_size_override(&"font_size", 16)
+	_hunter_detail.add_theme_constant_override(&"line_spacing", 4)
+
+
+func _details(parent: Node) -> Label:
+	var result := Ui.label(parent, "", 15, MUTED)
+	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return result
+
+
+func _tile_style(border: Color, fill: Color, width: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(width)
+	style.set_corner_radius_all(4)
+	return style
 
 
 func present(profile: HuntProgress) -> void:
 	_progress = profile
 	if not _progress.hunter_available(selected_hunter):
 		selected_hunter = 0
-	if not _progress.region_available(selected_region):
-		selected_region = 0
 	if not _progress.difficulty_available(selected_region, selected_difficulty):
 		selected_difficulty = 0
 	_sync()
 	show()
 	_regions[selected_region].grab_focus()
-
-
-func _details(parent: Node) -> Label:
-	var details := Ui.label(parent, "", 15, MUTED)
-	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return details
 
 
 func _select_hunter(index: int) -> void:
@@ -170,31 +258,42 @@ func _sync() -> void:
 	var hunter: Dictionary = Catalog.HUNTERS[selected_hunter]
 	var weapon: Dictionary = Catalog.WEAPONS[hunter["weapon"]]
 	for index in range(_regions.size()):
-		var available := _progress.region_available(index)
-		_regions[index].text = tr(String(Catalog.REGIONS[index]["name"]))
-		if not available:
-			_regions[index].text += tr(" · 未开放")
-		_regions[index].set_pressed_no_signal(index == selected_region)
-		_regions[index].tooltip_text = tr(_progress.region_hint(index)) if not available else ""
+		var button := _regions[index]
+		button.text = tr(String(Catalog.REGIONS[index]["name"]))
+		button.set_pressed_no_signal(index == selected_region)
+		button.focus_neighbor_right = button.get_path_to(_choices[selected_hunter])
 	for index in range(_difficulties.size()):
+		var button := _difficulties[index]
 		var available := _progress.difficulty_available(selected_region, index)
-		_difficulties[index].text = tr(HuntProgress.DIFFICULTIES[index])
+		button.text = tr(HuntProgress.DIFFICULTIES[index])
 		if not available:
-			_difficulties[index].text += tr(" · 锁定")
-		_difficulties[index].set_pressed_no_signal(index == selected_difficulty)
-		_difficulties[index].tooltip_text = tr(_progress.difficulty_hint(selected_region, index)) if not available else ""
+			button.text += tr(" · 锁定")
+		button.set_pressed_no_signal(index == selected_difficulty)
+		button.tooltip_text = tr(_progress.difficulty_hint(selected_region, index)) if not available else ""
 	for index in range(_choices.size()):
+		var button := _choices[index]
 		var available := _progress.hunter_available(index)
-		_choices[index].text = tr(String(Catalog.HUNTERS[index]["name"]))
-		if not available:
-			_choices[index].text += tr(" · 锁定")
-		_choices[index].set_pressed_no_signal(index == selected_hunter)
-		_choices[index].tooltip_text = tr(_progress.hunter_hint(index)) if not available else ""
+		var name_text := tr(String(Catalog.HUNTERS[index]["name"]))
+		_tile_names[index].text = name_text
+		_tile_locks[index].text = tr("锁定")
+		_tile_locks[index].visible = not available
+		_tile_models[index].modulate = Color.WHITE if available or index == selected_hunter else Color("b2a094")
+		button.accessibility_name = name_text if available else name_text + tr(" · 锁定")
+		button.tooltip_text = name_text if available else tr(_progress.hunter_hint(index))
+		button.set_pressed_no_signal(index == selected_hunter)
+		if index % ROSTER_COLUMNS == 0:
+			button.focus_neighbor_left = button.get_path_to(_regions[selected_region])
+		if index % ROSTER_COLUMNS == ROSTER_COLUMNS - 1:
+			button.focus_neighbor_right = button.get_path_to(_start)
+		if index + ROSTER_COLUMNS >= _choices.size():
+			button.focus_neighbor_bottom = button.get_path_to(_start)
+	_start.focus_neighbor_top = _start.get_path_to(_choices[selected_hunter])
 
-	var region_ready := _progress.region_available(selected_region)
 	var hunter_ready := _progress.hunter_available(selected_hunter)
 	var difficulty_ready := _progress.difficulty_available(selected_region, selected_difficulty)
 	var boss := Catalog.enemy(int(region["boss"]))
+	_region_preview.show_ground(selected_region)
+	_boss_name.add_theme_color_override(&"font_color", REGION_ACCENTS[selected_region])
 	_boss_name.text = tr("首领 · %s") % tr(String(boss["name"]))
 	_region_detail.text = tr(String(region["description"]))
 	if difficulty_ready:
@@ -205,6 +304,7 @@ func _sync() -> void:
 			_difficulty_detail.text += tr(" 已通关。")
 	else:
 		_difficulty_detail.text = tr(_progress.difficulty_hint(selected_region, selected_difficulty))
+	_hunter_preview.present_hunter(selected_hunter, true)
 	_hunter_name.text = tr(String(hunter["name"]))
 	var unlock_condition := _progress.hunter_hint(selected_hunter)
 	_hunter_detail.text = "\n".join([
@@ -213,9 +313,9 @@ func _sync() -> void:
 		tr("取舍 · %s") % tr(HUNTER_TRADEOFFS[hunter.perk]),
 		tr("解锁 · %s") % (tr("开局可选") if unlock_condition.is_empty() else unlock_condition),
 	])
-	_start.disabled = not (region_ready and hunter_ready and difficulty_ready)
-	if not region_ready:
-		_requirements.text = tr(_progress.region_hint(selected_region))
+	_start.disabled = not (hunter_ready and difficulty_ready)
+	if not hunter_ready:
+		_requirements.text = tr(unlock_condition)
 	elif not difficulty_ready:
 		_requirements.text = tr(_progress.difficulty_hint(selected_region, selected_difficulty))
 	else:

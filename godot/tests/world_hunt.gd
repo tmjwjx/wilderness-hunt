@@ -456,24 +456,32 @@ func verify_progress() -> void:
 	check(RunStore.clear(path) == OK, "prepare isolated test progress")
 	var profile := Progress.new()
 	profile.load_from(path)
-	check(profile.region_available(0) and not profile.region_available(1), "fresh profile starts in the valley")
+	check(not profile.region_available(-1) and not profile.region_available(Catalog.REGIONS.size()),
+		"fresh profile rejects out-of-range regions")
 	check(profile.hunter_available(2) and not profile.hunter_available(3), "fresh profile has three hunters")
-	var game := Combat.new()
 	for region in range(Catalog.REGIONS.size()):
-		check(profile.difficulty_available(region, 0) and not profile.difficulty_available(region, 1)
-			and not profile.difficulty_available(region, 2), "a newly opened region starts on Ordinary")
-		game.start(0, region, 0)
-		game.wave = game.wave_count() - 1
-		game.phase = Combat.Phase.WON
+		check(profile.region_available(region) and profile.difficulty_available(region, 0)
+			and not profile.difficulty_available(region, 1) and not profile.difficulty_available(region, 2),
+			"fresh profile opens Ordinary for region %d" % region)
+		check(profile.difficulty_hint(region, 0).is_empty() and not profile.difficulty_hint(region, 1).is_empty()
+			and not profile.difficulty_hint(region, 2).is_empty(), "each region explains its own higher difficulty")
+	var milestone_hunters := [3, 5, 7, 9]
+	for region in range(Catalog.REGIONS.size() - 1, -1, -1):
+		var game := hunt_result(region, 0, 16, true)
 		var unlocked := profile.record_result(game)
-		check(not unlocked.is_empty() and profile.has_cleared(region, 0), "record first regional victory")
-		check(profile.difficulty_available(region, 1), "ordinary opens the next difficulty")
+		var region_name := tr(String(Catalog.REGIONS[region].name))
+		var hunter_name := tr(String(Catalog.HUNTERS[milestone_hunters[region]].name))
+		check(unlocked == PackedStringArray([tr("%s · %s") % [region_name, tr(Progress.DIFFICULTIES[1])], hunter_name])
+			and profile.has_cleared(region, 0), "first Ordinary victory reports its Hard difficulty and milestone hunter")
+		for candidate in range(Catalog.REGIONS.size()):
+			check(profile.difficulty_available(candidate, 1) == (candidate >= region)
+				and not profile.difficulty_available(candidate, 2), "Ordinary victory only opens Hard for this region")
 		check(profile.record_result(game).is_empty(), "duplicate result is not counted twice")
 	var restored := Progress.new()
 	restored.load_from(path)
 	check(restored.run_count == 4 and restored.clear_count == 4 and restored.region_available(3), "four map clears survive restart")
 	check(restored.hunter_available(3) and restored.hunter_available(5) and restored.hunter_available(7) and restored.hunter_available(9), "milestone hunters are unlocked")
-	check(restored.best_wave(3, 0) == game.wave_count(), "tracks best wave per region and difficulty")
+	check(restored.best_wave(3, 0) == Catalog.REGIONS[3].waves.size(), "tracks best wave per region and difficulty")
 	verify_challenge_unlocks(restored, path)
 	verify_difficulty_unlocks(restored)
 	restored.load_from(path)
@@ -481,6 +489,28 @@ func verify_progress() -> void:
 	for region in range(Catalog.REGIONS.size()):
 		check(restored.difficulty_available(region, 2), "each region's Primal unlock survives restart")
 	check(RunStore.clear(path) == OK, "remove isolated test progress")
+	verify_legacy_region_access(path)
+
+
+func verify_legacy_region_access(path: String) -> void:
+	var legacy := ConfigFile.new()
+	var valley := String(Catalog.REGIONS[0].id)
+	var hunter_id := String(Catalog.HUNTERS[3].id)
+	legacy.set_value("progress", "version", 1)
+	legacy.set_value("progress", "runs", 2)
+	legacy.set_value("progress", "clears", 2)
+	legacy.set_value("progress", "cleared_routes", {valley + ":0": true, valley + ":1": true})
+	legacy.set_value("progress", "unlocked_hunters", {hunter_id: true})
+	check(RunStore.write_config(path, legacy) == OK, "prepare progress written when regions opened in order")
+	var restored := Progress.new()
+	restored.load_from(path)
+	check(restored.run_count == 2 and restored.clear_count == 2 and restored.hunter_available(3),
+		"prior progress retains counters and hunter unlocks")
+	for region in range(Catalog.REGIONS.size()):
+		check(restored.difficulty_available(region, 0) and restored.difficulty_available(region, 1) == (region == 0)
+			and restored.difficulty_available(region, 2) == (region == 0),
+			"prior progress opens all Ordinary hunts and retains region-specific higher difficulties")
+	check(RunStore.clear(path) == OK, "remove isolated older progress")
 
 
 func verify_challenge_unlocks(profile: Progress, path: String) -> void:

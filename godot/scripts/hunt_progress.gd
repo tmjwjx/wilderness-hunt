@@ -263,8 +263,6 @@ func _apply_result(game: Combat) -> PackedStringArray:
 	if won:
 		clear_count += 1
 		_clears[key] = true
-	if first_clear and difficulty == 0 and region + 1 < Catalog.REGIONS.size():
-		unlocks.append(tr("%s猎场") % tr(String(Catalog.REGIONS[region + 1].name)))
 	if first_clear and difficulty + 1 < DIFFICULTIES.size():
 		unlocks.append(tr("%s · %s") % [tr(String(Catalog.REGIONS[region].name)), tr(DIFFICULTIES[difficulty + 1])])
 	if region == 2:
@@ -313,13 +311,7 @@ func hunter_hint(index: int) -> String:
 
 
 func region_available(index: int) -> bool:
-	return index >= 0 and index < Catalog.REGIONS.size() and (index == 0 or has_cleared(index - 1, 0))
-
-
-func region_hint(index: int) -> String:
-	if index <= 0 or index >= Catalog.REGIONS.size():
-		return ""
-	return tr("通关普通%s后开放") % tr(String(Catalog.REGIONS[index - 1].name))
+	return index >= 0 and index < Catalog.REGIONS.size()
 
 
 func difficulty_available(region: int, difficulty: int) -> bool:
@@ -330,9 +322,7 @@ func difficulty_available(region: int, difficulty: int) -> bool:
 
 
 func difficulty_hint(region: int, difficulty: int) -> String:
-	if not region_available(region):
-		return region_hint(region)
-	if difficulty <= 0 or difficulty >= DIFFICULTIES.size():
+	if not region_available(region) or difficulty <= 0 or difficulty >= DIFFICULTIES.size():
 		return ""
 	return tr("通关本猎场的%s难度后开放") % tr(DIFFICULTIES[difficulty - 1])
 

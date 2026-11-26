@@ -256,8 +256,10 @@ func _verify_boss_briefings(scene: Control) -> void:
 		var boss := Catalog.enemy(int(Catalog.REGIONS[region].boss))
 		var name := TranslationServer.translate(String(boss.name))
 		_check(name in scene.hunter_select._boss_name.text, "boss name is visible when selecting " + str(region))
-		if not scene.progress.region_available(region):
-			_check(scene.hunter_select._start.disabled, "a boss preview does not unlock the region")
+		_check(scene.progress.region_available(region) and not scene.hunter_select._start.disabled,
+			"normal difficulty is available from the picker on every ground")
+		_check(scene.hunter_select._region_preview.region_index == region,
+			"the selected hunting ground shows its own preview")
 
 		model.start(0, region)
 		model.phase = Combat.Phase.CAMP
@@ -366,6 +368,8 @@ func _verify_hunter_previews(scene: Control) -> void:
 	scene.home.get_node("%Start").pressed.emit()
 	await process_frame
 	_check("Available from the start" in picker._hunter_detail.text and not picker._start.disabled, "starter profile shows availability")
+	_check(picker._tile_models.size() == Catalog.HUNTERS.size() and picker._hunter_preview.hunter_index == 0,
+		"the roster and selected starter both show the game model")
 	_press_joy(JOY_BUTTON_DPAD_RIGHT)
 	for _row in range(3):
 		_press_joy(JOY_BUTTON_DPAD_DOWN)
@@ -376,6 +380,8 @@ func _verify_hunter_previews(scene: Control) -> void:
 	var weapon: Dictionary = Catalog.WEAPONS[hunter.weapon]
 	var details: String = picker._hunter_detail.text
 	_check(picker.selected_hunter == 9 and picker._start.disabled, "pad reaches the locked hunter and leaves the start button disabled")
+	_check(picker._hunter_preview.hunter_index == 9 and picker._tile_locks[9].visible,
+		"locked characters show their own game model and lock state")
 	_check("Starts with %s" % TranslationServer.translate(weapon.name) in details and "Passive · %s" % TranslationServer.translate(hunter.description) in details,
 		"locked hunter shows the localized starting weapon and passive")
 	_check("Trade-off ·" in details and scene.progress.hunter_hint(9) in details, "locked hunter shows the trade-off and actual unlock condition")

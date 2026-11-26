@@ -17,6 +17,9 @@ class Sheet extends "res://scripts/arena.gd":
 			game.selected_hunter = hunter
 			for hit in [false, true]:
 				_draw_hunter(atlas_center(hunter_cell(hunter, hit)), 1.0, 1.0, hit)
+		for weapon in HUNTER_WEAPONS:
+			_place(weapon_atlas_center(weapon))
+			_draw_held_weapon(weapon)
 		_draw_material(atlas_center(material_cell()), 1)
 		_draw_pebble(atlas_center(material_cell() + 1), 0.0)
 		_place(atlas_center(material_cell() + 2))

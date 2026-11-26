@@ -6,6 +6,7 @@ signal beast_encountered(id: String)
 signal cue_played(cue: StringName)
 signal impact(at: Vector2, kind: int, burst: bool)
 signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String)
+signal hunter_attacked(family: StringName, direction: Vector2)
 
 enum Phase { TITLE, PLAY, PAUSE, COLLECT, CAMP, WON, LOST }
 enum EnemyKind { BOAR, RAPTOR, HORNBACK, MOUSE, ELITE_BOAR, ELITE_HORNBACK, BOSS }
@@ -79,6 +80,7 @@ const BOAR_CHAIN_OPEN_TIME := 2.65
 
 class Player:
 	var position := Vector2.ZERO
+	var visual_travel := Vector2.ZERO
 	var angle := -0.6
 	var hp := 100
 	var max_hp := 100
@@ -803,8 +805,9 @@ func step(delta: float, move: Vector2) -> void:
 	var stride := 1.0 - HUNTER_STAGGER_SLOW * minf(player.stagger_left / delta, 1.0)
 	var distance := _move * speed * terrain_speed * stride * delta
 	player.position = _move_around_roots(start_position, distance, HUNTER_CONTACT_RADIUS)
+	player.visual_travel = player.position - start_position
 	if phase == Phase.PLAY:
-		var actual_motion := player.position - start_position
+		var actual_motion := player.visual_travel
 		var perk := _hunter_perk()
 		_track_terrain_corner(actual_motion, perk == "gap_sweep")
 		if perk == "moving_shot":
@@ -884,6 +887,7 @@ func _set_phase(next: Phase, checkpoint: bool = false) -> void:
 
 
 func _clear_field() -> void:
+	player.visual_travel = Vector2.ZERO
 	enemies.clear()
 	spawns.clear()
 	projectiles.clear()
@@ -1768,6 +1772,7 @@ func _fire(delta: float) -> void:
 					missile.deep_slow_duration = _gear.amount("deep_slow", family)
 					missile.weapon_slot = slot
 					projectiles.append(missile)
+				hunter_attacked.emit(StringName(family), direction)
 			"zone":
 				var slow_bonus := player.slow + (0.6 if perk == "bramble_slow" and family == "bramble" else 0.0)
 				var zone := Zone.new(target.position, spec, power, slow_bonus)
@@ -1776,6 +1781,7 @@ func _fire(delta: float) -> void:
 				zones.append(zone)
 				if family == "bramble":
 					_branch_knot_ready = false
+				hunter_attacked.emit(StringName(family), direction)
 			_:
 				_attack_melee(spec, direction, power, pierce, reach, family, slot)
 				if family == "axe":
@@ -1895,6 +1901,8 @@ func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
 			_push_herd_edges(hits, group_push)
 	var shape := strike.width if mode == "strip" else (0.0 if mode == "pierce" else strike.arc)
 	melee_swing.emit(origin, strike.direction.angle(), strike.reach, shape, mode)
+	if not aftershock:
+		hunter_attacked.emit(StringName(family), strike.direction)
 	return not hits.is_empty()
 
 
