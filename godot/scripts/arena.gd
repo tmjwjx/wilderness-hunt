@@ -10,6 +10,8 @@ const SHADOW := Color("794f3583")
 const BONE := Color("fce5b2")
 const SWING_LIFETIME := 0.24
 const SHAKE_LIFETIME := 0.16
+const THORN_TRACE_TIME := 0.28
+const THORN_PULSE_TIME := 0.19
 const ATLAS_PATH := "res://assets/arena-sprites.png"
 const ATLAS_SCALE := 1.5
 const ATLAS_COLUMNS := 8
@@ -165,17 +167,7 @@ func _draw() -> void:
 	for hazard in game.hazards:
 		_draw_hazard(hazard)
 	for zone in game.zones:
-		_place(zone.position)
-		if zone.dormant:
-			draw_circle(Vector2.ZERO, 7.0, Color("a9a371"), true, -1.0, true)
-			draw_arc(Vector2.ZERO, zone.radius, 0.0, TAU, 44, Color("9e9a647d"), 1.5, true)
-			continue
-		draw_circle(Vector2.ZERO, zone.radius, Color("65713f46"), true, -1.0, true)
-		draw_arc(Vector2.ZERO, zone.radius, 0.0, TAU, 44, Color("596434c8"), 2.0, true)
-		for index in range(10):
-			var direction := Vector2.from_angle(index * TAU / 10.0)
-			var thorn := direction * zone.radius * 0.7
-			draw_line(thorn, thorn + Vector2(2.0, -6.0), Color("596434c8"), 1.0, true)
+		_draw_thorn_patch(zone)
 	for drop in game.drops:
 		if drop.route_cache:
 			_draw_route_cache(drop.position, drop.healing > 0)
@@ -216,6 +208,9 @@ func _draw() -> void:
 		else:
 			_place(projectile.position, 1.0, false, projectile.velocity.angle())
 			_draw_sprite(material_cell() + 1, PEBBLE_FRAME)
+	for zone in game.zones:
+		if zone.cast_age < THORN_TRACE_TIME and zone.cast_origin.is_finite():
+			_draw_thorn_cast(zone)
 	for swing in _swings:
 		_draw_swing(swing)
 
@@ -241,6 +236,62 @@ func _draw() -> void:
 		else:
 			_place(spark.position, color.a)
 			_draw_sprite(material_cell() + 2, SPARK_FRAME, color)
+
+
+func _draw_thorn_patch(zone: Combat.Zone) -> void:
+	_place(zone.position)
+	var radius := zone.radius
+	if zone.dormant:
+		draw_circle(Vector2.ZERO, radius, Color("513f331e"), true, -1.0, true)
+		for index in range(8):
+			var angle := TAU * index / 8.0
+			draw_arc(Vector2.ZERO, radius, angle, angle + 0.42, 8, Color("756348cc"), 2.2, true)
+		draw_circle(Vector2.ZERO, 6.0, Color("503628"), true, -1.0, true)
+		draw_circle(Vector2(0, -1), 3.8, Color("c59d58"), true, -1.0, true)
+		return
+
+	var pulse_time := maxf(0.0, zone.interval - zone.cooldown)
+	var flash := clampf(1.0 - pulse_time / THORN_PULSE_TIME, 0.0, 1.0)
+	draw_circle(Vector2.ZERO, radius, Color("364d3785").lerp(Color("80a9569c"), flash), true, -1.0, true)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 56, Color("253728"), 5.0, true)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 56, Color("aeb86f").lerp(Color("ecf4ad"), flash), 2.2, true)
+	for index in range(10):
+		var angle := TAU * index / 10.0
+		var direction := Vector2.from_angle(angle)
+		var stem := direction * radius * (0.72 if index % 2 == 0 else 0.58)
+		var thorn := stem + direction * 9.0
+		draw_colored_polygon(PackedVector2Array([stem - direction.orthogonal() * 5.0, thorn, stem + direction.orthogonal() * 4.0]),
+			Color("849750").lerp(Color("dbe8a0"), flash))
+		if index % 2 == 0:
+			draw_circle(stem * 0.78, 3.0, Color("a95250"), true, -1.0, true)
+	if flash > 0.0:
+		draw_arc(Vector2.ZERO, radius * lerpf(0.96, 0.33, flash), 0.0, TAU, 48, Color(0.90, 0.97, 0.61, 0.78 * flash), 3.5, true)
+		draw_circle(Vector2.ZERO, 9.0 * flash, Color(0.92, 0.98, 0.72, 0.70 * flash), true, -1.0, true)
+
+
+func _draw_thorn_cast(zone: Combat.Zone) -> void:
+	var destination := zone.position
+	var hunter := zone.cast_origin * game.size
+	var reach := hunter.distance_to(destination)
+	var origin := hunter + hunter.direction_to(destination) * minf(36.0, reach * 0.42) + Vector2(0.0, 3.0)
+	var arch := clampf(reach * 0.23, 19.0, 68.0)
+	var opacity := 1.0 - zone.cast_age / THORN_TRACE_TIME
+	_place(Vector2.ZERO)
+	var trace := PackedVector2Array()
+	for sample in range(13):
+		var from_hand := float(sample) / 12.0
+		trace.append(origin.lerp(destination, from_hand) + Vector2.UP * 4.0 * arch * from_hand * (1.0 - from_hand))
+	draw_polyline(trace, Color(0.27, 0.17, 0.12, 0.87 * opacity), 7.0, true)
+	draw_polyline(trace, Color(1.0, 0.91, 0.53, 0.94 * opacity), 3.3, true)
+	for offset: float in [0.24, 0.44, 0.64, 0.84]:
+		var along := minf(1.0, offset + (1.0 - opacity) * 0.24)
+		var sample := along * float(trace.size() - 1)
+		var first := floori(sample)
+		var seed := trace[first].lerp(trace[mini(first + 1, trace.size() - 1)], sample - first)
+		var seed_radius := 4.0 + along
+		draw_circle(seed, seed_radius + 1.5, Color(0.29, 0.15, 0.10, opacity), true, -1.0, true)
+		draw_circle(seed, seed_radius, Color(0.85, 0.30, 0.24, opacity), true, -1.0, true)
+		draw_circle(seed + Vector2(-1.5, -1.4), 1.5, Color(1.0, 0.88, 0.65, opacity), true, -1.0, true)
 
 
 static func dust_beast_tint(distance: float, boss: bool) -> Color:

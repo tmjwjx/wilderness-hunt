@@ -279,6 +279,8 @@ class Zone:
 	var dormant: bool
 	var arming: float
 	var weapon_slot := -1
+	var cast_origin := Vector2.INF
+	var cast_age := 0.0
 
 	func _init(at: Vector2, spec: Dictionary, power: int, slow_bonus: float) -> void:
 		position = at
@@ -1778,6 +1780,7 @@ func _fire(delta: float) -> void:
 				var zone := Zone.new(target.position, spec, power, slow_bonus)
 				zone.radius = area
 				zone.weapon_slot = slot
+				zone.cast_origin = player.position / size
 				zones.append(zone)
 				if family == "bramble":
 					_branch_knot_ready = false
@@ -2018,6 +2021,7 @@ func _update_zones(delta: float) -> void:
 	for index in range(zones.size() - 1, -1, -1):
 		var zone := zones[index]
 		zone.left -= delta
+		zone.cast_age += delta
 		if zone.left <= 0.0:
 			zones.remove_at(index)
 			continue

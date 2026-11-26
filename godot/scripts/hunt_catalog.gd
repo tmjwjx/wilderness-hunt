@@ -64,7 +64,7 @@ const BASE_WEAPONS: Dictionary[String, Dictionary] = {
 	},
 	"bramble": {
 		"name": "裂口刺果",
-		"description": "在目标脚下留下刺果区，持续伤害并拖慢兽群。",
+		"description": "自动把刺果投向射程内的野兽，在落点形成持续伤害和减速区。",
 		"price": 11, "mode": "zone",
 		"damage": 16, "interval": 1.16, "range": 290.0,
 		"radius": 91.0, "pierce": 0, "slow": 1.2,
