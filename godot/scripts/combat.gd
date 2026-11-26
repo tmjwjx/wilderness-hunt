@@ -7,6 +7,7 @@ signal cue_played(cue: StringName)
 signal impact(at: Vector2, kind: int, burst: bool)
 signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String)
 signal hunter_attacked(family: StringName, direction: Vector2)
+signal zone_cast(zone: Zone, direction: Vector2)
 
 enum Phase { TITLE, PLAY, PAUSE, COLLECT, CAMP, WON, LOST }
 enum EnemyKind { BOAR, RAPTOR, HORNBACK, MOUSE, ELITE_BOAR, ELITE_HORNBACK, BOSS }
@@ -279,8 +280,9 @@ class Zone:
 	var dormant: bool
 	var arming: float
 	var weapon_slot := -1
-	var cast_origin := Vector2.INF
-	var cast_age := 0.0
+	var cast_origin := Vector2.ZERO
+	var flight_time := 0.0
+	var flight_left := 0.0
 
 	func _init(at: Vector2, spec: Dictionary, power: int, slow_bonus: float) -> void:
 		position = at
@@ -1781,10 +1783,13 @@ func _fire(delta: float) -> void:
 				zone.radius = area
 				zone.weapon_slot = slot
 				zone.cast_origin = player.position / size
+				zone.flight_time = clampf(player.position.distance_to(target.position) / 1150.0, 0.11, 0.25)
+				zone.flight_left = zone.flight_time
 				zones.append(zone)
 				if family == "bramble":
 					_branch_knot_ready = false
 				hunter_attacked.emit(StringName(family), direction)
+				zone_cast.emit(zone, direction)
 			_:
 				_attack_melee(spec, direction, power, pierce, reach, family, slot)
 				if family == "axe":
@@ -2020,13 +2025,18 @@ func _update_burns(delta: float) -> void:
 func _update_zones(delta: float) -> void:
 	for index in range(zones.size() - 1, -1, -1):
 		var zone := zones[index]
-		zone.left -= delta
-		zone.cast_age += delta
+		var ground_time := delta
+		if zone.flight_left > 0.0:
+			ground_time = maxf(0.0, delta - zone.flight_left)
+			zone.flight_left = maxf(0.0, zone.flight_left - delta)
+			if zone.flight_left > 0.0:
+				continue
+		zone.left -= ground_time
 		if zone.left <= 0.0:
 			zones.remove_at(index)
 			continue
 		if zone.dormant:
-			zone.arming -= delta
+			zone.arming -= ground_time
 			if zone.arming > 0.0:
 				continue
 			for enemy in enemies:
@@ -2037,7 +2047,7 @@ func _update_zones(delta: float) -> void:
 			if zone.dormant:
 				continue
 		else:
-			zone.cooldown -= delta
+			zone.cooldown -= ground_time
 		if zone.cooldown > 0.0:
 			continue
 		zone.cooldown += zone.interval

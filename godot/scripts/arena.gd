@@ -10,7 +10,9 @@ const SHADOW := Color("794f3583")
 const BONE := Color("fce5b2")
 const SWING_LIFETIME := 0.24
 const SHAKE_LIFETIME := 0.16
-const THORN_TRACE_TIME := 0.28
+const THORN_BURST_TIME := 0.22
+const THORN_FLIGHT_MARGIN := 11.0
+const HUNTER_SCALE := 1.05
 const THORN_PULSE_TIME := 0.19
 const ATLAS_PATH := "res://assets/arena-sprites.png"
 const ATLAS_SCALE := 1.5
@@ -74,6 +76,7 @@ func attach(round: Combat) -> void:
 	game.impact.connect(_on_impact)
 	game.melee_swing.connect(_on_swing)
 	game.hunter_attacked.connect(_hunter_pose.attack)
+	game.zone_cast.connect(_on_zone_cast)
 	game.phase_changed.connect(_on_phase_changed)
 	resized.connect(_sync_size)
 	_sync_size()
@@ -167,7 +170,8 @@ func _draw() -> void:
 	for hazard in game.hazards:
 		_draw_hazard(hazard)
 	for zone in game.zones:
-		_draw_thorn_patch(zone)
+		if zone.flight_left <= 0.0:
+			_draw_thorn_patch(zone)
 	for drop in game.drops:
 		if drop.route_cache:
 			_draw_route_cache(drop.position, drop.healing > 0)
@@ -208,9 +212,6 @@ func _draw() -> void:
 		else:
 			_place(projectile.position, 1.0, false, projectile.velocity.angle())
 			_draw_sprite(material_cell() + 1, PEBBLE_FRAME)
-	for zone in game.zones:
-		if zone.cast_age < THORN_TRACE_TIME and zone.cast_origin.is_finite():
-			_draw_thorn_cast(zone)
 	for swing in _swings:
 		_draw_swing(swing)
 
@@ -226,6 +227,10 @@ func _draw() -> void:
 		if hunter.invincible > 0.0:
 			_place(hunter.position)
 			draw_arc(Vector2.ZERO, 25.0, 0.0, TAU, 40, Color("fff0ba9f"), 2.0, true)
+
+	for zone in game.zones:
+		if zone.flight_left > 0.0:
+			_draw_thorn_flight(zone)
 
 	_place(Vector2.ZERO)
 	for spark in _sparks:
@@ -252,46 +257,56 @@ func _draw_thorn_patch(zone: Combat.Zone) -> void:
 
 	var pulse_time := maxf(0.0, zone.interval - zone.cooldown)
 	var flash := clampf(1.0 - pulse_time / THORN_PULSE_TIME, 0.0, 1.0)
-	draw_circle(Vector2.ZERO, radius, Color("364d3785").lerp(Color("80a9569c"), flash), true, -1.0, true)
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 56, Color("253728"), 5.0, true)
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 56, Color("aeb86f").lerp(Color("ecf4ad"), flash), 2.2, true)
-	for index in range(10):
-		var angle := TAU * index / 10.0
-		var direction := Vector2.from_angle(angle)
-		var stem := direction * radius * (0.72 if index % 2 == 0 else 0.58)
-		var thorn := stem + direction * 9.0
-		draw_colored_polygon(PackedVector2Array([stem - direction.orthogonal() * 5.0, thorn, stem + direction.orthogonal() * 4.0]),
-			Color("849750").lerp(Color("dbe8a0"), flash))
-		if index % 2 == 0:
-			draw_circle(stem * 0.78, 3.0, Color("a95250"), true, -1.0, true)
+	var bloom := clampf((zone.duration - zone.left) / THORN_BURST_TIME, 0.0, 1.0)
+	draw_circle(Vector2.ZERO, radius, Color("4654365c").lerp(Color("86985689"), flash), true, -1.0, true)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 56, Color("3f4d30bd"), 2.0, true)
+	for index in range(9):
+		var direction := Vector2.from_angle(TAU * index / 9.0 + sin(index * 4.2) * 0.16)
+		var stem := direction * radius * (0.55 + 0.20 * sin(index * 5.6))
+		var leaf := direction.rotated(0.6)
+		draw_line(stem, stem + direction * 7.0, Color("4b5437bc"), 1.5, true)
+		draw_colored_polygon(PackedVector2Array([stem, stem + leaf * 8.0, stem + direction * 7.0]),
+			Color("859451").lerp(Color("ccd888"), flash))
+	if bloom < 1.0:
+		var spread := ease(bloom, 0.42)
+		for index in range(7):
+			var direction := Vector2.from_angle(TAU * index / 7.0 + 0.18)
+			var distance := radius * spread * (0.45 + 0.23 * sin(index * 5.0))
+			var chip := direction * distance + Vector2.UP * sin(bloom * PI) * 13.0
+			draw_line(chip, chip - direction * (6.0 - bloom * 4.0), Color(0.40, 0.22, 0.12, 1.0 - bloom), 3.6, true)
+			draw_circle(chip, 2.5, Color(0.91, 0.46, 0.25, 1.0 - bloom), true, -1.0, true)
 	if flash > 0.0:
-		draw_arc(Vector2.ZERO, radius * lerpf(0.96, 0.33, flash), 0.0, TAU, 48, Color(0.90, 0.97, 0.61, 0.78 * flash), 3.5, true)
-		draw_circle(Vector2.ZERO, 9.0 * flash, Color(0.92, 0.98, 0.72, 0.70 * flash), true, -1.0, true)
+		draw_arc(Vector2.ZERO, radius * lerpf(0.98, 0.22, flash), 0.0, TAU, 48, Color(0.92, 0.96, 0.64, 0.82 * flash), 2.7, true)
 
 
-func _draw_thorn_cast(zone: Combat.Zone) -> void:
-	var destination := zone.position
-	var hunter := zone.cast_origin * game.size
-	var reach := hunter.distance_to(destination)
-	var origin := hunter + hunter.direction_to(destination) * minf(36.0, reach * 0.42) + Vector2(0.0, 3.0)
-	var arch := clampf(reach * 0.23, 19.0, 68.0)
-	var opacity := 1.0 - zone.cast_age / THORN_TRACE_TIME
-	_place(Vector2.ZERO)
-	var trace := PackedVector2Array()
-	for sample in range(13):
-		var from_hand := float(sample) / 12.0
-		trace.append(origin.lerp(destination, from_hand) + Vector2.UP * 4.0 * arch * from_hand * (1.0 - from_hand))
-	draw_polyline(trace, Color(0.27, 0.17, 0.12, 0.87 * opacity), 7.0, true)
-	draw_polyline(trace, Color(1.0, 0.91, 0.53, 0.94 * opacity), 3.3, true)
-	for offset: float in [0.24, 0.44, 0.64, 0.84]:
-		var along := minf(1.0, offset + (1.0 - opacity) * 0.24)
-		var sample := along * float(trace.size() - 1)
-		var first := floori(sample)
-		var seed := trace[first].lerp(trace[mini(first + 1, trace.size() - 1)], sample - first)
-		var seed_radius := 4.0 + along
-		draw_circle(seed, seed_radius + 1.5, Color(0.29, 0.15, 0.10, opacity), true, -1.0, true)
-		draw_circle(seed, seed_radius, Color(0.85, 0.30, 0.24, opacity), true, -1.0, true)
-		draw_circle(seed + Vector2(-1.5, -1.4), 1.5, Color(1.0, 0.88, 0.65, opacity), true, -1.0, true)
+func _on_zone_cast(zone: Combat.Zone, direction: Vector2) -> void:
+	var facing := signf(direction.x) if absf(direction.x) > 0.17 else _hunter_pose.facing
+	var bulk := float(HunterArt.PROFILES[game.selected_hunter].width)
+	var aim := Vector2(direction.x * facing, direction.y)
+	var grip := _bramble_release(_weapon_rest(bulk), aim)
+	var body := _hunter_torso_transform(game.player.position, _hunter_pose, facing, 1.0, HUNTER_SCALE)
+	var margin := Vector2.ONE * THORN_FLIGHT_MARGIN
+	zone.cast_origin = (body * (grip + aim * 7.0)).clamp(margin, game.size - margin) / game.size
+
+
+func _draw_thorn_flight(zone: Combat.Zone) -> void:
+	var start := zone.cast_origin * game.size
+	var progress := clampf(1.0 - zone.flight_left / zone.flight_time, 0.0, 1.0)
+	var ground := start.lerp(zone.position, progress)
+	var reach := start.distance_to(zone.position)
+	var clearance := maxf(0.0, minf(start.y, zone.position.y) - THORN_FLIGHT_MARGIN)
+	var apex := minf(clampf(reach * 0.19, 12.0, 37.0), clearance)
+	var rise := 4.0 * apex * progress * (1.0 - progress)
+	_place(ground)
+	_oval(Vector2(0, 8.0 * (1.0 - progress)), Vector2(5.6, 2.3), Color(0.28, 0.18, 0.11, 0.39 - rise * 0.006))
+
+	var angle := (zone.position - start).angle() + progress * TAU
+	_place(ground + Vector2.UP * rise, 1.0, false, angle)
+	_shape(PackedVector2Array([Vector2(-6, -3), Vector2(-3, -6), Vector2(3, -6), Vector2(7, -2),
+		Vector2(6, 3), Vector2(2, 6), Vector2(-5, 5), Vector2(-7, 1)]), Color("a34434"), 1.8)
+	_shape(PackedVector2Array([Vector2(-1, -5), Vector2(-3, -10), Vector2(4, -8), Vector2(3, -5)]), Color("929954"), 1.15)
+	draw_line(Vector2(-4, -1), Vector2(-2, -3), Color("f3a366"), 1.8, true)
+	draw_line(Vector2(3, 2), Vector2(5, 0), Color("6d3026"), 1.5, true)
 
 
 static func dust_beast_tint(distance: float, boss: bool) -> Color:
@@ -576,7 +591,7 @@ func _draw_hunter_motion(at: Vector2) -> void:
 	paint_hunter(at, game.selected_hunter, _hunter_idle_weapon(), _hunter_pose)
 
 
-func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose: HunterPose, factor := 1.05) -> void:
+func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose: HunterPose, factor := HUNTER_SCALE) -> void:
 	var profile := HunterArt.PROFILES[hunter_index]
 	var skin: Color = profile.skin
 	var cloth: Color = profile.cloth
@@ -587,19 +602,26 @@ func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose:
 	var aim := Vector2(pose.attack_aim.x * facing, pose.attack_aim.y)
 	var weapon := pose.attack_family if attack > 0.0 else idle_weapon
 	var bulk := float(profile.width)
-	var torso := at + Vector2(facing * (attack * 2.8 - recoil * 4.2), pose.body_bob() + recoil * 2.1)
-	var lean := facing * (0.045 * pose.gait + attack * 0.09 - recoil * 0.24)
-	var stretch := Vector2(1.0 + recoil * 0.07, 1.0 - recoil * 0.10)
 	_place(at, factor, facing < 0.0)
 	_oval(Vector2(0, 19), Vector2(21, 6.5), SHADOW)
 	_draw_hunter_boot(Vector2(-bulk * 0.44, 15), pose.step_offset(true), cloth.darkened(0.37), skin.darkened(0.24))
 	_draw_hunter_boot(Vector2(bulk * 0.45, 16), pose.step_offset(false), cloth.darkened(0.30), skin.darkened(0.15))
-	_place(torso, factor, facing < 0.0, lean, stretch)
+	var court_transform := Transform2D(0.0, Vector2.ONE * _scale, 0.0, _shake_offset * _scale)
+	_sprite = court_transform * _hunter_torso_transform(at, pose, facing, attack, factor)
+	draw_set_transform_matrix(_sprite)
 	if _atlas == null:
 		HunterArt.paint(self, hunter_index, damaged)
 	else:
 		_draw_sprite(hunter_cell(hunter_index, damaged), HUNTER_FRAME)
 	_draw_hunter_weapon(weapon, aim, attack, bulk, skin.lerp(Color("ffd6a2"), recoil * 0.52), cloth)
+
+
+func _hunter_torso_transform(at: Vector2, pose: HunterPose, facing: float, attack: float, factor: float) -> Transform2D:
+	var recoil := pose.hurt_amount()
+	var torso := at + Vector2(facing * (attack * 2.8 - recoil * 4.2), pose.body_bob() + recoil * 2.1)
+	var lean := facing * (0.045 * pose.gait + attack * 0.09 - recoil * 0.24)
+	var stretch := Vector2(facing * (1.0 + recoil * 0.07), 1.0 - recoil * 0.10)
+	return Transform2D(lean, stretch * factor, 0.0, torso)
 
 
 func _hunter_idle_weapon() -> StringName:
@@ -618,9 +640,17 @@ func _draw_hunter_boot(hip: Vector2, stride: Vector2, leather: Color, skin: Colo
 	draw_line(foot + Vector2(-2.5, 0), foot + Vector2(2.5, -0.7), leather.lightened(0.24), 1.6, true)
 
 
+func _weapon_rest(bulk: float) -> Vector2:
+	return Vector2(bulk * 0.85 + 5.0, 7.0)
+
+
+func _bramble_release(rest: Vector2, aim: Vector2) -> Vector2:
+	return rest + aim * 12.0 + Vector2(1, -7)
+
+
 func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: float, skin: Color, cloth: Color) -> void:
 	var shoulder := Vector2(bulk * 0.65, 1.0)
-	var rest := Vector2(bulk * 0.85 + 5.0, 7.0)
+	var rest := _weapon_rest(bulk)
 	var idle_angle := -0.36
 	var release := rest + aim * 11.0 + Vector2(0, -6)
 	match weapon:
@@ -640,7 +670,7 @@ func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: 
 			release = rest + aim * 13.0 + Vector2(1, 8)
 		&"bramble":
 			idle_angle = -0.15
-			release = rest + aim * 12 + Vector2(1, -7)
+			release = _bramble_release(rest, aim)
 	var hand := rest.lerp(release, attack)
 	var rotation := lerp_angle(idle_angle, aim.angle(), attack)
 	if weapon == &"sling" or weapon == &"axe":
@@ -653,13 +683,14 @@ func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: 
 	draw_line(shoulder, hand, skin, 5.5, true)
 	draw_line(shoulder, shoulder.lerp(hand, 0.44), cloth.lightened(0.12), 4.2, true)
 	var weapon_transform := _sprite * Transform2D(rotation, hand)
-	if _atlas == null:
-		draw_set_transform_matrix(weapon_transform)
-		_draw_held_weapon(weapon)
-	else:
-		var throw_stretch := 1.0 + attack * (0.22 if weapon == &"sling" or weapon == &"bramble" else 0.0)
-		draw_set_transform_matrix(weapon_transform * Transform2D(Vector2(throw_stretch, 0.0), Vector2.DOWN, Vector2.ZERO))
-		_draw_atlas_region(weapon_atlas_center(weapon), WEAPON_FRAME)
+	if game == null or weapon != &"bramble" or attack <= 0.0:
+		if _atlas == null:
+			draw_set_transform_matrix(weapon_transform)
+			_draw_held_weapon(weapon)
+		else:
+			var throw_stretch := 1.0 + attack * (0.22 if weapon == &"sling" or weapon == &"bramble" else 0.0)
+			draw_set_transform_matrix(weapon_transform * Transform2D(Vector2(throw_stretch, 0.0), Vector2.DOWN, Vector2.ZERO))
+			_draw_atlas_region(weapon_atlas_center(weapon), WEAPON_FRAME)
 	draw_set_transform_matrix(weapon_transform)
 	draw_circle(Vector2.ZERO, 4.0, OUTLINE, true, -1.0, true)
 	draw_circle(Vector2.ZERO, 2.7, skin, true, -1.0, true)

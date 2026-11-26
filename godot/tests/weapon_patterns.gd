@@ -15,6 +15,7 @@ func _verify() -> void:
 	_verify_spine_axes()
 	_verify_slab_maul()
 	_verify_tremor_maul()
+	_verify_thornfruit_flight()
 	_verify_barb_pouch()
 	print("Weapon patterns: %s." % ("passed" if failures == 0 else "%d failures" % failures))
 	quit(0 if failures == 0 else 1)
@@ -138,15 +139,47 @@ func _verify_tremor_maul() -> void:
 	check(outer.hp < outer.max_hp, "A resize scales the planned aftershock center with the battlefield.")
 
 
+func _verify_thornfruit_flight() -> void:
+	var hunt := _hunt("bramble")
+	var target := _beast(hunt, Vector2(205, -10))
+	var inside := _beast(hunt, Vector2(232, 30))
+	var outside := _beast(hunt, Vector2(250, 90))
+	var launch := hunt.player.position
+	hunt._fire(0.18)
+	check(hunt.zones.size() == 1, "Thornfruit fires at a target in reach.")
+	if hunt.zones.is_empty():
+		return
+	var zone := hunt.zones[0]
+	var landing := target.position
+	hunt._update_zones(zone.flight_time * 0.5)
+	check(zone.flight_left > 0.0 and zone.left == zone.duration and target.hp == target.max_hp,
+		"An airborne fruit does not use up ground lifetime or damage beasts.")
+	target.position += Vector2.RIGHT * (zone.radius + 12.0)
+	hunt.set_size(hunt.size * Vector2(1.2, 1.0))
+	check(zone.position.is_equal_approx(landing * Vector2(1.2, 1.0))
+		and (zone.cast_origin * hunt.size).is_equal_approx(launch * Vector2(1.2, 1.0)),
+		"The throw keeps its original landing point and scales with the court.")
+	hunt._update_zones(zone.flight_left)
+	check(is_zero_approx(zone.flight_left) and target.hp == target.max_hp and outside.hp == outside.max_hp
+		and inside.hp == inside.max_hp - zone.damage and is_equal_approx(inside.slowed, zone.slow),
+		"The first pulse happens on landing and uses the beasts' current positions.")
+	hunt._update_zones(zone.interval - 0.01)
+	check(inside.hp == inside.max_hp - zone.damage, "The repeat interval starts at landing.")
+	hunt._update_zones(0.02)
+	check(inside.hp == inside.max_hp - 2 * zone.damage, "The next pulse uses the same damage and interval.")
+
+
 func _verify_barb_pouch() -> void:
 	var hunt := _hunt("bramble_pod")
 	var bait := _beast(hunt, Vector2(88, 0))
 	hunt._fire(0.18)
-	check(hunt.zones.size() == 1 and hunt.zones[0].dormant, "Barb Pouch lands as an inactive seed pouch.")
+	check(hunt.zones.size() == 1 and hunt.zones[0].dormant, "Barb Pouch is inactive in flight.")
 	if hunt.zones.is_empty():
 		return
 	var zone := hunt.zones[0]
-	hunt._update_zones(0.16)
+	hunt._update_zones(zone.flight_time * 0.5)
+	check(is_equal_approx(zone.arming, float(Catalog.WEAPONS.bramble_pod.arm_delay)), "Barb Pouch only starts arming on landing.")
+	hunt._update_zones(zone.flight_left + 0.16)
 	check(bait.hp == bait.max_hp and bait.slowed == 0.0, "A beast at the center cannot trigger an unarmed pouch.")
 	bait.position = zone.position + Vector2(100, 0)
 	hunt._update_zones(0.32)
@@ -165,5 +198,5 @@ func _verify_barb_pouch() -> void:
 	bait = _beast(hunt, Vector2(88, 0))
 	hunt._fire(0.18)
 	bait.hp = 0
-	hunt._update_zones(2.3)
+	hunt._update_zones(hunt.zones[0].flight_time + 2.3)
 	check(hunt.zones.is_empty(), "A dormant pouch expires while the trigger area is empty.")
