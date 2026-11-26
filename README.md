@@ -58,7 +58,7 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 ## 本地导出
 
-安装与编辑器版本匹配的 Godot 导出模板。在 Mac 运行 `python3 tools/package_release.py --godot <编辑器可执行文件>`，可按项目版本输出 Mac 应用、Mac ZIP、Windows x64 ZIP 和校验清单。脚本从实际引擎和项目生成第三方说明，验证 Mac 签名及架构、Windows ZIP 完整性并检查两个载荷能否加载。候选包的实机流程和记录表见[实机试玩验收表](docs/洪荒猎场-实机试玩验收表.md)。
+安装与编辑器版本匹配的 Godot 导出模板。在 Mac 运行 `python3 tools/package_release.py --godot <编辑器可执行文件>`。双击 `build/Wilderness Hunt.app` 试玩。每次验证通过后，新包会替换这个固定入口。同版本重打包会同步更新对应的 ZIP 和构建清单，历史版本通过各自的 ZIP 留档。脚本从实际引擎和项目生成第三方说明，并验证应用签名、架构和载荷。候选包的实机流程见[实机试玩验收表](docs/洪荒猎场-实机试玩验收表.md)。
 
 构建清单记录 Mac 导出程序的独立启动证明，以及两个游戏载荷在 Mac 上的加载结果。Mac ZIP 还会单独解压并验证应用签名、载荷和可执行文件的指纹，再直接启动。对于已有的 0.7.1 应用，运行 `python3 tools/package_release.py --archive-existing-macos "<构建清单>"` 即可在原目录生成 Mac ZIP 和对应的 `Portable Manifest.json`，原清单可继续用于查验裸应用。
 
@@ -66,7 +66,7 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 ## 商店实拍
 
-在 Mac 使用与清单一致的 Godot 编辑器，从编号候选包的应用目录录制素材。命令会打开原生游戏窗口，在独立档案中运行，按游戏的 16∶10 比例输出 1728 × 1080 截图及 MP4 实录，并记录候选包与素材的指纹。
+在 Mac 使用与清单一致的 Godot 编辑器，从对应版本的候选包 ZIP 录制素材。命令会打开原生游戏窗口，在独立档案中运行，按游戏的 16∶10 比例输出 1728 × 1080 截图及 MP4 实录，并记录候选包与素材的指纹。
 
 ```sh
 python3 tools/capture_release_media.py --godot "<编辑器可执行文件>" \

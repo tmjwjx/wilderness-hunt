@@ -142,10 +142,6 @@ def create_media(engine, manifest_path, destination, check):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     version = manifest["version"]
     fields = manifest["macos"]
-    bundle = release_member(manifest_path.parent, fields["app"])
-    pack, = (bundle / "Contents" / "Resources").glob("*.pck")
-    if str(pack.relative_to(bundle)) != fields["pack"]:
-        raise RuntimeError("The bundle payload path does not match the candidate.")
     engine_version = subprocess.check_output([str(engine), "--version"], text=True, timeout=15).strip()
     if engine_version != manifest["engine"]:
         raise RuntimeError("The Godot executable must match the version in the candidate manifest.")
@@ -154,6 +150,17 @@ def create_media(engine, manifest_path, destination, check):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".wilderness-capture-", dir=destination.parent) as directory:
         scratch = Path(directory)
+        bundle_directory = manifest_path.parent
+        if "archive" in fields:
+            archive = release_member(bundle_directory, fields["archive"])
+            verify_hash(archive, fields["archive_sha256"])
+            bundle_directory = scratch / "unpacked"
+            bundle_directory.mkdir()
+            run(["/usr/bin/ditto", "-x", "-k", str(archive), str(bundle_directory)], scratch, 120)
+        bundle = release_member(bundle_directory, fields["app"])
+        pack, = (bundle / "Contents" / "Resources").glob("*.pck")
+        if str(pack.relative_to(bundle)) != fields["pack"]:
+            raise RuntimeError("The bundle payload path does not match the candidate.")
         frozen_pack = scratch / pack.name
         shutil.copyfile(pack, frozen_pack)
         verify_hash(frozen_pack, fields["pack_sha256"])

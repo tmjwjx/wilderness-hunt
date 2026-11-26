@@ -11,7 +11,7 @@ import shutil
 import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 import zipfile
 
 from verify_desktop_launch import release_member, sha256, verify_launch, verify_macos_archive
@@ -19,6 +19,7 @@ from verify_desktop_launch import release_member, sha256, verify_launch, verify_
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "godot"
+MACOS_APP = "Wilderness Hunt.app"
 
 
 def run(command, log=None):
@@ -86,16 +87,36 @@ def write_manifest(path, manifest):
     path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def publish_candidate_files(stage, output, names):
+def publish_candidate_files(stage, output, names, *, replace_existing=False):
+    if not replace_existing and any(os.path.lexists(output / name) for name in names):
+        raise RuntimeError("One or more candidate outputs already exist.")
+    backup = Path(mkdtemp(prefix=".wilderness-replaced-", dir=output)) if replace_existing else None
+    saved = []
     published = []
     try:
+        if backup is not None:
+            for name in names:
+                current = output / name
+                if os.path.lexists(current):
+                    current.rename(backup / name)
+                    saved.append(name)
         for name in names:
             (stage / name).rename(output / name)
             published.append(name)
-    except OSError:
-        for name in reversed(published):
-            (output / name).rename(stage / name)
+    except BaseException:
+        try:
+            for name in reversed(published):
+                (output / name).rename(stage / name)
+            for name in reversed(saved):
+                (backup / name).rename(output / name)
+        except OSError as error:
+            recovery = f" Previous files are in {backup}." if backup is not None else ""
+            raise RuntimeError(f"Could not restore candidate files in {output}.{recovery}") from error
+        if backup is not None:
+            backup.rmdir()
         raise
+    if backup is not None:
+        shutil.rmtree(backup)
 
 
 def archive_existing_macos(path):
@@ -105,8 +126,9 @@ def archive_existing_macos(path):
         raise RuntimeError("The original manifest needs a verified standalone macOS executable.")
     output = path.parent
     bundle = release_member(output, manifest["macos"]["app"])
-    archive = output / f"{bundle.stem} macOS.zip"
-    portable_manifest = output / f"{bundle.stem} Portable Manifest.json"
+    basename = f"Wilderness Hunt {manifest['version']}"
+    archive = output / f"{basename} macOS.zip"
+    portable_manifest = output / f"{basename} Portable Manifest.json"
     with candidate_output_lock(output), TemporaryDirectory(prefix=".wilderness-macos-", dir=output) as directory:
         if any(os.path.lexists(path) for path in (archive, portable_manifest)):
             raise RuntimeError("The portable macOS archive or manifest already exists.")
@@ -120,19 +142,18 @@ def archive_existing_macos(path):
 def package(engine, output):
     version = project_version()
     basename = f"Wilderness Hunt {version}"
-    names = [basename + ".app", basename + " Windows x64.zip", basename + " macOS.zip", basename + " Manifest.json"]
+    windows_archive = f"{basename} Windows x64.zip"
+    macos_archive = f"{basename} macOS.zip"
+    manifest_name = f"{basename} Manifest.json"
     output.mkdir(parents=True, exist_ok=True)
     with candidate_output_lock(output), TemporaryDirectory(prefix=".wilderness-export-", dir=output) as directory:
-        existing = [name for name in names if os.path.lexists(output / name)]
-        if existing:
-            raise RuntimeError(f"These outputs already exist in {output}: {', '.join(existing)}")
         engine_version = source_output(str(engine), "--version")
         source_commit = source_output("git", "rev-parse", "HEAD")
         source_dirty = bool(source_output("git", "status", "--porcelain"))
         stage = Path(directory)
         godot = [str(engine), "--headless", "--path", str(PROJECT)]
-        mac = stage / names[0]
-        archive = stage / names[1]
+        mac = stage / MACOS_APP
+        archive = stage / windows_archive
         win = stage / "Wilderness Hunt.exe"
         notices = stage / "THIRD_PARTY_NOTICES.txt"
 
@@ -194,19 +215,19 @@ def package(engine, output):
                 "payload_probes_on_macos": payload_probes,
             },
             "macos": {
-                "app": names[0], "architectures": architectures,
+                "app": MACOS_APP, "architectures": architectures,
                 "pack": str(pack.relative_to(mac)), "pack_sha256": sha256(pack),
                 "executable_sha256": sha256(binary),
             },
             "windows": {
-                "archive": names[1], "architecture": "x86_64",
+                "archive": windows_archive, "architecture": "x86_64",
                 "archive_sha256": sha256(archive), "executable_sha256": sha256(win),
             },
         }
-        make_macos_archive(mac, stage / names[2], manifest)
-        write_manifest(stage / names[3], manifest)
-        publish_candidate_files(stage, output, names)
-    return output / names[3]
+        make_macos_archive(mac, stage / macos_archive, manifest)
+        write_manifest(stage / manifest_name, manifest)
+        publish_candidate_files(stage, output, (windows_archive, macos_archive, manifest_name, MACOS_APP), replace_existing=True)
+    return output / manifest_name
 
 
 def main():
