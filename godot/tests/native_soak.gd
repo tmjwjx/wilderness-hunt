@@ -14,6 +14,7 @@ const FIRST_SEED := 97001
 var _policy: RefCounted
 var _scene: Control
 var _report: FileAccess
+var _headless_realtime := false
 
 
 func _initialize() -> void:
@@ -22,9 +23,11 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] != "--probe"):
+	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] not in ["--probe", "--realtime"]):
 		_fail("Pass a fresh absolute report directory and the absolute hunt_test_policy.gd path.")
 		return
+	var probe := args.size() == 3 and args[2] == "--probe"
+	_headless_realtime = args.size() == 3 and args[2] == "--realtime"
 	var scratch := args[0]
 	if not scratch.is_absolute_path() or not args[1].is_absolute_path() or not DirAccess.dir_exists_absolute(scratch):
 		_fail("The report directory and policy must use absolute paths, and the report directory must exist.")
@@ -52,22 +55,26 @@ func _run() -> void:
 	if _scene.arena._atlas == null or _scene.game.phase != Combat.Phase.TITLE or _scene.progress.run_count != 0:
 		_fail("Expected an imported sprite atlas and a fresh profile on the title screen.")
 		return
-	if args.size() == 3:
+	if probe:
 		_event("probe", {"version": _version(), "atlas": str(_scene.arena._atlas.get_size()), "ok": true})
 		quit(0)
 		return
-	if DisplayServer.get_name() == "headless" or not is_equal_approx(Engine.time_scale, 1.0) or Engine.physics_ticks_per_second != 60:
-		_fail("The soak requires a native display at 1× speed and 60 physics ticks per second.")
+	if (DisplayServer.get_name() == "headless") != _headless_realtime:
+		_fail("Use --realtime for a real-time headless run or --window for the native display run.")
+		return
+	if not is_equal_approx(Engine.time_scale, 1.0) or Engine.physics_ticks_per_second != 60:
+		_fail("The soak requires 1× speed and 60 physics ticks per second.")
 		return
 
-	_scene._set_volume(6)
-	_scene._set_music_volume(6)
+	_scene._set_volume(0 if _headless_realtime else 6)
+	_scene._set_music_volume(0 if _headless_realtime else 6)
 	Engine.max_fps = 60
 	root.size = WINDOW_SIZE
-	root.title = "Wilderness Hunt · Stability Test"
-	root.move_to_center()
+	if not _headless_realtime:
+		root.title = "Wilderness Hunt · Stability Test"
+		root.move_to_center()
 	await process_frame
-	_event("native", {
+	_event("realtime_headless" if _headless_realtime else "native", {
 		"version": _version(), "godot": Engine.get_version_info().string, "os": OS.get_name(),
 		"driver": DisplayServer.get_name(), "renderer": RenderingServer.get_current_rendering_driver_name(),
 		"gpu": RenderingServer.get_video_adapter_name(), "audio": AudioServer.get_driver_name(),
@@ -165,15 +172,19 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 				ticks += 1
 	_drive(Vector2.ZERO)
 	var draws := Engine.get_frames_drawn() - start_draws
+	var elapsed_ms := Time.get_ticks_msec() - started
+	var simulated_ms := ticks * 1000.0 / Engine.physics_ticks_per_second
+	var pacing_ok := float(elapsed_ms) >= simulated_ms * 0.98 if _headless_realtime else draws >= ticks * 0.5
 	var completed: bool = (
 		combat.phase == Combat.Phase.WON and combat.wave == combat.wave_count() - 1
-		and camps == combat.wave_count() - 1 and routes.size() == 3 and boss_ticks > 0 and draws >= ticks * 0.5
+		and camps == combat.wave_count() - 1 and routes.size() == 3 and boss_ticks > 0 and pacing_ok
 		and _scene._checkpoint_error.is_empty() and _checkpoint_gone()
 	)
 	_event("result", {
 		"region": region_id, "won": combat.phase == Combat.Phase.WON, "complete": completed, "wave": combat.wave + 1,
 		"ticks": ticks, "boss_ticks": boss_ticks, "camps": camps, "routes": routes, "purchases": purchases,
-		"hp": combat.player.hp, "draws": draws, "focus_pauses": focus_pauses, "elapsed_ms": Time.get_ticks_msec() - started,
+		"hp": combat.player.hp, "draws": draws, "focus_pauses": focus_pauses, "elapsed_ms": elapsed_ms,
+		"simulated_ms": roundi(simulated_ms), "pacing_ok": pacing_ok,
 	})
 	return completed
 
