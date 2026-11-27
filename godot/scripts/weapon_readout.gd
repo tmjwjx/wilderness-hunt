@@ -78,6 +78,15 @@ static func compare(before: Dictionary, after: Dictionary, include_range := fals
 	return " · ".join(parts)
 
 
+static func retained_interval_line(changes: Dictionary[int, Vector2]) -> String:
+	var parts := PackedStringArray()
+	for slot in changes:
+		var interval := changes[slot]
+		if "%.2f" % interval.x != "%.2f" % interval.y:
+			parts.append(TranslationServer.translate("%d 槽 %.2f → %.2f 秒") % [slot + 1, interval.x, interval.y])
+	return TranslationServer.translate("保留武器的出手间隔 · %s") % " / ".join(parts) if not parts.is_empty() else ""
+
+
 static func output_line(damage: int, defeated: int) -> String:
 	return TranslationServer.translate("%d 有效伤害 · 击倒 %d") % [damage, defeated]
 

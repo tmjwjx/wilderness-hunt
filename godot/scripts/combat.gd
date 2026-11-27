@@ -1978,6 +1978,31 @@ func weapon_passive_stats(slot: int) -> Dictionary:
 	return weapon_preview(weapons[slot], weapon_levels[slot], slot)
 
 
+func retained_weapon_intervals(incoming: String, slot: int) -> Dictionary[int, Vector2]:
+	var changes: Dictionary[int, Vector2] = {}
+	var perk := _hunter_perk()
+	if perk != "varied_kit":
+		return changes
+	var loadout := weapons.duplicate()
+	loadout[slot] = incoming
+	var current_haste := _kit_haste(perk, weapons)
+	var next_haste := _kit_haste(perk, loadout)
+	if is_equal_approx(current_haste, next_haste):
+		return changes
+	for index in range(weapons.size()):
+		var id := weapons[index]
+		if index == slot or id.is_empty():
+			continue
+		var base := float(Catalog.WEAPONS[id].interval)
+		var family := Equipment.family_of(id)
+		var level := weapon_levels[index]
+		var before := _weapon_interval(base, level, family, current_haste, 1.0)
+		var after := _weapon_interval(base, level, family, next_haste, 1.0)
+		if not is_equal_approx(before, after):
+			changes[index] = Vector2(before, after)
+	return changes
+
+
 func weapon_preview(id: String, level: int, slot: int = -1) -> Dictionary:
 	var spec: Dictionary = Catalog.WEAPONS[id]
 	var family := Equipment.family_of(id)

@@ -121,7 +121,13 @@ func _verify() -> void:
 	var discount := game.weapon_purchase_cost(1, 0)
 	game.materials = discount
 	camp.present(game)
-	camp._buy(1)
+	var offer_button: Button = camp._offer_buttons[1]
+	var insertion := game.weapon_preview("axe", 1, 1)
+	_check(offer_button.text == scene.tr("选槽 · %d 材料起") % discount
+		and _text_in(offer_button.get_parent(), Readout.stats_line(insertion, false))
+		and not _text_in(offer_button.get_parent(), Readout.stats_line(insertion)),
+		"An open slot does not make its attack interval part of a discounted replacement quote.")
+	offer_button.pressed.emit()
 	_check(camp._slots.size() == 4 and not camp._slots[0].disabled and camp._slots[1].disabled and not game.offers[1].purchased,
 		"A cheaper replacement is available even with an open slot, with no automatic purchase.")
 	if not camp._slots.is_empty():
@@ -148,6 +154,7 @@ func _verify() -> void:
 		and picker._choices[5].has_focus(), "The hunter picker highlights the newly earned hunter on the same ground.")
 
 	await _verify_weapon_labels(scene)
+	await _verify_elder_trade(scene)
 	root.remove_child(scene)
 	scene.free()
 	await process_frame
@@ -205,6 +212,55 @@ func _verify_weapon_labels(scene: Control) -> void:
 			and bounds.encloses(camp._swap_effect.get_global_rect())
 			and bounds.encloses(camp._swap_price.get_global_rect()), "Both attack profiles and the final price fit in %s." % language)
 		camp._cancel_replacement()
+
+
+func _verify_elder_trade(scene: Control) -> void:
+	var camp = scene.camp
+	root.size = Vector2i(720, 450)
+	for language in ["zh_CN", "en"]:
+		Locale.set_language(language)
+		var hunt := Combat.new()
+		var elder := Catalog.HUNTERS.find_custom(func(hunter: Dictionary): return hunter.id == "elder_tracker")
+		hunt.start(elder)
+		hunt._enter_camp()
+		hunt.weapons.assign(["spear_fast", "spear", "sling", ""])
+		hunt.weapon_levels.assign([1, 2, 3, 0])
+		hunt.materials = 80
+		hunt.offers.assign([{"id": "axe", "kind": "weapon", "price": 9, "purchased": false}])
+		camp.present(hunt)
+		var effect := Readout.retained_interval_line(hunt.retained_weapon_intervals("axe", 3))
+		var direct_button: Button = camp._offer_buttons[0]
+		_check(not effect.is_empty() and _text_in(direct_button.get_parent(), effect)
+			and direct_button.text == scene.tr("购买 · %d 材料") % 9,
+			language + " adding a new family to a free slot previews its effect on the existing kit")
+
+		hunt.weapons[3] = "dart"
+		hunt.weapon_levels[3] = 1
+		camp.present(hunt)
+		camp._offer_buttons[0].pressed.emit()
+		var pace := hunt.retained_weapon_intervals("axe", 1)
+		var slower := hunt.retained_weapon_intervals("spear", 2)
+		_check(pace.size() == 3 and not pace.has(1) and slower[0].y > slower[0].x,
+			"Removing a unique family slows retained weapons and replacing a duplicate with a new family speeds them up.")
+		camp._slots[1].grab_focus()
+		await process_frame
+		await process_frame
+		_check(camp._swap_kit.visible and camp._swap_kit.text == Readout.retained_interval_line(pace)
+			and camp._swap_slot.text.ends_with(scene.tr(" · %d 级") % 2)
+			and camp._stock_scroll.get_global_rect().encloses(camp._swap_kit.get_global_rect())
+			and camp._stock_scroll.get_global_rect().encloses(camp._swap_price.get_global_rect()),
+			language + " the retained intervals and final price fit the smallest comparison view")
+		camp._slots[2].grab_focus()
+		_check(not camp._swap_kit.visible and hunt.materials == 80 and hunt.weapons[0] == "spear_fast",
+			"Changing focus recomputes the preview without changing the trade or equipment.")
+		camp._slots[1].pressed.emit()
+		_check(hunt.materials == 71 and hunt.weapons[1] == "axe" and hunt.weapon_levels[1] == 1
+			and hunt.continue_hunt(), "Confirming the selected slot pays the quoted price and starts the next wave.")
+		hunt._spawn_enemy(hunt.player.position + Vector2.RIGHT * 78.0, Catalog.EnemyKind.ELITE_HORNBACK)
+		hunt._fire(0.2)
+		for slot in pace:
+			_check(is_equal_approx(hunt._weapon_cooldowns[slot], pace[slot].y),
+				language + " the next real attack uses the advertised retained interval")
 
 
 func _text_in(node: Node, caption: String) -> bool:
