@@ -100,6 +100,7 @@ func _verify_ridge_roamer() -> void:
 	_check(not hunt.hunter_attack_prepared(), "A single turn does not arm Ridge Roamer.")
 	hunt.step(0.1, Vector2.LEFT)
 	_check(hunt.hunter_attack_prepared(), "A second turn in continuous genuine movement arms the quick shots.")
+	_check(hunt.hunter_effect() == &"moving_shot", "The HUD identifies the movement-based projectile haste.")
 	_beast(hunt, Vector2.RIGHT * 120.0)
 	_fire(hunt)
 	var normal_interval := float(Catalog.WEAPONS.dart.interval)
@@ -108,6 +109,7 @@ func _verify_ridge_roamer() -> void:
 	_fire(hunt)
 	_check(not hunt.hunter_attack_prepared() and is_equal_approx(hunt._weapon_cooldowns[0], normal_interval),
 		"Standing still clears the turn sequence and the firing benefit.")
+	_check(hunt.hunter_effect().is_empty(), "Standing still removes the projectile haste indicator.")
 	hunt.player.position = Vector2(Combat.EDGE, Combat.EDGE)
 	for move in [Vector2.LEFT, Vector2.UP, Vector2.LEFT]:
 		hunt.step(STEP, move)
@@ -126,8 +128,10 @@ func _verify_hideworker() -> void:
 	hunt._remove_defeated()
 	_check(hunt.hunter_guard_active() and hunt.metrics.sweep_kills == 3 and _hit(hunt, 12) == 8,
 		"The third close axe defeat grants the stated four-point protection.")
+	_check(hunt.hunter_effect() == &"cleave_guard", "The HUD identifies the timed cleave guard.")
 	hunt.step(Combat.CLEAVE_GUARD_TIME + 0.1, Vector2.ZERO)
-	_check(not hunt.hunter_guard_active(), "Hideworker loses short protection after its time window.")
+	_check(not hunt.hunter_guard_active() and hunt.hunter_effect().is_empty(),
+		"Hideworker loses short protection and its indicator after the time window.")
 	_beast(hunt, Vector2(65, 0)).hp = 1
 	_fire(hunt)
 	_check(not hunt.hunter_guard_active(), "A new axe streak starts at one after a proc.")
@@ -148,6 +152,7 @@ func _verify_path_warden() -> void:
 			break
 		hunt.step(STEP, Vector2.DOWN)
 	_check(hunt.hunter_attack_prepared(), "The real path around the same barrier's corner prepares a wider swing.")
+	_check(hunt.hunter_effect() == &"gap_sweep", "The HUD identifies the prepared axe swing.")
 	_beast(hunt, Vector2.RIGHT * 72.0)
 	var arcs: Array[float] = []
 	hunt.melee_swing.connect(func(_p: Vector2, _a: float, _r: float, arc: float, _m: String): arcs.append(arc))
@@ -155,7 +160,8 @@ func _verify_path_warden() -> void:
 	_fire(hunt)
 	var ordinary := float(Catalog.WEAPONS.axe_wide.arc)
 	_check(arcs.size() == 2 and is_equal_approx(arcs[0], ordinary + 0.55) and is_equal_approx(arcs[1], ordinary)
-		and not hunt.hunter_attack_prepared(), "The corner bonus applies to exactly one real axe swing.")
+		and not hunt.hunter_attack_prepared() and hunt.hunter_effect().is_empty(),
+		"The corner bonus and its indicator last for exactly one real axe swing.")
 
 
 func _verify_reed_tracker() -> void:
@@ -180,6 +186,10 @@ func _verify_marsh_stalker() -> void:
 	hunt.step(0.08, Vector2.RIGHT)
 	_check(not mud.has_point(hunt.player.position) and is_equal_approx(hunt._player_speed_factor(hunt.player.position), 1.22),
 		"Moving onto dry ground starts the terrain speed bonus.")
+	_check(hunt.hunter_effect() == &"mud_stride", "The HUD identifies the dry-ground sprint.")
+	hunt.step(0.08, Vector2.LEFT)
+	_check(mud.has_point(hunt.player.position) and hunt.hunter_effect().is_empty(),
+		"Returning to the mud removes the dry-ground sprint indicator.")
 
 
 func _verify_healer() -> void:
@@ -189,10 +199,15 @@ func _verify_healer() -> void:
 	hunt.materials = 30
 	_check(hunt.heal() and hunt.continue_hunt() and hunt.hunter_guard_active(),
 		"Paying for camp recovery arms Bitterleaf Healer on the next wave.")
+	_check(hunt.hunter_effect() == &"heal_guard", "The HUD identifies the prepared contact guard.")
+	hunt.toggle_pause()
+	_check(hunt.hunter_effect() == &"heal_guard", "Pausing retains the prepared contact guard indicator.")
+	hunt.toggle_pause()
 	_check(_hit(hunt, 10, -1) == 10 and _hit(hunt, 10, 0, false) == 10 and hunt.hunter_guard_active(),
 		"Terrain and warned attacks don't spend the contact guard.")
 	_check(_hit(hunt, 20) == 13 and not hunt.hunter_guard_active() and _hit(hunt, 20) == 20,
 		"The next ordinary contact alone receives 35 percent reduction.")
+	_check(hunt.hunter_effect().is_empty(), "The first contact spends the guard and removes its indicator.")
 
 
 func _verify_stoneforger() -> void:
@@ -217,11 +232,12 @@ func _verify_ash_runner() -> void:
 	hunt.player.position = Vector2(409, 310)
 	hunt.step(STEP, Vector2.RIGHT)
 	_check(hunt.hunter_attack_prepared(), "Ash Runner is primed after stepping out of an active fissure.")
+	_check(hunt.hunter_effect() == &"hazard_burst", "The HUD identifies the prepared damage boost.")
 	_beast(hunt, Vector2.RIGHT * 110.0)
 	_fire(hunt)
 	var expected := roundi(float(Catalog.WEAPONS.sling_ember.damage) * hunt.player.damage_scale * 1.35)
-	_check(hunt.projectiles.back().damage == expected and not hunt.hunter_attack_prepared(),
-		"Leaving the hazard boosts exactly one actual attack.")
+	_check(hunt.projectiles.back().damage == expected and not hunt.hunter_attack_prepared() and hunt.hunter_effect().is_empty(),
+		"The damage boost and its indicator last for exactly one actual attack.")
 
 
 func _verify_hunt_elder() -> void:

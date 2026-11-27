@@ -36,6 +36,15 @@ const BATTLE_ACTIONS := {
 	&"ReturnHome": &"camp", &"GuideSkip": &"right",
 }
 
+const HUNTER_EFFECTS := {
+	&"heal_guard": ["接触减伤已备好", &"shield"],
+	&"cleave_guard": ["横扫防护生效", &"shield"],
+	&"gap_sweep": ["下次石斧横扫加宽", &"axe"],
+	&"hazard_burst": ["下一击伤害提高", &"weapon"],
+	&"moving_shot": ["投射武器加速", &"sling"],
+	&"mud_stride": ["离泥加速", &"route"],
+}
+
 var game := Combat.new()
 var progress := HuntProgress.new()
 var best := 0
@@ -64,6 +73,8 @@ var _boss_vulnerable := false
 var _last_loadout: Array[String] = []
 var _last_levels: Array[int] = []
 var _last_loadout_locale := ""
+var _last_hunter_effect: StringName = &""
+var _last_hunter_effect_locale := ""
 var _loadout := LoadoutView.new()
 var _loadout_paused_hunt := false
 var _sound_volume := 100
@@ -1021,6 +1032,7 @@ func _challenge_next_difficulty() -> void:
 
 
 func _sync_hud() -> void:
+	_sync_hunter_effect()
 	_sync_life_meter()
 	%HuntContext.text = "%s · %s" % [tr(String(Catalog.REGIONS[game.region_index]["name"])), tr(HuntProgress.DIFFICULTIES[game.difficulty_index])]
 	wave_label.text = "%02d/%02d" % [game.wave + 1, game.wave_count()]
@@ -1083,6 +1095,20 @@ func _sync_materials() -> void:
 		materials_label.self_modulate = Color(1.17, 0.92, 0.62)
 		_material_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		_material_tween.tween_property(materials_label, "self_modulate", Color.WHITE, 0.30)
+
+
+func _sync_hunter_effect() -> void:
+	var effect := game.hunter_effect()
+	if effect == _last_hunter_effect and _last_hunter_effect_locale == _language:
+		return
+	_last_hunter_effect = effect
+	_last_hunter_effect_locale = _language
+	%HunterEffect.visible = not effect.is_empty()
+	if %HunterEffect.visible:
+		var appearance: Array = HUNTER_EFFECTS[effect]
+		%HunterEffectLabel.text = tr(appearance[0])
+		%HunterEffectMark.texture = Ui.icon(appearance[1])
+		%HunterEffectMark.self_modulate = HUD_ACTIVE
 
 
 func _open_loadout(slot: int) -> void:

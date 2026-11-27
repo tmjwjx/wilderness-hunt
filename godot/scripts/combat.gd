@@ -1914,6 +1914,25 @@ func hunter_attack_prepared() -> bool:
 	return _gap_ready or _hazard_ready or _wave_elapsed < _roaming_boost_until
 
 
+func hunter_effect() -> StringName:
+	var active_phase := _resume_phase if phase == Phase.PAUSE else phase
+	if active_phase in [Phase.PLAY, Phase.COLLECT] and _mud_stride_left > 0.0 and not _mud_contact:
+		return &"mud_stride"
+	if active_phase != Phase.PLAY:
+		return &""
+	if _heal_guard_available:
+		return &"heal_guard"
+	if _cleave_guard_left > 0.0:
+		return &"cleave_guard"
+	if _gap_ready:
+		return &"gap_sweep"
+	if _hazard_ready:
+		return &"hazard_burst"
+	if _wave_elapsed < _roaming_boost_until:
+		return &"moving_shot"
+	return &""
+
+
 func weapon_passive_stats(slot: int) -> Dictionary:
 	return weapon_preview(weapons[slot], weapon_levels[slot], slot)
 

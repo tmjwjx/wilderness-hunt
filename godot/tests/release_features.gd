@@ -182,6 +182,7 @@ func _verify() -> void:
 	await _verify_result_report(scene)
 	await _verify_opening_refresh_control(scene)
 	await _verify_wave_briefing(scene)
+	await _verify_hunter_effect_layout(scene)
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -492,6 +493,48 @@ func _verify_wave_briefing(scene: Control) -> void:
 
 	camp.hide()
 	scene.home.show()
+	root.size = previous_size
+	scene._set_language(previous_language)
+
+
+func _verify_hunter_effect_layout(scene: Control) -> void:
+	var previous_size := root.size
+	var previous_language := TranslationServer.get_locale()
+	var court: Control = scene.arena
+	var indicator: Control = scene.get_node("%HunterEffect")
+	var label: Label = scene.get_node("%HunterEffectLabel")
+	var icon: TextureRect = scene.get_node("%HunterEffectMark")
+	var equipment: Control = scene.get_node("%Equipped")
+	var hint: Label = scene.get_node("%AutoFire")
+	var game: Combat = scene.game
+	var hunter_index := Catalog.HUNTERS.find_custom(func(hunter: Dictionary) -> bool: return hunter.id == "herbalist")
+	for window_size in [Vector2i(720, 450), Vector2i(1280, 720)]:
+		root.size = window_size
+		game.start(hunter_index, 2)
+		await process_frame
+		await process_frame
+		var initial_court := court.get_global_rect()
+		_check(not indicator.visible, "the hunt opens with no stale status")
+		game._enter_camp()
+		game.player.hp = 50
+		game.materials = 30
+		_check(game.heal() and game.continue_hunt(), "paying for a heal arms the next wave's contact guard")
+		for language in ["zh_CN", "en"]:
+			scene._set_language(language)
+			await process_frame
+			await process_frame
+			var context := "%s %s" % [window_size, language]
+			var expected := "Contact Guard Ready" if language == "en" else "接触减伤已备好"
+			_check(indicator.is_visible_in_tree() and label.text == expected and icon.texture == Ui.icon(&"shield"),
+				context + " shows the real guard state with its localized label and icon")
+			_check(court.get_global_rect().is_equal_approx(initial_court)
+				and not indicator.get_global_rect().intersects(equipment.get_global_rect())
+				and not indicator.get_global_rect().intersects(hint.get_global_rect()),
+				context + " fits the status beside equipment and the footer hint without moving the arena")
+		game.player.invincible = 0.0
+		game._injure(20, Vector2.ZERO, Catalog.EnemyKind.BOAR, true)
+		scene._sync_hud()
+		_check(not indicator.visible, "spending the contact guard clears the live status")
 	root.size = previous_size
 	scene._set_language(previous_language)
 
