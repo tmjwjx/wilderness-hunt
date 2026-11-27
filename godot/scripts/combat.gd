@@ -1040,8 +1040,7 @@ func _stock_offers() -> void:
 	if not featured.is_empty():
 		_add_offer(featured, "weapon")
 	elif wave == 0:
-		var specialty := String(Catalog.HUNTERS[selected_hunter].get("opening_weapon", "spear"))
-		for id in ["sling", "axe", specialty]:
+		for id in Catalog.opening_weapons(selected_hunter):
 			_add_offer(id, "weapon")
 	if not offers.any(func(offer: Dictionary): return int(offer.price) <= CAMP_SUPPLY):
 		var starter_prices := Catalog.WEAPONS.keys().filter(func(id: String): return int(Catalog.WEAPONS[id].price) <= CAMP_SUPPLY)
@@ -1833,8 +1832,7 @@ func _kit_haste(perk: String, loadout: Array[String]) -> float:
 		var families := {}
 		for id in loadout:
 			if not id.is_empty():
-				var weapon: Dictionary = Catalog.WEAPONS[id]
-				families[weapon.get("family", weapon.mode)] = true
+				families[Equipment.family_of(id)] = true
 		kit_haste += 0.07 * maxf(0.0, families.size() - 1)
 	return kit_haste
 

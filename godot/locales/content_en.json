@@ -81,7 +81,7 @@
   "踏灰者": "Ash Runner",
   "离开危险地带或躲开裂隙喷发后，下一次攻击更强。": "Your next attack hits harder after leaving hazardous terrain or evading an eruption.",
   "逐兽长者": "Hunt Elder",
-  "不同类型的武器同时装备时，出手频率增加。": "Attack faster for each additional weapon family you equip.",
+  "从第二类武器起，每多装备一类，所有武器的出手频率增加 7%。": "All weapons attack 7% faster for each additional weapon family you equip.",
   "双股投索": "Twin Sling",
   "一石投向正面目标，另一石优先投向侧翼野兽。": "Throws one stone at the main target and aims the other at a beast on the flank.",
   "尖砾投索": "Flint Sling",

@@ -6,6 +6,7 @@ const Policy = preload("res://tests/hunt_test_policy.gd")
 const DT := 1.0 / 60.0
 const MAX_BOSS_TICKS := 240 * 60
 const MAX_HUNT_TICKS := 1200 * 60
+const ROSTER_GROUNDS := [0, 0, 2, 0, 0, 1, 2, 2, 2, 3, 3, 1]
 const RUN_PROFILES := [
 	{
 		"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [0, 0, 0, 0],
@@ -53,6 +54,9 @@ func _run() -> void:
 	var all_difficulties := args.has("--all-difficulties")
 	var adaptive := not args.has("--pressure")
 	print("Hunt validation mode: ", "adaptive" if adaptive else "fixed-pressure")
+	if args.has("--roster"):
+		_verify_roster(adaptive)
+		return
 	for profile in RUN_PROFILES:
 		if profile.difficulty > 0 and not all_difficulties:
 			continue
@@ -67,6 +71,20 @@ func _run() -> void:
 				clears += 1
 	print("Deterministic hunt runs cleared: %d/%d" % [clears, attempts])
 	quit(0 if clears == attempts else 1)
+
+
+func _verify_roster(adaptive: bool) -> void:
+	if ROSTER_GROUNDS.size() != Catalog.HUNTERS.size():
+		printerr("Give each hunter a normal difficulty benchmark ground.")
+		quit(1)
+		return
+	var clears := 0
+	for hunter in range(Catalog.HUNTERS.size()):
+		var region := int(ROSTER_GROUNDS[hunter])
+		if _hunt(region, 97501 + region, hunter, 0, {}, adaptive):
+			clears += 1
+	print("Roster clears: %d/%d" % [clears, Catalog.HUNTERS.size()])
+	quit(0 if clears == Catalog.HUNTERS.size() else 1)
 
 
 func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, plan: Dictionary, adaptive: bool = true) -> bool:

@@ -235,3 +235,17 @@ func _verify_hunt_elder() -> void:
 	hunt.weapons[1] = "dart"
 	_fire(hunt)
 	_check(is_equal_approx(hunt._weapon_cooldowns[0], interval / 1.07), "Adding a different weapon family grants Hunt Elder haste.")
+	hunt.weapons[1] = "spear"
+	_fire(hunt)
+	_check(is_equal_approx(hunt._weapon_cooldowns[0], interval), "A basic spear and its variant still count as one family.")
+	hunt.weapons[1] = "sling"
+	hunt.weapons[2] = "dart"
+	hunt.weapon_levels[2] = 1
+	_fire(hunt)
+	var pace := interval / 1.14
+	_check(is_equal_approx(hunt._weapon_cooldowns[0], pace) and is_equal_approx(hunt.weapon_passive_stats(0).interval, pace),
+		"Basic sling and dart count as two families in both real attacks and the preview.")
+	hunt.weapons[2] = "sling_pair"
+	_fire(hunt)
+	_check(is_equal_approx(hunt._weapon_cooldowns[0], interval / 1.07),
+		"A basic sling and its variant count as a single family.")

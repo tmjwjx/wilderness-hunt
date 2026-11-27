@@ -10,6 +10,7 @@ const HUNTERS: Array[Dictionary] = [
 	{
 		"id": "hide_worker", "name": "兽皮工",
 		"description": "短时间内用石斧击倒三只野兽，获得短暂防护，每次受伤减 4 点。", "weapon": "axe", "hp": 116,
+		"opening_support_weapon": "spear",
 		"opening_weapon": "axe_twin",
 		"speed": 202.0, "pickup": 36.0, "damage_scale": 1.0, "perk": "cleave_guard",
 	},
@@ -51,7 +52,7 @@ const HUNTERS: Array[Dictionary] = [
 	},
 	{
 		"id": "elder_tracker", "name": "逐兽长者",
-		"description": "不同类型的武器同时装备时，出手频率增加。", "weapon": "spear_fast", "hp": 104,
+		"description": "从第二类武器起，每多装备一类，所有武器的出手频率增加 7%。", "weapon": "spear_fast", "hp": 104,
 		"opening_weapon": "bramble_berry",
 		"speed": 216.0, "pickup": 48.0, "damage_scale": 1.0, "perk": "varied_kit",
 	},

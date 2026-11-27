@@ -49,6 +49,7 @@ godot --headless --path godot --script res://tests/elite_followups.gd
 godot --headless --path godot --script res://tests/hunter_perks.gd
 godot --headless --path godot --script res://tests/ordinary_attacks.gd
 godot --headless --path godot --script res://tests/normal_runs.gd -- --all-difficulties
+godot --headless --path godot --script res://tests/normal_runs.gd -- --roster
 ```
 
 macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` 替换命令中的 `godot`。

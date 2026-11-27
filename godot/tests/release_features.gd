@@ -538,6 +538,29 @@ func _verify_hunter_previews(scene: Control) -> void:
 	_check("Starts with %s" % TranslationServer.translate(weapon.name) in details and "Passive · %s" % TranslationServer.translate(hunter.description) in details,
 		"locked hunter shows the localized starting weapon and passive")
 	_check("Trade-off ·" in details and scene.progress.hunter_hint(9) in details, "locked hunter shows the trade-off and actual unlock condition")
+	var previous_size := root.size
+	root.size = Vector2i(720, 450)
+	for language in ["en", "zh_CN"]:
+		scene._set_language(language)
+		for index in range(Catalog.HUNTERS.size()):
+			picker._choices[index].pressed.emit()
+			await process_frame
+			await process_frame
+			if index == 4:
+				var spear: Dictionary = Catalog.WEAPONS.spear
+				var price := "%s %d" % [TranslationServer.translate(spear.name), spear.price]
+				_check(price in picker._hunter_detail.text, "Hide Worker shows the real first-camp piercing option and price")
+			var profile: Label = picker._hunter_detail
+			_check(profile.get_line_count() == profile.get_visible_line_count()
+				and picker.get_global_rect().encloses(profile.get_global_rect())
+				and picker.get_global_rect().encloses(picker._start.get_global_rect()),
+				"%s preview fits at minimum size in %s (%d/%d lines, profile %s, action %s, picker %s)" % [
+					Catalog.HUNTERS[index].id, language, profile.get_visible_line_count(), profile.get_line_count(),
+					profile.get_global_rect(), picker._start.get_global_rect(), picker.get_global_rect(),
+				])
+	root.size = previous_size
+	scene._set_language("en")
+	picker._choices[9].pressed.emit()
 	_press_joy(JOY_BUTTON_B)
 	_check(scene.home.visible and not picker.visible, "pad cancel returns from the locked profile to the home screen")
 

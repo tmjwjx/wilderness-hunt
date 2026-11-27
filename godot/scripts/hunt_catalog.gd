@@ -345,6 +345,11 @@ static func item_data(id: String) -> Dictionary:
 	return ITEMS.get(id, LEGACY_ITEMS.get(id, {}))
 
 
+static func opening_weapons(hunter_index: int) -> Array[String]:
+	var hunter := HUNTERS[hunter_index]
+	return ["sling", String(hunter.get("opening_support_weapon", "axe")), String(hunter.get("opening_weapon", "spear"))]
+
+
 static func enemy(index: int) -> Dictionary:
 	if index < 0:
 		return {}

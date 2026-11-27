@@ -22,7 +22,7 @@ const HUNTER_TRADEOFFS := {
 	"extra_pierce": "穿刺沿直线生效，需要把兽群引成一列。",
 	"bramble_slow": "基础伤害降低 10%。",
 	"moving_shot": "要维持出手加成，需要持续走位并调整方向。",
-	"cleave_guard": "移速较低，需要贴近兽群才能用石斧累积击倒。",
+	"cleave_guard": "移速较低，靠近兽群边缘用石斧击倒小兽，遇到厚甲时可用骨矛破甲。",
 	"gap_sweep": "树根只出现在密林，适合在林间转角作战。",
 	"retreat_darts": "额外穿透要求背离当前目标移动。",
 	"mud_stride": "提速要先经过湿泥，优势集中在泥沼。",
@@ -208,12 +208,13 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 
 func _build_profile(parent: HBoxContainer) -> void:
 	var panel := Ui.panel(Color("30241c"), EDGE, 14)
-	panel.custom_minimum_size.x = 318
+	panel.custom_minimum_size.x = 386
 	parent.add_child(panel)
 	var column := Ui.column(panel, 8)
 	_hunter_preview = HunterPreview.new()
 	_hunter_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hunter_preview.custom_minimum_size.y = 220
+	_hunter_preview.custom_minimum_size.y = 180
+	_hunter_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_hunter_preview)
 	var hunter_heading := HBoxContainer.new()
 	hunter_heading.add_theme_constant_override(&"separation", 8)
@@ -343,10 +344,15 @@ func _sync() -> void:
 	_hunter_name.text = tr(String(hunter["name"]))
 	_starting_weapon.texture = Ui.icon(StringName(weapon.get("family", hunter["weapon"])))
 	var unlock_condition := _progress.hunter_hint(selected_hunter)
+	var opening := PackedStringArray()
+	for id in Catalog.opening_weapons(selected_hunter):
+		var offer: Dictionary = Catalog.WEAPONS[id]
+		opening.append("%s %d" % [tr(String(offer.name)), int(offer.price)])
 	_hunter_detail.text = "\n".join([
 		tr("起手 %s · 生命 %d · 移速 %d") % [tr(String(weapon["name"])), int(hunter["hp"]), int(hunter["speed"])],
 		tr("被动 · %s") % tr(String(hunter["description"])),
 		tr("取舍 · %s") % tr(HUNTER_TRADEOFFS[hunter.perk]),
+		tr("首营武器（材料） · %s") % " / ".join(opening),
 		tr("解锁 · %s") % (tr("开局可选") if unlock_condition.is_empty() else unlock_condition),
 	])
 	_start.disabled = not (hunter_ready and difficulty_ready)

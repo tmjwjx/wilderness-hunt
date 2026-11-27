@@ -85,6 +85,7 @@ func _verify_first_camp_stock() -> void:
 	for hunter_index in range(Catalog.HUNTERS.size()):
 		var hunter: Dictionary = Catalog.HUNTERS[hunter_index]
 		var opening := String(hunter.get("opening_weapon", "spear"))
+		var support := String(hunter.get("opening_support_weapon", "axe"))
 		var context := "opening stock for %s" % hunter.id
 		if not _check(Catalog.WEAPONS.has(opening) and opening not in ["sling", "axe"], context + " uses a valid catalog weapon"):
 			continue
@@ -98,11 +99,11 @@ func _verify_first_camp_stock() -> void:
 		if not _check(run.phase == Combat.Phase.CAMP and run.offers.size() == Combat.OFFER_COUNT, context + " opens with four offers"):
 			continue
 		var weapons: Array = run.offers.filter(func(offer: Dictionary): return offer.kind == "weapon")
-		_check(weapons.map(func(offer: Dictionary): return offer.id) == ["sling", "axe", opening],
-			context + " guarantees a signature option and two budget options")
+		_check(weapons.map(func(offer: Dictionary): return offer.id) == ["sling", support, opening],
+			context + " guarantees the affordable sling, the support weapon and a signature option")
 		_check(run.materials == Combat.CAMP_SUPPLY
 			and run.weapon_purchase_cost(0, 1) == Combat.CAMP_SUPPLY
-			and run.weapon_purchase_cost(1, 1) == Combat.CAMP_SUPPLY,
+			and run.weapon_purchase_cost(1, 1) == int(Catalog.WEAPONS[support].price),
 			context + " retains a first purchase even without gathering materials")
 		var quote := run.weapon_purchase_cost(2, 1)
 		_check(quote == int(Catalog.WEAPONS[opening].price), context + " uses the ordinary catalog price")
@@ -111,6 +112,8 @@ func _verify_first_camp_stock() -> void:
 		_check(resumed.restore(checkpoint) and resumed.offers == run.offers, context + " restores without changing stock")
 		if hunter.has("opening_weapon"):
 			var original_stock := checkpoint.duplicate(true)
+			original_stock.offers[1].id = "axe"
+			original_stock.offers[1].price = int(Catalog.WEAPONS.axe.price)
 			original_stock.offers[2].id = "spear"
 			original_stock.offers[2].price = int(Catalog.WEAPONS.spear.price)
 			_check(resumed.restore(original_stock) and resumed.offers[2].id == "spear", context + " retains older stock")
@@ -118,6 +121,8 @@ func _verify_first_camp_stock() -> void:
 		_check(run.buy_offer(2) and run.weapons[0] == hunter.weapon and run.weapons[1] == opening and run.materials == 0,
 			context + " can buy the companion and keeps the starting weapon")
 	_check(opening_choices.size() > 1, "first-camp weapon selection varies across hunters")
+	_check(Catalog.opening_weapons(4) == ["sling", "spear", "axe_twin"],
+		"Hide Worker can complement the starting axe with a piercing weapon.")
 
 
 func _verify_run() -> void:
