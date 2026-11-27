@@ -13,10 +13,12 @@ const SHAKE_LIFETIME := 0.16
 const THORN_BURST_TIME := 0.22
 const THORN_FLIGHT_MARGIN := 11.0
 const HUNTER_SCALE := 1.05
+const WEAPON_RECOIL_TIME := 0.19
+const WEAPON_FLOAT_OFFSETS := [Vector2(-53, 11), Vector2(52, 9), Vector2(-40, -33), Vector2(36, -40)]
 const THORN_PULSE_TIME := 0.19
 const ATLAS_PATH := "res://assets/arena-sprites.png"
 const ATLAS_SCALE := 1.5
-const ATLAS_COLUMNS := 8
+const ATLAS_COLUMNS := 12
 const ATLAS_CELL := Vector2(208, 160)
 const HUNTER_FRAME := Vector2(82, 88)
 const MATERIAL_FRAME := Vector2(34, 32)
@@ -39,6 +41,19 @@ class Spark:
 		life = duration
 		left = duration
 		color = ink
+
+
+class PickupFlight:
+	var origin: Vector2
+	var amount: int
+	var duration: float
+	var left: float
+
+	func _init(at: Vector2, value: int, travel: float) -> void:
+		origin = at
+		amount = value
+		duration = travel
+		left = travel
 
 
 class Swing:
@@ -68,6 +83,10 @@ var _shake_left := 0.0
 var _shake_offset := Vector2.ZERO
 var _atlas: Texture2D
 var _hunter_pose := HunterPose.new()
+var _pickup_flights: Array[PickupFlight] = []
+var _weapon_recoil := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _weapon_aim: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+var _float_clock := 0.0
 
 
 func attach(round: Combat) -> void:
@@ -75,7 +94,8 @@ func attach(round: Combat) -> void:
 	load_sprite_atlas()
 	game.impact.connect(_on_impact)
 	game.melee_swing.connect(_on_swing)
-	game.hunter_attacked.connect(_hunter_pose.attack)
+	game.hunter_attacked.connect(_on_weapon_fired)
+	game.material_collected.connect(_on_material_collected)
 	game.zone_cast.connect(_on_zone_cast)
 	game.phase_changed.connect(_on_phase_changed)
 	resized.connect(_sync_size)
@@ -92,6 +112,9 @@ func load_sprite_atlas() -> void:
 func reset_effects() -> void:
 	_sparks.clear()
 	_swings.clear()
+	_pickup_flights.clear()
+	_weapon_recoil.fill(0.0)
+	_float_clock = 0.0
 	_hunter_pose.reset()
 	_reset_shake()
 
@@ -113,6 +136,8 @@ func _on_phase_changed() -> void:
 		_reset_shake()
 	if game.phase in [Combat.Phase.TITLE, Combat.Phase.CAMP, Combat.Phase.WON, Combat.Phase.LOST]:
 		_hunter_pose.reset()
+		_pickup_flights.clear()
+		_weapon_recoil.fill(0.0)
 	queue_redraw()
 
 
@@ -120,6 +145,17 @@ func tick(delta: float) -> void:
 	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
 		return
 	_hunter_pose.tick(delta, game.player.visual_travel)
+	_float_clock = fposmod(_float_clock + delta * 3.2, TAU)
+	for slot in range(_weapon_recoil.size()):
+		_weapon_recoil[slot] = maxf(0.0, _weapon_recoil[slot] - delta)
+	for index in range(_pickup_flights.size() - 1, -1, -1):
+		var flight := _pickup_flights[index]
+		flight.left -= delta
+		if flight.left <= 0.0:
+			_pickup_flights.remove_at(index)
+			var at := game.player.position + Vector2(0.0, -5.0)
+			_sparks.append(Spark.new(at, Vector2(-24, -46), 0.15, Color("ffd584")))
+			_sparks.append(Spark.new(at, Vector2(34, -37), 0.15, Color("fff0bb")))
 	if _shake_left > 0.0:
 		_shake_left = maxf(0.0, _shake_left - delta)
 		var remaining := _shake_left / SHAKE_LIFETIME
@@ -163,6 +199,19 @@ func _on_swing(at: Vector2, angle: float, radius: float, arc: float, kind: Strin
 	_swings.append(Swing.new(at, angle, radius, arc, kind))
 
 
+func _on_weapon_fired(family: StringName, direction: Vector2, slot: int) -> void:
+	if slot < 0 or _starter_held(slot):
+		_hunter_pose.attack(family, direction)
+	else:
+		_weapon_aim[slot] = direction
+		_weapon_recoil[slot] = WEAPON_RECOIL_TIME
+
+
+func _on_material_collected(at: Vector2, amount: int) -> void:
+	var duration := lerpf(0.19, 0.28, clampf(at.distance_to(game.player.position) / 100.0, 0.0, 1.0))
+	_pickup_flights.append(PickupFlight.new(at / game.size, amount, duration))
+
+
 func _draw() -> void:
 	if game == null:
 		return
@@ -175,11 +224,8 @@ func _draw() -> void:
 	for drop in game.drops:
 		if drop.route_cache:
 			_draw_route_cache(drop.position, drop.healing > 0)
-		elif _atlas == null:
-			_draw_material(drop.position, drop.amount)
 		else:
-			_place(drop.position, 1.25 if drop.amount > 1 else 1.0)
-			_draw_sprite(material_cell(), MATERIAL_FRAME)
+			_draw_material(drop.position, drop.amount)
 	for marker in game.spawns:
 		var radius: float = float(Catalog.enemy(marker.kind)["radius"]) + 7.0 + marker.left * 13.0
 		_draw_dust(marker.position, radius, 0.62 - marker.left * 0.49)
@@ -194,11 +240,8 @@ func _draw() -> void:
 		var tint := dust_beast_tint(enemy.position.distance_to(game.player.position), enemy.tier == "boss") if dusted else Color.WHITE
 		if enemy.tier == "boss" and enemy.attack == Combat.Attack.WINDUP:
 			_draw_boss_windup(enemy, facing, tint)
-		elif _atlas == null:
-			_draw_beast(enemy.position, enemy.kind, facing, 1.0, enemy.hit > 0.0, tint)
 		else:
-			_place(enemy.position, 1.0, facing < 0.0)
-			_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind), tint)
+			_draw_beast_motion(enemy, facing, tint)
 		if enemy.shell_guard > 0.0:
 			_place(enemy.position, 1.0, false, enemy.angle)
 			var half_arc := PI if enemy.tier == "elite" else acos(Combat.ARMOR_FACING_DOT)
@@ -223,6 +266,7 @@ func _draw() -> void:
 				draw_arc(Vector2.ZERO, 31.0, 0.0, TAU, 24, Color("91c3a4d0"), 2.5, true)
 			else:
 				draw_arc(Vector2.ZERO, 31.0, PI * 0.15, PI * 0.85, 12, Color("ffd383e0"), 3.0, true)
+		_draw_floating_weapons(hunter.position)
 		_draw_hunter_motion(hunter.position)
 		if hunter.invincible > 0.0:
 			_place(hunter.position)
@@ -231,6 +275,13 @@ func _draw() -> void:
 	for zone in game.zones:
 		if zone.flight_left > 0.0:
 			_draw_thorn_flight(zone)
+
+	for flight in _pickup_flights:
+		var progress := clampf(1.0 - flight.left / flight.duration, 0.0, 1.0)
+		var destination := hunter.position + Vector2(0.0, -5.0)
+		var at := (flight.origin * game.size).lerp(destination, progress * progress)
+		at.y -= sin(progress * PI) * 8.0
+		_draw_material(at, flight.amount, lerpf(1.08, 0.55, progress * progress))
 
 	_place(Vector2.ZERO)
 	for spark in _sparks:
@@ -280,12 +331,16 @@ func _draw_thorn_patch(zone: Combat.Zone) -> void:
 
 
 func _on_zone_cast(zone: Combat.Zone, direction: Vector2) -> void:
+	var margin := Vector2.ONE * THORN_FLIGHT_MARGIN
+	if not _starter_held(zone.weapon_slot):
+		var at := game.player.position + _floating_weapon_offset(zone.weapon_slot)
+		zone.cast_origin = at.clamp(margin, game.size - margin) / game.size
+		return
 	var facing := signf(direction.x) if absf(direction.x) > 0.17 else _hunter_pose.facing
 	var bulk := float(HunterArt.PROFILES[game.selected_hunter].width)
 	var aim := Vector2(direction.x * facing, direction.y)
 	var grip := _bramble_release(_weapon_rest(bulk), aim)
 	var body := _hunter_torso_transform(game.player.position, _hunter_pose, facing, 1.0, HUNTER_SCALE)
-	var margin := Vector2.ONE * THORN_FLIGHT_MARGIN
 	zone.cast_origin = (body * (grip + aim * 7.0)).clamp(margin, game.size - margin) / game.size
 
 
@@ -316,7 +371,7 @@ static func dust_beast_tint(distance: float, boss: bool) -> Color:
 
 
 static func atlas_size() -> Vector2i:
-	var rows := ceili(float(material_cell() + 5) / ATLAS_COLUMNS)
+	var rows := ceili(float(beast_walk_cell(Catalog.enemy_count(), 0)) / ATLAS_COLUMNS)
 	return Vector2i(ATLAS_CELL * ATLAS_SCALE * Vector2(ATLAS_COLUMNS, rows))
 
 
@@ -328,6 +383,10 @@ static func atlas_center(index: int) -> Vector2:
 
 static func beast_cell(kind: int, hit: bool) -> int:
 	return kind * 2 + int(hit)
+
+
+static func beast_walk_cell(kind: int, stride: int) -> int:
+	return material_cell() + 5 + kind * 2 + stride
 
 
 static func hunter_cell(hunter: int, hit: bool) -> int:
@@ -364,8 +423,11 @@ func _draw_atlas_region(center: Vector2, frame: Vector2, modulate_color := Color
 	draw_texture_rect_region(_atlas, Rect2(-frame * 0.5, frame), source, modulate_color)
 
 
-func _draw_material(at: Vector2, amount: int) -> void:
-	_place(at, 1.25 if amount > 1 else 1.0)
+func _draw_material(at: Vector2, amount: int, factor := 1.0) -> void:
+	_place(at, factor * (1.25 if amount > 1 else 1.0))
+	if _atlas != null:
+		_draw_sprite(material_cell(), MATERIAL_FRAME)
+		return
 	_oval(Vector2(1, 5), Vector2(8, 4), SHADOW)
 	_shape(PackedVector2Array([
 		Vector2(-7, 2), Vector2(-2, -7), Vector2(4, -6),
@@ -624,12 +686,46 @@ func _hunter_torso_transform(at: Vector2, pose: HunterPose, facing: float, attac
 	return Transform2D(lean, stretch * factor, 0.0, torso)
 
 
+func _starter_held(slot: int) -> bool:
+	return slot == 0 and game.weapons[0] == Catalog.HUNTERS[game.selected_hunter].weapon
+
+
 func _hunter_idle_weapon() -> StringName:
-	for id in game.weapons:
-		if not id.is_empty():
-			return StringName(Catalog.WEAPONS[id].get("family", id))
-	var starter: String = Catalog.HUNTERS[game.selected_hunter].weapon
-	return StringName(Catalog.WEAPONS[starter].get("family", starter))
+	if not _starter_held(0):
+		return &""
+	var id := game.weapons[0]
+	return StringName(Catalog.WEAPONS[id].get("family", id))
+
+
+func _floating_weapon_offset(slot: int) -> Vector2:
+	var bob := sin(_float_clock + slot * 1.55)
+	var recoil := _weapon_recoil[slot] / WEAPON_RECOIL_TIME
+	var edge_margin := Vector2(88.0, 71.0)
+	var center := game.player.position.clamp(edge_margin, game.size - edge_margin)
+	return center - game.player.position + WEAPON_FLOAT_OFFSETS[slot] + Vector2(1.6 * bob, 4.0 * bob) + _weapon_aim[slot] * (recoil * 10.0)
+
+
+func _draw_floating_weapons(at: Vector2) -> void:
+	for slot in range(game.weapons.size()):
+		var id := game.weapons[slot]
+		if id.is_empty() or _starter_held(slot):
+			continue
+		var offset := _floating_weapon_offset(slot)
+		var facing := -1.0 if offset.x < 0.0 else 1.0
+		var angle := -0.46 * facing + sin(_float_clock + slot * 1.55) * 0.09
+		var recoil := _weapon_recoil[slot] / WEAPON_RECOIL_TIME
+		if recoil > 0.0:
+			facing = -1.0 if _weapon_aim[slot].x < 0.0 else 1.0
+			angle = lerp_angle(angle, _weapon_aim[slot].angle() - (PI if facing < 0.0 else 0.0), recoil)
+		_place(at + Vector2(offset.x, 24.0 + offset.y * 0.28))
+		_oval(Vector2.ZERO, Vector2(13.0, 3.3), Color("70422948"))
+		var family := StringName(Catalog.WEAPONS[id].get("family", id))
+		var size_factor := 1.12 if family in [&"sling", &"dart"] else 0.92
+		_place(at + offset, size_factor + recoil * 0.07, facing < 0.0, angle)
+		if _atlas == null:
+			_draw_held_weapon(family)
+		else:
+			_draw_atlas_region(weapon_atlas_center(family), WEAPON_FRAME)
 
 
 func _draw_hunter_boot(hip: Vector2, stride: Vector2, leather: Color, skin: Color) -> void:
@@ -683,7 +779,7 @@ func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: 
 	draw_line(shoulder, hand, skin, 5.5, true)
 	draw_line(shoulder, shoulder.lerp(hand, 0.44), cloth.lightened(0.12), 4.2, true)
 	var weapon_transform := _sprite * Transform2D(rotation, hand)
-	if game == null or weapon != &"bramble" or attack <= 0.0:
+	if weapon != &"" and (game == null or weapon != &"bramble" or attack <= 0.0):
 		if _atlas == null:
 			draw_set_transform_matrix(weapon_transform)
 			_draw_held_weapon(weapon)
@@ -734,33 +830,54 @@ func _draw_held_weapon(weapon: StringName) -> void:
 			draw_circle(bottom, 2.6, stone, true, -1.0, true)
 
 
-func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false, tint := Color.WHITE, pose := Vector2.ONE) -> void:
+func _draw_beast_motion(enemy: Combat.Enemy, facing: float, tint: Color) -> void:
+	var hit := enemy.hit > 0.0
+	var gait := 0.0 if enemy.attack == Combat.Attack.WINDUP else enemy.visual_gait
+	var stride := sin(enemy.visual_step) * gait
+	var grounded := absf(cos(enemy.visual_step))
+	var lift := (1.0 - grounded) * gait * minf(enemy.radius * 0.26, 5.2)
+	var stretch := Vector2(1.0 + 0.047 * grounded * gait, 1.0 - 0.05 * grounded * gait)
+	var angle := stride * 0.065 * (-1.0 if facing < 0.0 else 1.0)
+	if enemy.attack == Combat.Attack.STRIKE:
+		stretch = stretch.lerp(Vector2(1.14, 0.88), gait)
+	var at := enemy.position + Vector2.UP * lift
+	if _atlas == null:
+		_draw_beast(at, enemy.kind, facing, 1.0, hit, tint, stretch, stride, angle)
+		return
+	var frame := beast_cell(enemy.kind, hit)
+	if not hit and enemy.tier != "boss" and absf(stride) > 0.32:
+		frame = beast_walk_cell(enemy.kind, int(stride > 0.0))
+	_place(at, 1.0, facing < 0.0, angle, stretch)
+	_draw_sprite(frame, beast_frame(enemy.kind), tint)
+
+
+func _draw_beast(at: Vector2, kind: int, facing: float, factor: float, hit := false, tint := Color.WHITE, pose := Vector2.ONE, stride := 0.0, angle := 0.0) -> void:
 	var spec := Catalog.enemy(kind)
 	var art := int(spec.get("art", kind))
 	var body: Color = spec.get("color", Color("b7684a"))
 	var accent: Color = spec.get("accent", body.lightened(0.15))
 	body *= tint
 	accent *= tint
-	_place(at, factor, facing < 0.0)
+	_place(at, factor, facing < 0.0, angle, pose)
 	match art:
 		Catalog.EnemyKind.BOAR:
-			_draw_boar(hit, body, accent)
+			_draw_boar(hit, body, accent, stride)
 		Catalog.EnemyKind.RAPTOR:
-			_draw_raptor(hit, body, accent)
+			_draw_raptor(hit, body, accent, stride)
 		Catalog.EnemyKind.HORNBACK:
-			_draw_hornback(hit, body, accent)
+			_draw_hornback(hit, body, accent, stride)
 		Catalog.EnemyKind.MOUSE:
-			_draw_mouse(hit, body, accent)
+			_draw_mouse(hit, body, accent, stride)
 		Catalog.EnemyKind.ELITE_BOAR:
-			_place(at, 1.42 * factor, facing < 0.0)
-			_draw_boar(hit, body, accent)
+			_place(at, 1.42 * factor, facing < 0.0, angle, pose)
+			_draw_boar(hit, body, accent, stride)
 			_draw_elite_marks()
 		Catalog.EnemyKind.ELITE_HORNBACK:
-			_place(at, 1.33 * factor, facing < 0.0)
-			_draw_hornback(hit, body, accent)
+			_place(at, 1.33 * factor, facing < 0.0, angle, pose)
+			_draw_hornback(hit, body, accent, stride)
 			_draw_elite_marks()
 		Catalog.EnemyKind.BOSS:
-			_place(at, 2.5 * factor, facing < 0.0, 0.0, pose)
+			_place(at, 2.5 * factor, facing < 0.0, angle, pose)
 			_draw_boss(String(spec.get("boss_pattern", "charge")), hit, body, accent)
 			_draw_elite_marks()
 
@@ -853,8 +970,10 @@ func _draw_elite_marks() -> void:
 		)
 
 
-func _draw_mouse(hit: bool, body: Color, accent: Color) -> void:
+func _draw_mouse(hit: bool, body: Color, accent: Color, stride := 0.0) -> void:
 	_oval(Vector2(0, 6), Vector2(13, 4), SHADOW)
+	_oval(Vector2(-4.0 - stride * 3.0, 5.0 - maxf(0.0, stride) * 2.0), Vector2(3.4, 2.8), accent, 1.1)
+	_oval(Vector2(4.0 + stride * 3.0, 5.0 + minf(0.0, stride) * 2.0), Vector2(3.4, 2.8), accent, 1.1)
 	draw_polyline(PackedVector2Array([
 		Vector2(-8, 2), Vector2(-14, 2), Vector2(-18, -1), Vector2(-17, -4)
 	]), OUTLINE, 1.6, true)
@@ -864,10 +983,10 @@ func _draw_mouse(hit: bool, body: Color, accent: Color) -> void:
 	draw_circle(Vector2(7, -1), 1.0, OUTLINE, true, -1.0, true)
 
 
-func _draw_boar(hit: bool, body: Color, accent: Color) -> void:
+func _draw_boar(hit: bool, body: Color, accent: Color, stride := 0.0) -> void:
 	_oval(Vector2(0, 9), Vector2(18, 6), SHADOW)
-	_oval(Vector2(-9, 9), Vector2(4.3, 5.2), Color("663e2c"), 1.5)
-	_oval(Vector2(8, 9), Vector2(4.3, 5.2), Color("663e2c"), 1.5)
+	_oval(Vector2(-9.0 - stride * 5.0, 9.0 - maxf(0.0, stride) * 4.0), Vector2(4.3, 5.2), Color("663e2c"), 1.5)
+	_oval(Vector2(8.0 + stride * 5.0, 9.0 + minf(0.0, stride) * 4.0), Vector2(4.3, 5.2), Color("663e2c"), 1.5)
 	_oval(Vector2(-4, 0), Vector2(15, 10), BONE if hit else body, 2.0)
 	_shape(PackedVector2Array([
 		Vector2(-15, -5), Vector2(-11, -13), Vector2(-6, -10), Vector2(-4, -15),
@@ -881,13 +1000,13 @@ func _draw_boar(hit: bool, body: Color, accent: Color) -> void:
 	_shape(PackedVector2Array([Vector2(12, 6), Vector2(14, 1), Vector2(17, 0), Vector2(17, 6)]), BONE, 1.15)
 
 
-func _draw_raptor(hit: bool, body: Color, accent: Color) -> void:
+func _draw_raptor(hit: bool, body: Color, accent: Color, stride := 0.0) -> void:
 	_oval(Vector2(0, 8), Vector2(15, 5.2), SHADOW)
 	_shape(PackedVector2Array([
 		Vector2(-6, 2), Vector2(-17, 0), Vector2(-22, -7), Vector2(-14, -4), Vector2(-4, -2),
 	]), Color("6e7345"), 1.3)
-	_oval(Vector2(-5, 7), Vector2(3.5, 4.3), Color("b29b54"), 1.2)
-	_oval(Vector2(3, 8), Vector2(3.8, 4.4), Color("b29b54"), 1.2)
+	_oval(Vector2(-5.0 - stride * 5.6, 7.0 - maxf(0.0, stride) * 3.8), Vector2(3.5, 4.3), Color("b29b54"), 1.2)
+	_oval(Vector2(3.0 + stride * 5.6, 8.0 + minf(0.0, stride) * 3.8), Vector2(3.8, 4.4), Color("b29b54"), 1.2)
 	_oval(Vector2(0, 0), Vector2(11, 7.6), BONE if hit else body, 1.8)
 	_shape(PackedVector2Array([Vector2(-5, -4), Vector2(-5, -11), Vector2(0, -7), Vector2(3, -12), Vector2(6, -6)]), Color("ad633f"), 1.4)
 	_oval(Vector2(9, -5), Vector2(9.0, 6.3), accent, 1.6)
@@ -895,10 +1014,10 @@ func _draw_raptor(hit: bool, body: Color, accent: Color) -> void:
 	draw_circle(Vector2(10, -7), 1.8, OUTLINE, true, -1.0, true)
 
 
-func _draw_hornback(hit: bool, body: Color, accent: Color) -> void:
+func _draw_hornback(hit: bool, body: Color, accent: Color, stride := 0.0) -> void:
 	_oval(Vector2(0, 15), Vector2(26, 10), SHADOW)
-	_oval(Vector2(-12, 12), Vector2(6.4, 7.0), Color("80603e"), 2.1)
-	_oval(Vector2(10, 12), Vector2(6.3, 7.0), Color("80603e"), 2.1)
+	_oval(Vector2(-12.0 - stride * 5.0, 12.0 - maxf(0.0, stride) * 4.2), Vector2(6.4, 7.0), Color("80603e"), 2.1)
+	_oval(Vector2(10.0 + stride * 5.0, 12.0 + minf(0.0, stride) * 4.2), Vector2(6.3, 7.0), Color("80603e"), 2.1)
 	_oval(Vector2(-5, 0), Vector2(24, 15), BONE if hit else body, 2.4)
 	for i in range(4):
 		var x := i * 8.2 - 21.0

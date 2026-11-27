@@ -13,6 +13,10 @@ class Sheet extends "res://scripts/arena.gd":
 		for kind in range(Catalog.enemy_count()):
 			for hit in [false, true]:
 				_draw_beast(atlas_center(beast_cell(kind, hit)), kind, 1.0, 1.0, hit)
+			if not Catalog.is_boss(kind):
+				for stride in range(2):
+					var center := atlas_center(beast_walk_cell(kind, stride))
+					_draw_beast(center, kind, 1.0, 1.0, false, Color.WHITE, Vector2.ONE, float(stride * 2 - 1))
 		for hunter in range(Catalog.HUNTERS.size()):
 			game.selected_hunter = hunter
 			for hit in [false, true]:
@@ -76,6 +80,11 @@ func _bake() -> void:
 			if not _check_frame(image, Arena.beast_cell(kind, hit), Arena.beast_frame(kind)):
 				quit(1)
 				return
+		if not Sheet.Catalog.is_boss(kind):
+			for stride in range(2):
+				if not _check_frame(image, Arena.beast_walk_cell(kind, stride), Arena.beast_frame(kind)):
+					quit(1)
+					return
 	for hunter in range(Sheet.Catalog.HUNTERS.size()):
 		for hit in [false, true]:
 			if not _check_frame(image, Arena.hunter_cell(hunter, hit), Arena.HUNTER_FRAME):

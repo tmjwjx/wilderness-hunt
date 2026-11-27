@@ -41,6 +41,7 @@ func _initialize() -> void:
 func _verify() -> void:
 	_verify_profiles_and_atlas()
 	_verify_motion()
+	_verify_pickup_and_beast_motion()
 	_verify_combat_actions()
 	_verify_follow_ups()
 	var args := OS.get_cmdline_user_args()
@@ -67,6 +68,14 @@ func _verify_profiles_and_atlas() -> void:
 		var corner := Vector2i((Arena.weapon_atlas_center(weapon) - Arena.WEAPON_FRAME * 0.5) * Arena.ATLAS_SCALE)
 		var frame := image.get_region(Rect2i(corner, Vector2i(Arena.WEAPON_FRAME * Arena.ATLAS_SCALE)))
 		_check(frame.get_used_rect().has_area(), "Held weapon has its own cached vector drawing: " + weapon)
+	for kind in range(Catalog.enemy_count()):
+		if Catalog.is_boss(kind):
+			continue
+		var size := Arena.beast_frame(kind)
+		var first := _atlas_frame(image, Arena.beast_walk_cell(kind, 0), size)
+		var second := _atlas_frame(image, Arena.beast_walk_cell(kind, 1), size)
+		_check(first.get_used_rect().has_area() and second.get_used_rect().has_area() and first.get_data() != second.get_data(),
+			"Each ordinary and elite beast has two distinct foot poses.")
 	var silhouettes: Array[PackedByteArray] = []
 	for hunter in range(Catalog.HUNTERS.size()):
 		_check(HunterArt.PROFILES[hunter].id == Catalog.HUNTERS[hunter].id, "Sprite profile follows stable catalog order.")
@@ -139,29 +148,68 @@ func _verify_motion() -> void:
 	arena.free()
 
 
+func _verify_pickup_and_beast_motion() -> void:
+	var arena := _new_arena("sling")
+	var game := arena.game
+	var start := game.player.position + Vector2(35, 0)
+	game.drops.append(Combat.Drop.new(start, 1))
+	game._collect_drops()
+	_check(game.drops.is_empty() and game.materials == 1 and arena._pickup_flights.size() == 1,
+		"Pickup rewards once and queues a visible flight.")
+	if not arena._pickup_flights.is_empty():
+		var flight := arena._pickup_flights[0]
+		_check((flight.origin * game.size).is_equal_approx(start), "The material starts where it was on the ground.")
+		game.toggle_pause()
+		arena.tick(0.05)
+		_check(flight.left == flight.duration, "Material movement waits during a pause.")
+		game.toggle_pause()
+		arena.tick(0.11)
+		_check(flight.left > 0.0 and flight.left < flight.duration, "The material remains visible in flight.")
+		arena.tick(0.28)
+		_check(arena._pickup_flights.is_empty() and game.materials == 1, "Arrival does not award a second pickup.")
+	game._spawn_enemy(game.player.position + Vector2(220, 0), Combat.EnemyKind.BOAR)
+	var beast := game.enemies.back() as Combat.Enemy
+	game._update_enemies(STEP)
+	var step := beast.visual_step
+	_check(beast.speed > 100.0 and step > 0.0 and beast.visual_gait > 0.0, "A pursuing boar uses the faster speed and visibly steps.")
+	beast.staggered = 0.3
+	game._update_enemies(0.15)
+	_check(is_zero_approx(beast.visual_gait) and beast.visual_step == step, "An immobilized beast does not walk in place.")
+	arena.free()
+
+
 func _verify_combat_actions() -> void:
 	for family in ["sling", "dart", "spear", "axe", "hammer", "bramble"]:
 		var id: String = "sling_pair" if family == "sling" else family
 		var arena := _new_arena(id)
 		var game := arena.game
 		var events: Array[StringName] = []
-		game.hunter_attacked.connect(func(emitted: StringName, _direction: Vector2): events.append(emitted))
+		game.hunter_attacked.connect(func(emitted: StringName, _direction: Vector2, _slot: int): events.append(emitted))
 		game._fire(0.2)
 		_check(events.is_empty(), "Dry targeting starts no hunter attack.")
 		game._spawn_enemy(game.player.position + Vector2(-62, 0), Combat.EnemyKind.HORNBACK)
 		game._fire(0.2)
-		_check(events == [StringName(family)] and arena._hunter_pose.attack_family == StringName(family) and arena._hunter_pose.facing == -1.0,
-			"A resolved " + family + " attack emits a single aimed gesture.")
+		_check(events == [StringName(family)] and arena._weapon_recoil[0] > 0.0 and arena._weapon_aim[0] == Vector2.LEFT
+			and arena._hunter_pose.attack_left == 0.0,
+			"A purchased " + family + " swings from its floating slot once.")
+
 		if family == "sling":
-			_check(game.projectiles.size() == 2, "Two sling stones still share one arm gesture.")
+			_check(game.projectiles.size() == 2, "Two sling stones still share one fire event.")
 		arena.free()
+
+	var primary := _new_arena("sling")
+	primary.game._spawn_enemy(primary.game.player.position + Vector2(-62, 0), Combat.EnemyKind.HORNBACK)
+	primary.game._fire(0.2)
+	_check(primary._hunter_pose.attack_family == &"sling" and primary._hunter_pose.facing == -1.0,
+		"The held starting sling still gets a hand gesture.")
+	primary.free()
 
 
 func _verify_follow_ups() -> void:
 	var arena := _new_arena("axe_twin")
 	var game := arena.game
 	var axe_directions: Array[Vector2] = []
-	game.hunter_attacked.connect(func(_family: StringName, direction: Vector2): axe_directions.append(direction))
+	game.hunter_attacked.connect(func(_family: StringName, direction: Vector2, _slot: int): axe_directions.append(direction))
 	game._spawn_enemy(game.player.position + Vector2(55, 0), Combat.EnemyKind.HORNBACK)
 	game._spawn_enemy(game.player.position + Vector2(-74, 0), Combat.EnemyKind.HORNBACK)
 	game._fire(0.2)
@@ -174,7 +222,7 @@ func _verify_follow_ups() -> void:
 	arena = _new_arena("hammer_ripple")
 	game = arena.game
 	var hammer_events: Array[StringName] = []
-	game.hunter_attacked.connect(func(family: StringName, _direction: Vector2): hammer_events.append(family))
+	game.hunter_attacked.connect(func(family: StringName, _direction: Vector2, _slot: int): hammer_events.append(family))
 	game._spawn_enemy(game.player.position + Vector2(46, 0), Combat.EnemyKind.HORNBACK)
 	game._fire(0.2)
 	game._update_pending_strikes(0.7)

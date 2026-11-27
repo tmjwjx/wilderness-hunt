@@ -6,7 +6,8 @@ signal beast_encountered(id: String)
 signal cue_played(cue: StringName)
 signal impact(at: Vector2, kind: int, burst: bool)
 signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String)
-signal hunter_attacked(family: StringName, direction: Vector2)
+signal hunter_attacked(family: StringName, direction: Vector2, slot: int)
+signal material_collected(at: Vector2, amount: int)
 signal zone_cast(zone: Zone, direction: Vector2)
 
 enum Phase { TITLE, PLAY, PAUSE, COLLECT, CAMP, WON, LOST }
@@ -46,6 +47,8 @@ const TRIAL_SECONDS_LIMIT := 604800.0
 const DIFFICULTY_COUNT := 3
 const ELITE_AFTER := [7, 5, 3]
 const SPAWN_PRESSURE := [1.0, 0.84, 0.69]
+const OPENING_SECONDS := [[34.0, 38.0, 42.0], [39.0, 41.0, 43.0], []]
+const PURSUIT_BOOST := [0.20, 0.08, 0.0]
 const SHELL_OPEN_TIME := 1.65
 const SHELL_TRIGGER_DAMAGE := 10
 const ARMOR_FACING_DOT := 0.55
@@ -106,6 +109,7 @@ class Enemy:
 	var angle := 0.0
 	var hit := 0.0
 	var speed: float
+	var base_speed: float
 	var damage: int
 	var behavior: String
 	var tier: String
@@ -116,6 +120,8 @@ class Enemy:
 	var fissure_return: bool
 	var returning_around_fissure := false
 	var slowed := 0.0
+	var visual_step := 0.0
+	var visual_gait := 0.0
 	var deep_slowed := 0.0
 	var staggered := 0.0
 	var burn_damage := 0
@@ -157,13 +163,14 @@ class Enemy:
 	var shell_guard := 0.0
 	var shell_rearm := 0.0
 
-	func _init(at: Vector2, type: int, spec: Dictionary) -> void:
+	func _init(at: Vector2, type: int, spec: Dictionary, pursuit_boost := 0.0) -> void:
 		position = at
 		kind = type
 		hp = int(spec.hp)
 		max_hp = hp
 		radius = float(spec.radius)
-		speed = float(spec.speed)
+		base_speed = float(spec.speed)
+		speed = base_speed * (1.0 + pursuit_boost * (1.0 if radius < 18.0 else 0.68))
 		damage = int(spec.damage)
 		behavior = String(spec.behavior)
 		tier = String(spec.get("tier", "normal"))
@@ -423,6 +430,11 @@ func _routes() -> Dictionary:
 
 func _wave_spec(wave_index: int) -> Dictionary:
 	return region().waves[wave_index]
+
+
+func _wave_duration() -> float:
+	var opening: Array = OPENING_SECONDS[difficulty_index]
+	return float(opening[wave]) if wave < opening.size() else float(_wave_spec(wave).seconds)
 
 
 func _hunter_perk() -> String:
@@ -932,7 +944,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_heal_guard_available = _healed_since_wave and _hunter_perk() == "heal_guard"
 	_gear.begin_wave(_healed_since_wave)
 	_weapon_cooldowns.fill(0.18)
-	seconds_left = float(_wave_spec(wave).seconds)
+	seconds_left = _wave_duration()
 	_prepare_hazards()
 	_place_field_cache()
 	_spawn_in = 0.15
@@ -1297,6 +1309,7 @@ func _collect_drops() -> void:
 			materials += reward
 			wave_pickup_materials += reward
 			_restore_hp(drop.healing + extra.y)
+			material_collected.emit(drop.position, reward)
 			if drop.route_cache:
 				cue_played.emit(&"upgrade")
 
@@ -1326,6 +1339,10 @@ func _plan_spawn() -> void:
 		Vector2(size.x - SPAWN_MARGIN, rng.randf_range(SPAWN_MARGIN, size.y - SPAWN_MARGIN)),
 	]
 	var preferred := _preferred_spawn_edges()
+	if difficulty_index == 0 and wave == 0 and _spawn_group == 0 and preferred == ALL_EDGES:
+		preferred = VERTICAL_EDGES
+		for edge in [SpawnEdge.TOP, SpawnEdge.BOTTOM]:
+			candidates[edge].x = clampf(candidates[edge].x, player.position.x - 85.0, player.position.x + 85.0)
 	var first := _pick_spawn_edge(candidates, kind, preferred)
 	if first < 0:
 		return
@@ -1429,7 +1446,9 @@ func _update_spawns(delta: float) -> void:
 	var boss_vulnerable := _is_boss_wave() and not enemies.is_empty() and enemies[0].vulnerable
 	if _spawn_in <= 0.0 and not boss_vulnerable:
 		_plan_spawn()
-		_spawn_in = float(_wave_spec(wave).interval) * SPAWN_PRESSURE[difficulty_index] * rng.randf_range(0.8, 1.22)
+		var spec := _wave_spec(wave)
+		var pace := _wave_duration() / maxf(1.0, float(spec.seconds)) if not _is_boss_wave() else 1.0
+		_spawn_in = float(spec.interval) * pace * SPAWN_PRESSURE[difficulty_index] * rng.randf_range(0.8, 1.22)
 	for index in range(spawns.size() - 1, -1, -1):
 		var spawn := spawns[index]
 		spawn.left = maxf(0.0, spawn.left - delta)
@@ -1459,13 +1478,15 @@ func _spawn_enemy(at: Vector2, kind: int) -> void:
 		positions = _escort_positions(at, escort_kind)
 		if positions.is_empty():
 			return
-	var leader := Enemy.new(at, kind, beast)
+	var early_chase := lerpf(1.0, 0.30, smoothstep(2.0, 8.0, float(wave)))
+	var pursuit_boost: float = PURSUIT_BOOST[difficulty_index] * early_chase
+	var leader := Enemy.new(at, kind, beast, 0.0 if Catalog.is_boss(kind) else pursuit_boost)
 	if leader.group_style == "edge_pack":
 		leader.group_entry_edge = _mouse_entry_edge(at)
 		leader.group_entry_until = _wave_elapsed + MOUSE_PACK_ENTRY_TIME
 	enemies.append(leader)
 	for index in range(positions.size()):
-		var escort := Enemy.new(positions[index], escort_kind, Catalog.enemy(escort_kind))
+		var escort := Enemy.new(positions[index], escort_kind, Catalog.enemy(escort_kind), pursuit_boost)
 		escort.formation_leader = leader
 		escort.formation_side = -1.0 if index == 0 else 1.0
 		enemies.append(escort)
@@ -1776,7 +1797,7 @@ func _fire(delta: float) -> void:
 					missile.deep_slow_duration = _gear.amount("deep_slow", family)
 					missile.weapon_slot = slot
 					projectiles.append(missile)
-				hunter_attacked.emit(StringName(family), direction)
+				hunter_attacked.emit(StringName(family), direction, slot)
 			"zone":
 				var slow_bonus := player.slow + (0.6 if perk == "bramble_slow" and family == "bramble" else 0.0)
 				var zone := Zone.new(target.position, spec, power, slow_bonus)
@@ -1788,7 +1809,7 @@ func _fire(delta: float) -> void:
 				zones.append(zone)
 				if family == "bramble":
 					_branch_knot_ready = false
-				hunter_attacked.emit(StringName(family), direction)
+				hunter_attacked.emit(StringName(family), direction, slot)
 				zone_cast.emit(zone, direction)
 			_:
 				_attack_melee(spec, direction, power, pierce, reach, family, slot)
@@ -1910,7 +1931,7 @@ func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
 	var shape := strike.width if mode == "strip" else (0.0 if mode == "pierce" else strike.arc)
 	melee_swing.emit(origin, strike.direction.angle(), strike.reach, shape, mode)
 	if not aftershock:
-		hunter_attacked.emit(StringName(family), strike.direction)
+		hunter_attacked.emit(StringName(family), strike.direction, strike.weapon_slot)
 	return not hits.is_empty()
 
 
@@ -2126,7 +2147,12 @@ func _update_enemies(delta: float) -> void:
 			enemy.shell_guard = maxf(0.0, enemy.shell_guard - delta)
 			enemy.shell_rearm = maxf(0.0, enemy.shell_rearm - delta)
 		var was_locked := enemy.lane_is_locked()
+		var before := enemy.position
 		_move_enemy(enemy, delta)
+		var travel := before.distance_to(enemy.position)
+		var gait := minf(1.0, travel / (delta * 88.0))
+		enemy.visual_gait = move_toward(enemy.visual_gait, gait, delta * 11.0)
+		enemy.visual_step = fposmod(enemy.visual_step + travel * TAU / (18.0 + enemy.radius), TAU)
 		# The locked path still owns contact on a frame that reaches recovery.
 		enemy.lane_held_this_tick = was_locked or enemy.lane_is_locked()
 		if phase != Phase.PLAY:
@@ -2421,7 +2447,7 @@ func _charge_duration(enemy: Enemy) -> float:
 
 
 func _charge_speed(enemy: Enemy) -> float:
-	return 560.0 if enemy.tier == "boss" else enemy.speed * 3.5
+	return 560.0 if enemy.tier == "boss" else enemy.base_speed * 3.5
 
 
 func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> void:
