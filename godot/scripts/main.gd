@@ -1,6 +1,7 @@
 extends Control
 
 const Combat = preload("res://scripts/combat.gd")
+const Readout = preload("res://scripts/weapon_readout.gd")
 const LoadoutView = preload("res://scripts/loadout_view.gd")
 const ArenaView = preload("res://scripts/arena.gd")
 const SoundBank = preload("res://scripts/sound_bank.gd")
@@ -837,11 +838,28 @@ func _on_phase_changed() -> void:
 			]
 			%ResultDamage.text = _damage_summary()
 			%ResultDamage.show()
+			var output := _result_weapon_output()
+			%ResultWeaponOutput.text = output
+			%ResultWeaponOutput.visible = not output.is_empty()
 			var hint := _result_tactic() if not won else ""
 			%ResultTactic.text = hint
 			%ResultTactic.visible = not hint.is_empty()
 			retry_button.grab_focus()
 	_sync_hud()
+
+
+func _result_weapon_output() -> String:
+	var totals := game.weapon_output()
+	var ids := Readout.ranked_ids(totals)
+	if ids.is_empty():
+		return ""
+	var best_weapon := ids[0]
+	var name_text := tr(String(Catalog.WEAPONS[best_weapon].name))
+	var numbers := Readout.output_line(totals[best_weapon].damage, totals[best_weapon].kills)
+	var first_wave := game.weapon_output_start_wave()
+	if first_wave > 1:
+		return tr("第 %d 波起最高伤害 · %s · %s") % [first_wave, name_text, numbers]
+	return tr("全局最高伤害 · %s · %s") % [name_text, numbers]
 
 
 func _result_tactic() -> String:

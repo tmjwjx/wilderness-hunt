@@ -4,6 +4,7 @@ signal back_requested
 
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
+const Readout = preload("res://scripts/weapon_readout.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
 const PAPER := Color("f4e4cc")
 const GOLD := Color("df9c59")
@@ -20,6 +21,8 @@ const BEAST_NOTES := {
 	"elite_throw": "蓄力投掷大范围抛射物。离开预警圈后再靠近。",
 }
 const TIER_NAMES := {"normal": "普通野兽", "elite": "精英野兽", "boss": "猎场首领"}
+const ROUTE_ENTRIES := {"horizontal": "兽群优先从左右入场。", "vertical": "兽群优先从上下入场。"}
+const ROUTE_LAYOUTS := {"mirrored": "地形左右对调。", "turned": "地形改变朝向。"}
 
 var _progress: Progress
 var _tabs: Array[Button] = []
@@ -41,7 +44,7 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override(&"separation", 8)
 	add_child(tabs)
-	var captions := ["野兽", "武器", "个人记录"]
+	var captions := ["野兽", "武器", "猎场与记录"]
 	for index in range(captions.size()):
 		var tab := Ui.button(tabs, captions[index], _show_tab.bind(index))
 		Ui.set_button_icon(tab, [&"hunt", &"weapon", &"trophy"][index])
@@ -196,7 +199,10 @@ func _list_records() -> void:
 		for difficulty in range(Progress.DIFFICULTIES.size()):
 			var wave := _progress.best_wave(index, difficulty)
 			var outcome := _outcome(wave, _progress.has_cleared(index, difficulty))
+			if wave == 0 and not _progress.difficulty_available(index, difficulty):
+				outcome = tr("锁定 · %s") % tr(_progress.difficulty_hint(index, difficulty))
 			lines.append(tr("%s · %s") % [tr(Progress.DIFFICULTIES[difficulty]), outcome])
+		lines.append(_ground_reference(region))
 		_add_entry(tr(String(region.name)), "\n\n".join(lines), true, StringName(region.id))
 	var history := _progress.recent_hunts()
 	for index in range(history.size()):
@@ -212,6 +218,44 @@ func _list_records() -> void:
 		if entry.get("playtest") is Dictionary:
 			detail += "\n\n" + _run_details(entry.playtest, String(entry.region))
 		_add_entry(title, detail, true, &"trophy" if bool(entry.won) else &"route")
+
+
+func _ground_reference(region: Dictionary) -> String:
+	var boss := Catalog.enemy(int(region.boss))
+	var sections := PackedStringArray([
+		tr(String(region.description)),
+		"%s\n%s" % [tr("首领 · %s") % tr(String(boss.name)), tr(Ui.BOSS_GUIDANCE[boss.boss_pattern])],
+	])
+	var route_waves: Array = region.routes.keys()
+	route_waves.sort()
+	for wave: int in route_waves:
+		sections.append(tr("第 %d 波后分岔 · 影响第 %d–%d 波") % [wave, wave + 1, wave + 2])
+		for route: Dictionary in region.routes[wave]:
+			sections.append(_route_reference(route))
+	return "\n\n".join(sections)
+
+
+func _route_reference(route: Dictionary) -> String:
+	var beast := Catalog.enemy(int(route.bonus_kind))
+	var weapon: Dictionary = Catalog.WEAPONS[route.feature_weapon]
+	var entry := tr(ROUTE_ENTRIES[route.spawn_axis])
+	var layout := tr(ROUTE_LAYOUTS[route.terrain_layout])
+	var lines := PackedStringArray([
+		tr(String(route.name)),
+		tr("更多%s · 营地供货 %s · 每波结算 +%d 材料") % [
+			tr(String(beast.name)), tr(String(weapon.name)), int(route.loot_bonus),
+		],
+		"%s %s" % [entry, layout],
+	])
+	var cache: Dictionary = route.get("field_cache", {})
+	if not cache.is_empty():
+		var rewards := PackedStringArray()
+		if int(cache.materials) > 0:
+			rewards.append(tr("+%d 材料") % int(cache.materials))
+		if int(cache.heal) > 0:
+			rewards.append(tr("+%d 生命") % int(cache.heal))
+		lines.append(tr("两波各有场内补给 · %s · %s") % [tr(String(cache.hint)), " / ".join(rewards)])
+	return "\n".join(lines)
 
 
 func _run_details(stats: Dictionary, region_id: String) -> String:
@@ -242,7 +286,17 @@ func _run_details(stats: Dictionary, region_id: String) -> String:
 			var title := tr("裂隙喷发") if kind == -1 else tr(String(Catalog.enemy(kind).name))
 			sources.append("%s −%d" % [title, damage[kind]])
 		damage_text = tr("受伤来源 · %s") % "  /  ".join(sources)
-	return "%s\n%s\n\n%s\n\n%s\n\n%s" % [clock, shops, route_text, loadout, damage_text]
+	var report := "%s\n%s\n\n%s\n\n%s\n\n%s" % [clock, shops, route_text, loadout, damage_text]
+	var totals: Dictionary = stats.get("weapon_output", {})
+	if not totals.is_empty():
+		var first_wave := int(stats.get("weapon_output_start_wave", 1))
+		var heading := tr("武器实战贡献") if first_wave == 1 else tr("武器实战贡献 · 自第 %d 波起") % first_wave
+		var rows := PackedStringArray([heading])
+		for id in Readout.ranked_ids(totals):
+			var title := tr(String(Catalog.WEAPONS[id].name))
+			rows.append(title + " · " + Readout.output_line(totals[id].damage, totals[id].kills))
+		report += "\n\n" + "\n".join(rows)
+	return report
 
 
 func _route_names(region_id: String, ids: Array) -> PackedStringArray:

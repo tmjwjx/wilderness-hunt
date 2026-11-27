@@ -28,3 +28,17 @@ static func compare(before: Dictionary, after: Dictionary, include_range := fals
 	if include_range and not is_equal_approx(before.range, after.range):
 		parts.append(TranslationServer.translate("射程 %d → %d") % [roundi(before.range), roundi(after.range)])
 	return " · ".join(parts)
+
+
+static func output_line(damage: int, defeated: int) -> String:
+	return TranslationServer.translate("%d 有效伤害 · 击倒 %d") % [damage, defeated]
+
+
+static func ranked_ids(totals: Dictionary) -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(totals.keys())
+	ids.sort_custom(func(left: String, right: String):
+		var a := int(totals[left].damage)
+		var b := int(totals[right].damage)
+		return left < right if a == b else a > b)
+	return ids

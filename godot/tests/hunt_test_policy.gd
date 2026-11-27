@@ -21,20 +21,208 @@ func starter_route(region: int, camp: int, fork: int, choice_count: int) -> int:
 	return (region + camp + 1) % choice_count
 
 
-func shop(combat: Combat, purchases: Array[String]) -> void:
+func route_decision(combat: Combat) -> Dictionary:
+	var kit := _loadout_coverage(combat)
+	var terrain := String(combat.region().terrain)
+	var decisions: Array[Dictionary] = []
+	var best := -INF
+	var choice := 0
+	for index in range(combat.route_options.size()):
+		var route := combat.route_options[index]
+		var pool := _next_enemies(combat, route)
+		var risk := _field_risk(pool, kit)
+		var health := float(combat.player.hp) / combat.player.max_hp
+		var space := _approach_value(combat, index, route, terrain, kit)
+		var stock := _route_stock_value(combat, route, pool, terrain, kit)
+		var cache: Dictionary = route.get("field_cache", {})
+		var supplies := float(route.loot_bonus) * 0.48 + float(cache.get("materials", 0)) * 0.13
+		supplies += float(cache.get("heal", 0)) * 0.18 * (1.0 - health)
+		var score := space + stock + supplies - risk * lerpf(15.0, 11.0, health)
+		decisions.append({
+			"id": route.id, "score": snappedf(score, 0.01), "risk": snappedf(risk, 0.01),
+			"space": snappedf(space, 0.01), "stock": snappedf(stock, 0.01), "supplies": snappedf(supplies, 0.01),
+		})
+		if score > best:
+			best = score
+			choice = index
+	return {
+		"index": choice, "terrain": terrain, "wave": combat.wave + 1,
+		"kit": combat.weapons.duplicate(), "options": decisions,
+	}
+
+
+func _next_enemies(combat: Combat, route: Dictionary = {}) -> Array[int]:
+	var pool: Array[int] = []
+	for index in range(combat.wave + 1, mini(combat.wave + 3, combat.wave_count())):
+		pool.append_array(combat._spawn_pool(index))
+		if route.has("bonus_kind"):
+			for _weight in range(3):
+				pool.append(int(route.bonus_kind))
+	return pool
+
+
+func _loadout_coverage(combat: Combat) -> Dictionary:
+	var kit := {"armor": 0.0, "crowd": 0.0, "reach": 0.0, "quick": 0.0}
+	for slot in range(combat.weapons.size()):
+		var id := combat.weapons[slot]
+		if id.is_empty():
+			continue
+		var roles := _weapon_coverage(Catalog.WEAPONS[id], combat.weapon_passive_stats(slot))
+		for role in kit:
+			kit[role] += roles[role]
+	return kit
+
+
+func _weapon_coverage(spec: Dictionary, stats: Dictionary) -> Dictionary:
+	var power := sqrt(float(stats.damage) / maxf(float(stats.interval), 0.1) / 55.0)
+	var roles := {"armor": 0.0, "crowd": 0.0, "reach": 0.0, "quick": 0.0}
+	match String(spec.mode):
+		"pierce":
+			roles.armor = power * 1.10
+			roles.crowd = power * (0.30 + minf(0.43, 0.11 * float(stats.get("targets", 1))))
+			roles.reach = power * minf(float(stats.range) / 400.0, 0.68)
+		"slam", "strip":
+			roles.armor = power * 1.94
+			roles.crowd = power * 0.85
+		"sweep":
+			roles.crowd = power * 1.13
+			roles.quick = power * 0.44
+		"zone":
+			roles.crowd = power * minf(1.75, 1.15 + float(stats.get("area", 0.0)) / 240.0)
+			roles.reach = power * minf(float(stats.range) / 500.0, 0.57)
+		"projectile":
+			roles.reach = power * minf(float(stats.range) / 375.0, 1.38)
+			roles.quick = power * minf(1.12, 0.52 / float(stats.interval))
+			roles.crowd = power * minf(0.75, 0.14 * (float(stats.get("targets", 1)) + float(stats.get("shots", 1)) - 2.0))
+	return roles
+
+
+func _field_risk(pool: Array[int], kit: Dictionary) -> float:
+	var risk := 0.0
+	for kind in pool:
+		risk += _enemy_pressure(Catalog.enemy(kind), kit)
+	return risk / maxf(1.0, pool.size())
+
+
+func _enemy_pressure(enemy: Dictionary, kit: Dictionary) -> float:
+	var burden := pow(maxf(0.4, float(enemy.hp) / 35.0), 0.43) * pow(float(enemy.damage) / 13.0, 0.48)
+	if enemy.tier == "elite":
+		burden *= 1.21
+	match String(enemy.behavior):
+		"armor":
+			return burden * 1.08 / (1.0 + kit.armor * 0.78 + kit.crowd * 0.12)
+		"dash", "leap", "elite_dash", "elite_leap":
+			return burden * 1.31 / (1.0 + kit.quick * 0.43 + kit.reach * 0.23 + kit.crowd * 0.18)
+		"throw", "elite_throw":
+			return burden * 1.37 / (1.0 + kit.reach * 0.47 + kit.quick * 0.21)
+		_:
+			return burden * 0.79 / (1.0 + kit.crowd * 0.56 + kit.armor * 0.15)
+
+
+func _approach_value(combat: Combat, index: int, route: Dictionary, terrain: String, kit: Dictionary) -> float:
+	var cross_room: bool = route.get("spawn_axis", "") == "horizontal"
+	var approach := combat.size.x if cross_room else combat.size.y
+	var value := clampf(approach / 750.0 - 0.80, -0.27, 0.68)
+	match terrain:
+		"roots":
+			value += 0.22 * minf(2.0, kit.crowd) + (0.18 if cross_room else 0.0)
+		"mud":
+			value += 0.25 * minf(2.1, kit.reach) - (0.27 if not cross_room and kit.reach < 1.0 else 0.0)
+		"fissure":
+			value += 0.23 * minf(2.0, kit.quick + kit.reach)
+			var interval := float(combat._wave_spec(combat.wave + 1).interval)
+			value += _fissure_escape_span(combat, index, cross_room) / 185.0 * minf(1.4, 0.95 / interval)
+		"dust":
+			value += 0.16 * minf(2.0, kit.armor) * (1.0 if cross_room else 0.0)
+	return value
+
+
+func _fissure_escape_span(combat: Combat, route_index: int, cross_room: bool) -> float:
+	# Generate only the next arena's fixed terrain in an isolated model. Never
+	# advance or consult the live run's RNG, purchases or future spawns.
+	var layout := Combat.new()
+	layout.region_index = combat.region_index
+	layout.wave = combat.wave + 1
+	layout.size = combat.size
+	layout._route_chosen_after = layout.wave
+	layout._chosen_route = route_index
+	layout._prepare_hazards()
+	var origin := combat.size * 0.5
+	var perpendicular := Vector2.DOWN if cross_room else Vector2.RIGHT
+	var limit := origin.dot(perpendicular) - Combat.EDGE
+	var open_span := 0.0
+	for sign in [-1.0, 1.0]:
+		for distance in range(24, floori(limit) + 1, 24):
+			var point: Vector2 = origin + perpendicular * distance * sign
+			if layout.hazards.any(func(hazard: Dictionary): return hazard.rect.grow(Combat.HUNTER_CONTACT_RADIUS).has_point(point)):
+				break
+			open_span += 24.0
+	return open_span
+
+
+func _route_stock_value(combat: Combat, route: Dictionary, pool: Array[int], terrain: String, kit: Dictionary) -> float:
+	var id := String(route.feature_weapon)
+	var spec: Dictionary = Catalog.WEAPONS[id]
+	var price := roundi(float(spec.price) * (1.0 + Combat.CAMP_PRICE_GROWTH * combat.wave))
+	if combat.materials < price:
+		return 0.0
+	var first_empty := combat.weapons.find("")
+	var candidate := _weapon_coverage(spec, combat.weapon_preview(id, 1, first_empty))
+	if first_empty < 0 and id in combat.weapons:
+		return 0.0
+	var gap := _role_gap(pool, terrain, kit, candidate)
+	return gap * (2.2 if first_empty >= 0 else 0.85)
+
+
+func _role_gap(pool: Array[int], terrain: String, kit: Dictionary, candidate: Dictionary) -> float:
+	var armor := 0.0
+	var crowd := 0.0
+	var reach := 0.0
+	var quick := 0.0
+	for kind in pool:
+		var enemy := Catalog.enemy(kind)
+		match String(enemy.behavior):
+			"armor": armor += 1.0
+			"throw", "elite_throw": reach += 1.0
+			"dash", "leap", "elite_dash", "elite_leap": quick += 1.0
+			_: crowd += 1.0
+	var total := maxf(1.0, pool.size())
+	var reach_margin := 0.16 if terrain in ["mud", "fissure"] else 0.0
+	var crowd_margin := 0.19 if terrain == "roots" else 0.0
+	return (
+		armor / total * candidate.armor / (1.0 + kit.armor)
+		+ (crowd / total + crowd_margin) * candidate.crowd / (1.0 + kit.crowd)
+		+ (reach / total + reach_margin) * candidate.reach / (1.0 + kit.reach)
+		+ quick / total * candidate.quick / (1.0 + kit.quick)
+	)
+
+
+func shop(combat: Combat, purchases: Array[String], consider_field := false) -> void:
 	if combat.player.hp + combat.recovery_amount() <= combat.player.max_hp + 12 and combat.heal():
 		purchases.append("heal@" + str(combat.wave + 1))
+	var field: Array[int] = []
+	if consider_field:
+		field = _next_enemies(combat)
+	var terrain := String(combat.region().terrain)
 	for _slot in range(Combat.SLOT_COUNT):
-		if "" not in combat.weapons:
+		var empty := combat.weapons.find("")
+		if empty < 0:
 			break
+		var kit := _loadout_coverage(combat) if consider_field else {}
 		var pick := -1
 		var score := -INF
 		for index in range(combat.offers.size()):
 			var offer := combat.offers[index]
-			if offer.kind != "weapon" or offer.purchased or int(offer.price) > combat.materials:
+			if offer.kind != "weapon" or offer.purchased:
+				continue
+			var price := combat.weapon_purchase_cost(index, empty) if consider_field else int(offer.price)
+			if price < 0 or price > combat.materials:
 				continue
 			var data: Dictionary = Catalog.WEAPONS[offer.id]
-			var rank := _weapon_score(data, int(offer.price)) - combat.weapons.count(String(offer.id)) * 36.0
+			var rank := _weapon_score(data, price) - combat.weapons.count(String(offer.id)) * 36.0
+			if consider_field:
+				var candidate := _weapon_coverage(data, combat.weapon_preview(String(offer.id), 1, empty))
+				rank += _role_gap(field, terrain, kit, candidate) * 12.0
 			if rank > score:
 				pick = index
 				score = rank
@@ -43,6 +231,8 @@ func shop(combat: Combat, purchases: Array[String]) -> void:
 		purchases.append(String(combat.offers[pick].id))
 	if combat.player.hp <= combat.player.max_hp * 0.62 and combat.heal():
 		purchases.append("heal@" + str(combat.wave + 1))
+	if consider_field and combat.weapons.find("") < 0:
+		_refit_armor_pressure(combat, field, purchases)
 	for _purchase in range(7):
 		var priority := -INF
 		var selected := -1
@@ -77,6 +267,40 @@ func shop(combat: Combat, purchases: Array[String]) -> void:
 			purchases.append("refresh@" + str(combat.wave + 1))
 		else:
 			break
+
+
+func _refit_armor_pressure(combat: Combat, pool: Array[int], purchases: Array[String]) -> void:
+	if pool.filter(func(kind: int): return Catalog.enemy(kind).behavior == "armor" and Catalog.enemy(kind).tier == "elite").size() * 4 < pool.size():
+		return
+	var kit := _loadout_coverage(combat)
+	var risk := _field_risk(pool, kit)
+	var best_gain := 0.16
+	var best_offer := -1
+	var best_slot := -1
+	for index in range(combat.offers.size()):
+		var offer := combat.offers[index]
+		if offer.kind != "weapon" or offer.purchased or offer.id in combat.weapons:
+			continue
+		var offered_id := String(offer.id)
+		var offered: Dictionary = Catalog.WEAPONS[offered_id]
+		if String(offered.mode) not in ["slam", "strip"]:
+			continue
+		for slot in range(1, combat.weapons.size()):
+			var price := combat.weapon_purchase_cost(index, slot)
+			if price < 0 or price > combat.materials:
+				continue
+			var old_roles := _weapon_coverage(Catalog.WEAPONS[combat.weapons[slot]], combat.weapon_passive_stats(slot))
+			var new_roles := _weapon_coverage(offered, combat.weapon_preview(offered_id, 1, slot))
+			var replaced := kit.duplicate()
+			for role in kit:
+				replaced[role] += new_roles[role] - old_roles[role]
+			var gain := risk - _field_risk(pool, replaced)
+			if gain > best_gain:
+				best_gain = gain
+				best_offer = index
+				best_slot = slot
+	if best_offer >= 0 and combat.buy_offer(best_offer, best_slot):
+		purchases.append("refit:%d:%s@%d" % [best_slot, combat.weapons[best_slot], combat.wave + 1])
 
 
 func _weapon_score(data: Dictionary, price: int) -> float:

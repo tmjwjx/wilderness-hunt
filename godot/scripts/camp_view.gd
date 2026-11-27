@@ -19,6 +19,7 @@ var _message := ""
 var _heading: Label
 var _summary: Label
 var _boss_briefing: Label
+var _wave_tactic: Label
 var _materials: Label
 var _pickup_materials: Label
 var _camp_supply: Label
@@ -36,6 +37,9 @@ var _upgrade_buttons: Array[Button] = []
 var _resource_sell_buttons: Dictionary[String, Button] = {}
 var _camp_layout: MarginContainer
 var _abilities_button: Button
+var _wave_report_button: Button
+var _overlay_title: Label
+var _overlay_return: Control
 var _abilities_overlay: ColorRect
 var _abilities_close: Button
 var _abilities_text: RichTextLabel
@@ -69,6 +73,9 @@ func _ready() -> void:
 	_boss_briefing = Ui.label(titles, "", 17, LIGHT)
 	_boss_briefing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_boss_briefing.hide()
+	_wave_tactic = Ui.label(titles, "", 16, LIGHT)
+	_wave_tactic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wave_tactic.hide()
 	var wallet := _panel(Color("423022"), COPPER, 12)
 	header.add_child(wallet)
 	var wallet_rows := Ui.column(wallet, 2)
@@ -100,6 +107,9 @@ func _ready() -> void:
 	var gear_title := Ui.label(gear_header, "随身装备", 24, LIGHT)
 	gear_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gear_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wave_report_button = Ui.button(gear_header, "上波战报", _show_weapon_wave)
+	_wave_report_button.custom_minimum_size.y = 32.0
+	Ui.set_button_icon(_wave_report_button, &"trophy")
 	_abilities_button = Ui.button(gear_header, "本局能力", _show_abilities)
 	_abilities_button.custom_minimum_size.y = 32.0
 	Ui.set_button_icon(_abilities_button, &"info")
@@ -173,6 +183,7 @@ static func _weapon_icon(id: String) -> StringName:
 func present(model: Combat) -> void:
 	game = model
 	_replacement = -1
+	_overlay_return = null
 	_abilities_overlay.hide()
 	_camp_layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	_sell_dialog.hide()
@@ -214,6 +225,8 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 		if completed_wave < game.wave_count() - 1:
 			advice = "%s  ·  %s" % [tr("首领 · %s") % tr(String(boss.name)), advice]
 		_boss_briefing.text = advice
+	_wave_tactic.text = "" if _boss_briefing.visible else _next_wave_advice()
+	_wave_tactic.visible = not _wave_tactic.text.is_empty()
 	_materials.text = tr("材料 %d") % game.materials
 	_pickup_materials.visible = game.wave_pickup_materials >= 0
 	_pickup_materials.text = tr("拾取 +%d") % game.wave_pickup_materials
@@ -264,6 +277,8 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	continue_button.custom_minimum_size.x = 138.0
 	Ui.set_button_icon(continue_button, &"play")
 	var entry := first_available if first_available != null else save_button
+	_wave_report_button.disabled = _replacement >= 0 or game.last_weapon_wave().is_empty()
+	_wave_report_button.focus_mode = Control.FOCUS_NONE if _wave_report_button.disabled else Control.FOCUS_ALL
 	_abilities_button.disabled = _replacement >= 0
 	_abilities_button.focus_mode = Control.FOCUS_NONE if _abilities_button.disabled else Control.FOCUS_ALL
 	if entry != null and not _abilities_button.disabled:
@@ -285,6 +300,27 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 		first_available.grab_focus()
 	elif not continue_button.disabled:
 		continue_button.grab_focus()
+
+
+func _next_wave_advice() -> String:
+	if not game.route_options.is_empty():
+		return ""
+	var pool := game._spawn_pool(game.wave + 1)
+	var families: Array[String] = []
+	for id in game.weapons:
+		if not id.is_empty():
+			families.append(String(Catalog.WEAPONS[id].get("family", id)))
+	if pool.any(func(kind: int): return Catalog.enemy(kind).behavior == "armor"):
+		if "spear" in families or "hammer" in families:
+			return tr("对付厚甲 · 让长矛或岩槌留在有效距离内，石弹可先打掉外围小兽。")
+		return tr("对付厚甲 · 长矛和岩槌能破甲。没有破甲武器时，绕到厚甲野兽侧面。")
+	if pool.any(func(kind: int): return Catalog.enemy(kind).behavior in ["dash", "leap", "elite_dash", "elite_leap"]):
+		return tr("对付突进 · 看到蓄力先横移，趁野兽刚落地时穿过空隙。")
+	if "bramble" in families:
+		return tr("布置刺果 · 让追来的野兽穿过落点，空出另一侧再捡材料。")
+	if "spear" in families:
+		return tr("拉成一线 · 顺一个方向把兽群引长，长矛才能把多只野兽串起来。")
+	return ""
 
 
 func _refresh_inventory() -> void:
@@ -362,7 +398,7 @@ func _build_abilities_overlay() -> void:
 	var card := _panel(SURFACE, COPPER, 22)
 	center.add_child(card)
 	var body := Ui.column(card, 12)
-	_label_with_icon(body, "本局能力", &"info", 24, LIGHT, 24)
+	_overlay_title = _label_with_icon(body, "本局能力", &"info", 24, LIGHT, 24)
 	_abilities_text = RichTextLabel.new()
 	_abilities_text.custom_minimum_size = Vector2(530, 320)
 	_abilities_text.add_theme_font_size_override(&"normal_font_size", 17)
@@ -380,6 +416,7 @@ func _show_abilities() -> void:
 	var hunter: Dictionary = Catalog.HUNTERS[game.selected_hunter]
 	var player := game.player
 	_abilities_text.clear()
+	_overlay_title.text = tr("本局能力")
 	_add_ability(tr(String(hunter.name)), tr("被动 · %s") % tr(String(hunter.description)))
 	var attributes := tr("生命 %d / %d · 移速 %d · 拾取范围 %d") % [player.hp, player.max_hp, player.speed, player.pickup]
 	_add_ability(tr("猎人属性"), attributes)
@@ -398,6 +435,32 @@ func _show_abilities() -> void:
 	if game.mud_ward_prepared:
 		var ginger := Catalog.item_data("ginger_pill")
 		_add_ability(tr("姜草丸已备好"), tr(String(ginger.description)))
+	_open_report(_abilities_button)
+
+
+func _show_weapon_wave() -> void:
+	var report := game.last_weapon_wave()
+	if report.is_empty():
+		return
+	_overlay_title.text = tr("第 %d 波 · 武器战报") % (game.wave + 1)
+	_abilities_text.clear()
+	for weapon in report:
+		var spec: Dictionary = Catalog.WEAPONS[weapon.id]
+		var heading := tr("槽位 %d · %s") % [int(weapon.slot) + 1, tr(String(spec.name))]
+		heading += tr(" · %d 级") % int(weapon.level)
+		var numbers := Readout.output_line(weapon.damage, weapon.kills)
+		var slowed := int(weapon.get("slowed", 0))
+		if slowed > 0:
+			numbers += tr(" · 减速 %d 只") % slowed
+		_add_ability(heading, numbers)
+	_abilities_text.add_text(tr("伤害按野兽实际减少的生命计算。")
+		+ "
+" + tr("战报保留本波开打时的武器，换装后也能查看。"))
+	_open_report(_wave_report_button)
+
+
+func _open_report(origin: Control) -> void:
+	_overlay_return = origin
 	_camp_layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	_abilities_overlay.show()
 	_abilities_text.scroll_to_line(0)
@@ -424,7 +487,9 @@ func _abilities_input(event: InputEvent) -> void:
 func _close_abilities() -> void:
 	_abilities_overlay.hide()
 	_camp_layout.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	_abilities_button.grab_focus()
+	if is_instance_valid(_overlay_return) and _overlay_return.is_visible_in_tree():
+		_overlay_return.grab_focus()
+	_overlay_return = null
 
 
 func _link_resource_focus(entry: Button, continue_button: Button) -> void:

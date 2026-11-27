@@ -126,6 +126,7 @@ class Enemy:
 	var fissure_return: bool
 	var returning_around_fissure := false
 	var slowed := 0.0
+	var slow_report_slots := 0
 	var visual_step := 0.0
 	var visual_gait := 0.0
 	var visual_hit_direction := Vector2.ZERO
@@ -135,6 +136,7 @@ class Enemy:
 	var deep_slowed := 0.0
 	var staggered := 0.0
 	var burn_damage := 0
+	var burn_weapon_slot := -1
 	var burn_left := 0.0
 	var burn_tick := 0.0
 	var fracture := 0.0
@@ -387,6 +389,10 @@ var _cleave_guard_left := 0.0
 var _cleave_chain := 0
 var _cleave_chain_until := 0.0
 var _trial := _new_trial_summary()
+var _wave_weapon_damage := PackedInt64Array([0, 0, 0, 0])
+var _wave_weapon_kills := PackedInt32Array([0, 0, 0, 0])
+var _wave_weapon_slowed := PackedInt32Array([0, 0, 0, 0])
+var _last_weapon_wave: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -409,6 +415,7 @@ func start(hunter_index: int = 0, selected_region: int = 0, selected_difficulty:
 	materials = 0
 	mud_ward_prepared = false
 	_trial = _new_trial_summary()
+	_last_weapon_wave.clear()
 	owned_items.clear()
 	_resource_costs.clear()
 	weapons.fill("")
@@ -936,6 +943,9 @@ func _clear_field() -> void:
 
 func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_clear_field()
+	_wave_weapon_damage.fill(0)
+	_wave_weapon_kills.fill(0)
+	_wave_weapon_slowed.fill(0)
 	wave_pickup_materials = 0
 	camp_supply_materials = 0
 	offers.clear()
@@ -975,6 +985,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 
 
 func _enter_camp() -> void:
+	_seal_weapon_wave()
 	var next := wave + 1
 	mud_ward_prepared = false
 	if player.hp * 2 < player.max_hp:
@@ -2097,10 +2108,14 @@ func _update_projectiles(delta: float) -> void:
 		for enemy in hits:
 			_hit_enemy(enemy, projectile.damage, enemy.position - incoming, false, true, projectile.weapon_slot)
 			if projectile.deep_slow_duration > 0.0 and enemy.hp > 0 and enemy.tier != "boss" and enemy.slowed > 0.0:
+				if projectile.deep_slow_duration > enemy.deep_slowed:
+					_credit_weapon_slow(enemy, projectile.weapon_slot)
 				enemy.deep_slowed = maxf(enemy.deep_slowed, projectile.deep_slow_duration)
 				enemy.slowed = maxf(enemy.slowed, enemy.deep_slowed)
 			if enemy.hp > 0 and projectile.burn > 0:
-				enemy.burn_damage = maxi(enemy.burn_damage, projectile.burn)
+				if projectile.burn >= enemy.burn_damage:
+					enemy.burn_damage = projectile.burn
+					enemy.burn_weapon_slot = projectile.weapon_slot
 				enemy.burn_left = 1.5
 			projectile.targets.append(enemy)
 			projectile.passes -= 1
@@ -2130,9 +2145,12 @@ func _update_burns(delta: float) -> void:
 		enemy.burn_tick -= delta
 		if enemy.burn_tick <= 0.0:
 			enemy.burn_tick += 0.45
+			var previous_hp := enemy.hp
 			_hit_enemy(enemy, enemy.burn_damage, enemy.position, true)
+			_credit_weapon(enemy.burn_weapon_slot, previous_hp - enemy.hp, enemy.hp == 0)
 		if enemy.burn_left <= 0.0:
 			enemy.burn_damage = 0
+			enemy.burn_weapon_slot = -1
 			enemy.burn_tick = 0.0
 
 
@@ -2169,6 +2187,8 @@ func _update_zones(delta: float) -> void:
 			if enemy.hp > 0 and enemy.position.distance_squared_to(zone.position) <= zone.radius * zone.radius:
 				_hit_enemy(enemy, zone.damage, zone.position, false, false, zone.weapon_slot)
 				if enemy.tier != "boss":
+					if enemy.hp > 0 and zone.slow > enemy.slowed:
+						_credit_weapon_slow(enemy, zone.weapon_slot)
 					enemy.slowed = maxf(enemy.slowed, zone.slow)
 
 
@@ -2181,7 +2201,9 @@ func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = 
 		damage = roundi(damage * (1.5 if enemy.vulnerable else 0.32))
 	elif not breaks_armor and enemy.behavior == "armor" and _blocks_armor_hit(enemy, origin):
 		damage = roundi(damage * 0.48)
+	var lost_hp := mini(enemy.hp, maxi(1, damage))
 	enemy.hp = maxi(0, enemy.hp - maxi(1, damage))
+	_credit_weapon(weapon_slot, lost_hp, enemy.hp == 0)
 	enemy.hit = 0.085
 	enemy.visual_hit_direction = origin.direction_to(enemy.position)
 	if enemy.hp > 0 and enemy.tier != "boss" and (enemy.tier == "elite" or enemy.max_hp >= 90):
@@ -2888,7 +2910,62 @@ func _record_survived_heal() -> void:
 	_healed_since_wave = false
 
 
+func _credit_weapon(slot: int, damage: int, defeated: bool) -> void:
+	if damage <= 0 or not _equipped(slot):
+		return
+	_wave_weapon_damage[slot] += damage
+	_wave_weapon_kills[slot] += int(defeated)
+
+
+func _credit_weapon_slow(enemy: Enemy, slot: int) -> void:
+	if not _equipped(slot):
+		return
+	var mask := 1 << slot
+	if (enemy.slow_report_slots & mask) == 0:
+		enemy.slow_report_slots |= mask
+		_wave_weapon_slowed[slot] += 1
+
+
+func _seal_weapon_wave() -> void:
+	_last_weapon_wave.clear()
+	if not _trial.has("weapon_output_start_wave"):
+		_trial["weapon_output_start_wave"] = wave + 1
+	var totals: Dictionary = _trial.get("weapon_output", {})
+	for slot in range(SLOT_COUNT):
+		var id := weapons[slot]
+		if id.is_empty():
+			continue
+		var damage := _wave_weapon_damage[slot]
+		var defeated := _wave_weapon_kills[slot]
+		_last_weapon_wave.append({
+			"slot": slot, "id": id, "level": weapon_levels[slot], "damage": damage, "kills": defeated,
+			"slowed": _wave_weapon_slowed[slot],
+		})
+		if damage > 0:
+			var prior: Dictionary = totals.get(id, {"damage": 0, "kills": 0})
+			totals[id] = {"damage": int(prior.damage) + damage, "kills": int(prior.kills) + defeated}
+	if not totals.is_empty():
+		_trial["weapon_output"] = totals
+	_wave_weapon_damage.fill(0)
+	_wave_weapon_kills.fill(0)
+	_wave_weapon_slowed.fill(0)
+
+
+func last_weapon_wave() -> Array[Dictionary]:
+	return _last_weapon_wave.duplicate(true)
+
+
+func weapon_output() -> Dictionary:
+	return _trial.get("weapon_output", {}).duplicate(true)
+
+
+func weapon_output_start_wave() -> int:
+	return int(_trial.get("weapon_output_start_wave", 1))
+
+
 func _finish(outcome: Phase, cue: StringName) -> void:
+	if phase in [Phase.PLAY, Phase.COLLECT]:
+		_seal_weapon_wave()
 	_checkpoint.clear()
 	_pending_strikes.clear()
 	phase = outcome
@@ -2909,6 +2986,7 @@ func _write_checkpoint() -> void:
 		"metrics": metrics.duplicate(true),
 		"damage_taken": damage_taken.duplicate(),
 		"trial": trial_summary(),
+		"last_weapon_wave": last_weapon_wave(),
 		"healed_since_wave": _healed_since_wave,
 		"hp": player.hp,
 		"kills": kills,
@@ -2966,6 +3044,10 @@ func restore(data: Dictionary) -> bool:
 	damage_taken.assign(data.get("damage_taken", {}))
 	var saved_trial: Dictionary = data.get("trial", _new_trial_summary(false))
 	_trial = saved_trial.duplicate(true)
+	_last_weapon_wave.assign(data.get("last_weapon_wave", []).duplicate(true))
+	_wave_weapon_damage.fill(0)
+	_wave_weapon_kills.fill(0)
+	_wave_weapon_slowed.fill(0)
 	_healed_since_wave = data.healed_since_wave
 	wave = data.wave
 	kills = data.kills
@@ -3053,7 +3135,7 @@ static func _valid_snapshot_v2(data: Dictionary) -> bool:
 		return false
 	if not _valid_damage_taken(data.get("damage_taken", {})):
 		return false
-	if not _valid_trial_checkpoint(data, routes):
+	if not _valid_trial_checkpoint(data, routes) or not _valid_last_weapon_wave(data.get("last_weapon_wave", [])):
 		return false
 	if not data.get("mud_ward_prepared", false) is bool:
 		return false
@@ -3183,7 +3265,10 @@ static func _valid_trial_checkpoint(data: Dictionary, routes: Dictionary) -> boo
 
 
 static func valid_trial_summary(value: Variant, routes: Dictionary, completed_waves: int) -> bool:
-	if not value is Dictionary or not value.get("complete_clock") is bool:
+	if not value is Dictionary or not value.get("complete_clock") is bool or not _valid_weapon_output(value.get("weapon_output", {})):
+		return false
+	var first_wave: Variant = value.get("weapon_output_start_wave", 1)
+	if not first_wave is int or first_wave < 1 or first_wave > completed_waves + 1:
 		return false
 	for field in ["battle_seconds", "shop_seconds", "route_seconds"]:
 		var seconds: Variant = value.get(field)
@@ -3215,6 +3300,44 @@ static func valid_trial_summary(value: Variant, routes: Dictionary, completed_wa
 		if marker <= previous_marker or marker > completed_waves:
 			return false
 		previous_marker = marker
+	return true
+
+
+static func _valid_output_row(row: Variant) -> bool:
+	if not row is Dictionary:
+		return false
+	var damage: Variant = row.get("damage")
+	var defeated: Variant = row.get("kills")
+	return damage is int and damage >= 0 and damage <= 1000000000 and defeated is int and defeated >= 0 and defeated <= damage
+
+
+static func _valid_weapon_output(value: Variant) -> bool:
+	if not value is Dictionary or value.size() > Catalog.WEAPONS.size():
+		return false
+	for id in value:
+		if not id is String or not Catalog.WEAPONS.has(id) or not _valid_output_row(value[id]):
+			return false
+	return true
+
+
+static func _valid_last_weapon_wave(value: Variant) -> bool:
+	if not value is Array or value.size() > SLOT_COUNT:
+		return false
+	var used := {}
+	for entry in value:
+		if not _valid_output_row(entry):
+			return false
+		var id: Variant = entry.get("id")
+		var slot: Variant = entry.get("slot")
+		var level: Variant = entry.get("level")
+		if not id is String or not Catalog.WEAPONS.has(id) or not slot is int or slot < 0 or slot >= SLOT_COUNT or used.has(slot):
+			return false
+		if not level is int or level < 1 or level > 3:
+			return false
+		var slowed: Variant = entry.get("slowed", 0)
+		if not slowed is int or slowed < 0 or slowed > entry.damage:
+			return false
+		used[slot] = true
 	return true
 
 

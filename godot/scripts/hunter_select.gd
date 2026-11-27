@@ -11,6 +11,12 @@ const GOLD := Color("df9c59")
 const EDGE := Color("674c3c")
 const REGION_ACCENTS := [Color("d09154"), Color("87936a"), Color("6b9b91"), Color("dc7950")]
 const ROSTER_COLUMNS := 3
+const TERRAIN_TACTICS := {
+	"dust": "借石脊缺口把兽群引成一列。浮尘出现时，绕开沙带保留视野。",
+	"roots": "借树根拐角拉开距离。看到扑跃或落点标记，提前换道。",
+	"mud": "沿干路走位，隔着浅泥还击。水面预警出现时，提早撤开。",
+	"fissure": "裂隙发亮就先离开，等熄灭再穿过。追击时也留一条退路。",
+}
 const HUNTER_TRADEOFFS := {
 	"distance_sling": "拉开距离才有额外伤害，贴身时按投索的基础伤害结算。",
 	"extra_pierce": "穿刺沿直线生效，需要把兽群引成一列。",
@@ -320,7 +326,7 @@ func _sync() -> void:
 	_region_preview.show_ground(selected_region)
 	_boss_name.add_theme_color_override(&"font_color", REGION_ACCENTS[selected_region])
 	_boss_name.text = tr("首领 · %s") % tr(String(boss["name"]))
-	_region_detail.text = tr(String(region["description"]))
+	_region_detail.text = tr(TERRAIN_TACTICS[region.terrain])
 	if difficulty_ready:
 		_difficulty_detail.text = tr([
 			"逐步熟悉地形和兽群行动。", "精英更早进场，兽群从更多方向逼近。", "地形压力与精英混合出现，考验出手和走位。",

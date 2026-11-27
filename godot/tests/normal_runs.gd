@@ -49,7 +49,10 @@ func _run() -> void:
 	var clears := 0
 	var attempts := 0
 	var region_count := Catalog.REGIONS.size()
-	var all_difficulties := OS.get_cmdline_user_args().has("--all-difficulties")
+	var args := OS.get_cmdline_user_args()
+	var all_difficulties := args.has("--all-difficulties")
+	var adaptive := not args.has("--pressure")
+	print("Hunt validation mode: ", "adaptive" if adaptive else "fixed-pressure")
 	for profile in RUN_PROFILES:
 		if profile.difficulty > 0 and not all_difficulties:
 			continue
@@ -60,13 +63,13 @@ func _run() -> void:
 		for region in range(region_count):
 			attempts += 1
 			var plan: Dictionary = profile.get("plans", {}).get(region, {})
-			if _hunt(region, profile.seeds[region], profile.hunters[region], profile.difficulty, plan):
+			if _hunt(region, profile.seeds[region], profile.hunters[region], profile.difficulty, plan, adaptive):
 				clears += 1
 	print("Deterministic hunt runs cleared: %d/%d" % [clears, attempts])
 	quit(0 if clears == attempts else 1)
 
 
-func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, plan: Dictionary) -> bool:
+func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, plan: Dictionary, adaptive: bool = true) -> bool:
 	# The driver reads enemy movement and warnings to choose input. It never
 	# overrides health, equipment, currency, wave time, or combat outcomes.
 	var combat := Combat.new()
@@ -75,6 +78,7 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, pl
 	var ticks := 0
 	var boss_ticks := 0
 	var routes: Array[String] = []
+	var route_decisions: Array[Dictionary] = []
 	var camp_count := 0
 	var camp_hp: Array[int] = []
 	var purchase_log: Array[String] = []
@@ -91,13 +95,19 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, pl
 				break
 			camp_hp.append(combat.player.hp)
 			if not combat.route_options.is_empty():
-				var route_index := int(route_choices[routes.size()]) if routes.size() < route_choices.size() else (region + camp_count + 1) % combat.route_options.size()
+				var route_index: int
+				if adaptive:
+					var advice := _policy.route_decision(combat)
+					route_decisions.append(advice)
+					route_index = int(advice.index)
+				else:
+					route_index = int(route_choices[routes.size()]) if routes.size() < route_choices.size() else (region + camp_count + 1) % combat.route_options.size()
 				routes.append(String(combat.route_options[route_index].id))
 				if not combat.choose_route(route_index):
 					break
-			if swaps.has(camp_count):
+			if not adaptive and swaps.has(camp_count):
 				_try_planned_swap(combat, swaps[camp_count], purchase_log)
-			_policy.shop(combat, purchase_log)
+			_policy.shop(combat, purchase_log, adaptive)
 			if not combat.continue_hunt():
 				break
 			preferred_direction = (preferred_direction + 3) % Policy.STEERING_DIRECTIONS
@@ -119,7 +129,7 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, pl
 		"region": Catalog.REGIONS[region].id, "difficulty": difficulty, "seed": seed_number, "hunter": Catalog.HUNTERS[hunter_index].id,
 		"won": won, "complete": complete, "phase": combat.phase, "wave": combat.wave + 1, "ticks": ticks,
 		"virtual_seconds": snappedf(ticks * DT, 0.01), "boss_seconds": snappedf(boss_ticks * DT, 0.01),
-		"camps": camp_count, "routes": routes, "camp_hp_before_supplies": camp_hp,
+		"camps": camp_count, "routes": routes, "camp_hp_before_supplies": camp_hp, "route_decisions": route_decisions,
 		"hp": combat.player.hp, "materials": combat.materials, "kills": combat.kills,
 		"weapons": combat.weapons, "levels": combat.weapon_levels, "purchases": purchase_log, "damage_taken": combat.damage_taken,
 	}))
