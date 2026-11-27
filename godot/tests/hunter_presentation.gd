@@ -281,6 +281,20 @@ func _verify_steps_and_recoil() -> void:
 		"A wall blocks physical recoil but preserves the incoming cue direction.")
 	arena.tick(Arena.HURT_MARK_TIME + STEP)
 	_check(is_zero_approx(arena._hurt_left), "The damage number expires while the hunt plays.")
+
+	game.player.invincible = 0.0
+	game.player.position = Vector2(380, 180)
+	game.enemies.clear()
+	var enemy_at := game.player.position + Vector2.LEFT * 38.0
+	game._spawn_enemy(enemy_at, Regions.Kind.COPPER_LIZARD)
+	var armor := game.enemies.back() as Combat.Enemy
+	armor.angle = PI
+	armor.attack_time = 10.0
+	start = game.player.position
+	game._update_enemies(STEP)
+	_check(game.player.position.is_equal_approx(start + Vector2.RIGHT * 22.0)
+		and arena._hunter_pose.hurt_direction == Vector2.RIGHT,
+		"A side collision knocks the hunter away from the beast's body and animates in that direction.")
 	arena.free()
 
 

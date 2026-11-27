@@ -1282,6 +1282,7 @@ func _update_fissure(hazard: Dictionary, clock: float, warning_at: float, starts
 	var was_active: bool = hazard.active
 	hazard.warning = clock >= warning_at and clock < starts_at
 	hazard.active = clock >= starts_at and clock < ends_at
+	hazard.warning_progress = (clock - warning_at) / (starts_at - warning_at) if hazard.warning else 0.0
 	var rect: Rect2 = hazard.rect
 	var inside := rect.has_point(player.position)
 	if hazard.warning:
@@ -1292,7 +1293,7 @@ func _update_fissure(hazard: Dictionary, clock: float, warning_at: float, starts
 		hazard.inside_when_warned = hazard.inside_when_warned or inside
 	if hazard.active and inside:
 		hazard.touched = true
-		_injure(16 + 2 * difficulty_index, rect.get_center().direction_to(player.position), -1)
+		_injure(16 + 2 * difficulty_index, _nearest_fissure_exit(rect, player.position), -1)
 	elif was_active and not hazard.active:
 		if hazard.inside_when_warned and not hazard.touched:
 			metrics.fissures_avoided += 1
@@ -1301,6 +1302,14 @@ func _update_fissure(hazard: Dictionary, clock: float, warning_at: float, starts
 				_hazard_ready = true
 		hazard.touched = false
 		hazard.inside_when_warned = false
+
+
+static func _nearest_fissure_exit(rect: Rect2, at: Vector2) -> Vector2:
+	var offset := at - rect.get_center()
+	var gap := rect.size * 0.5 - offset.abs()
+	if gap.x <= gap.y:
+		return Vector2.LEFT if offset.x <= 0.0 else Vector2.RIGHT
+	return Vector2.UP if offset.y <= 0.0 else Vector2.DOWN
 
 
 func _terrain_contains(position: Vector2, kind: String, padding: float = 0.0) -> bool:
@@ -2446,7 +2455,8 @@ func _update_enemies(delta: float) -> void:
 			continue
 		var radius := body_radius + HUNTER_CONTACT_RADIUS
 		if at.distance_squared_to(player.position) <= radius * radius:
-			_damage_player(enemy, Vector2.from_angle(enemy.angle))
+			var away := at.direction_to(player.position)
+			_damage_player(enemy, Vector2.from_angle(enemy.angle) if away.is_zero_approx() else away)
 			if phase != Phase.PLAY:
 				return
 

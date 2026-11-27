@@ -668,17 +668,56 @@ func _draw_hazard(hazard: Dictionary) -> void:
 				var at := rect.position + Vector2(offset, rect.size.y * 0.48)
 				draw_line(at, at + Vector2(16, -3), Color("82653e99"), 1.6, true)
 		"fissure":
-			draw_rect(rect, Color("b53520a0") if active else Color("753a3361"))
-			if active or warning:
-				draw_rect(rect, Color("ffd07c") if warning else Color("ff9d52"), false, 2.5)
-			var along := Vector2.RIGHT if rect.size.x > rect.size.y else Vector2.DOWN
-			var length := rect.size.dot(along)
-			var origin := rect.get_center() - along * length * 0.5
-			var seam := PackedVector2Array()
-			for offset in range(4, int(length), 14):
-				seam.append(origin + along * offset + along.orthogonal() * sin(float(offset) * 0.21) * 6.0)
-			if seam.size() > 1:
-				draw_polyline(seam, Color("ffd084") if active or warning else Color("582d25ab"), 2.3, true)
+			_draw_fissure(rect, active, warning, float(hazard.get("warning_progress", 0.0)))
+
+
+func _draw_fissure(rect: Rect2, active: bool, warning: bool, progress: float) -> void:
+	draw_rect(rect, Color("b53520bd") if active else Color("753a3361"))
+	var along := Vector2.RIGHT if rect.size.x > rect.size.y else Vector2.DOWN
+	var across := along.orthogonal()
+	var length := rect.size.dot(along)
+	var half_width := absf(rect.size.dot(across)) * 0.5
+	var origin := rect.get_center() - along * length * 0.5
+
+	if active:
+		draw_rect(rect, Color("ff9d52"), false, 2.5)
+		var bars := PackedVector2Array()
+		var count := clampi(ceili(length / 38.0), 3, 12)
+		var depth := maxf(1.0, half_width - 5.0)
+		var slant := minf(9.0, length / (count + 1) * 0.35)
+		for index in range(count):
+			var point := origin + along * (length * (index + 1) / (count + 1))
+			var angle := along * slant + across * depth
+			bars.append(point - angle)
+			bars.append(point + angle)
+		draw_multiline(bars, Color("ffe1a4b6"), 3.0, true)
+		return
+
+	var seam := PackedVector2Array()
+	for offset in range(4, int(length), 14):
+		seam.append(origin + along * offset + across * sin(float(offset) * 0.21) * 6.0)
+	if seam.size() > 1:
+		draw_polyline(seam, Color("582d25ab"), 2.3, true)
+	if warning:
+		var edge := maxf(0.0, half_width - 3.0)
+		var rail := maxf(0.0, length - 8.0)
+		for side in [-1.0, 1.0]:
+			var start: Vector2 = origin + along * 4.0 + across * edge * side
+			draw_line(start, start + along * rail, Color("633821"), 4.4, true)
+			draw_line(start, start + along * rail * clampf(progress, 0.0, 1.0), Color("ffd18a"), 2.5, true)
+		_draw_fissure_corners(rect.grow(-2.0), Color("ffe0a4"))
+
+
+func _draw_fissure_corners(rect: Rect2, ink: Color) -> void:
+	var arm := minf(12.0, minf(rect.size.x, rect.size.y) * 0.23)
+	for x in [0.0, 1.0]:
+		for y in [0.0, 1.0]:
+			var corner := rect.position + rect.size * Vector2(x, y)
+			var inward := Vector2(1.0 - x * 2.0, 1.0 - y * 2.0)
+			var bracket := PackedVector2Array([
+				corner + Vector2(inward.x * arm, 0.0), corner, corner + Vector2(0.0, inward.y * arm),
+			])
+			draw_polyline(bracket, ink, 2.3, true)
 
 
 func _draw_warning(enemy: Combat.Enemy) -> void:

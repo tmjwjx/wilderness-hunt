@@ -56,10 +56,25 @@ func _verify_ordinary_fissures() -> void:
 	hunt._update_hazards()
 	_check(fissure.warning and not fissure.active and hunt.player.hp == hunt.player.max_hp,
 		"Ordinary waves still warn at the normal terrain timer.")
+	hunt._wave_elapsed = 5.05
+	hunt._update_hazards()
+	_check(is_equal_approx(fissure.warning_progress, 0.5) and hunt.player.hp == hunt.player.max_hp,
+		"The on-ground warning is halfway filled halfway through the actual warning window.")
 	hunt._wave_elapsed = 5.7
 	hunt._update_hazards()
-	_check(fissure.active and not fissure.warning and hunt.damage_taken.get(-1, 0) == 16,
-		"Ordinary waves still deal damage from the active fissure.")
+	_check(fissure.active and not fissure.warning and is_zero_approx(fissure.warning_progress) and hunt.damage_taken.get(-1, 0) == 16,
+		"Eruption clears the warning progress and deals ordinary damage.")
+	_check(hunt.player.position.is_equal_approx(rect.get_center() + Vector2.LEFT * 22.0),
+		"A hit in the middle of a vertical fissure pushes toward its nearest side.")
+	var horizontal := Rect2(100, 100, 350, 64)
+	hunt.hazards.clear()
+	hunt._add_hazard(Rect2(horizontal.position / hunt.size, horizontal.size / hunt.size), "fissure", 0.0)
+	hunt.player.position = horizontal.get_center() + Vector2(85, 8)
+	hunt.player.invincible = 0.0
+	var before := hunt.player.position
+	hunt._update_hazards()
+	_check(hunt.player.position.is_equal_approx(before + Vector2.DOWN * 22.0),
+		"A hit in a horizontal fissure uses the nearest edge even far from its long-axis center.")
 
 
 func _verify_eruption() -> void:
@@ -85,8 +100,9 @@ func _verify_eruption() -> void:
 	_check(_advance_until(hunt, func() -> bool: return first.warning) and not second.warning and not third.warning,
 		"The first real fissure warns alone.")
 	hunt.player.position = safe
-	_check(_advance_until(hunt, func() -> bool: return second.warning) and first.warning and not third.warning,
-		"The second fissure warns while the first still gives time to escape.")
+	_check(_advance_until(hunt, func() -> bool: return second.warning) and first.warning and not third.warning
+		and float(first.warning_progress) > float(second.warning_progress),
+		"The fissures show their own warning progress during Ashback's staggered buildup.")
 	_check(_advance_until(hunt, func() -> bool: return third.warning) and first.warning and second.warning,
 		"The third real fissure is announced separately.")
 	hunt.player.position = second_rect.get_center()
