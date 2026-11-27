@@ -179,6 +179,7 @@ func _verify() -> void:
 	_check(scene.game.run_id == newer_hunt.run_id and scene._save_checkpoint() == OK, "resuming takes ownership of the latest checkpoint")
 	_verify_result_recovery(scene, test_path + "-recovery")
 	_verify_finished_checkpoint(scene)
+	await _verify_result_report(scene)
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -298,6 +299,95 @@ func _verify_finished_checkpoint(scene: Control) -> void:
 		game.phase == Combat.Phase.TITLE and not scene.home._continue.visible and Store.read(scene.hunt_path).is_empty(),
 		"Continue checks the latest durable results before it restores the active hunt"
 	)
+
+
+func _verify_result_report(scene: Control) -> void:
+	var game: Combat = scene.game
+	var bounds := scene.get_node("%Result") as Control
+	var title := scene.get_node("%ResultTitle") as Label
+	var boss_health := scene.get_node("%ResultBossHealth") as Label
+	var summary := scene.get_node("%ResultSummary") as Label
+	var toggle := scene.get_node("%ResultReportToggle") as Button
+	var details := scene.get_node("%ResultDetails") as ScrollContainer
+	var report := scene.get_node("%ResultReport") as Label
+	var return_home := scene.get_node("%ReturnHome") as Button
+	var journal = scene.home.get_node("%Journal")
+	var previous_size := root.size
+	for fixture in [[Vector2i(720, 450), "en"], [Vector2i(720, 450), "zh_CN"], [Vector2i(1280, 720), "en"]]:
+		root.size = fixture[0]
+		scene._set_language(fixture[1])
+		var context := str(fixture)
+		scene._start_game(0, 3, 0)
+		if scene.get_node("%HuntGuide").visible:
+			scene.get_node("%GuideAction").pressed.emit()
+		game.wave = game.wave_count() - 1
+		game.weapons.assign(["axe_twin", "bramble_pod", "spear_heavy", "hammer_ripple"])
+		game.weapon_levels.assign([3, 2, 3, 1])
+		var boss_kind := int(game.region().boss)
+		for kind in [-1, int(Catalog.EnemyKind.BOAR), int(Catalog.EnemyKind.RAPTOR), int(Catalog.EnemyKind.HORNBACK)]:
+			game.damage_taken[kind] = 23 + kind
+		game._trial.battle_seconds = 1020.0
+		game._trial.stock_visits = 8
+		game._trial.affordable_offers = 12
+		for completed in [4, 8, 12]:
+			game._trial.routes.append(game.region().routes[completed][0].id)
+		var totals := {}
+		for id in Catalog.WEAPONS:
+			totals[id] = {"damage": 1234, "kills": 6}
+		game._trial.weapon_output = totals
+		game._spawn_enemy(game.player.position + Vector2(180, 0), boss_kind)
+		var boss: Combat.Enemy = game.enemies.back()
+		boss.hp = floori(boss.max_hp * 0.25)
+		game.player.invincible = 0.0
+		game._injure(game.player.max_hp + 100, Vector2.ZERO, boss_kind)
+		await process_frame
+		await process_frame
+		var weapon := scene.tr(String(Catalog.WEAPONS.spear_heavy.name)) + scene.tr(" · %d 级") % 3
+		_check(game.phase == Combat.Phase.LOST and title.text == scene.tr("狩猎结束")
+			and boss_health.is_visible_in_tree() and ("%d/%d" % [boss.hp, boss.max_hp]) in boss_health.text
+			and weapon in summary.text, context + " loss states how close the boss was and names the actual equipped level")
+		_check(bounds.get_global_rect().encloses(summary.get_global_rect()) and bounds.get_global_rect().encloses(toggle.get_global_rect())
+			and bounds.get_global_rect().encloses(return_home.get_global_rect()), context + " result content and actions fit the court")
+		_press_joy(JOY_BUTTON_DPAD_DOWN)
+		_check(toggle.has_focus(), context + " default result focus reaches the report by directional navigation")
+		_press_joy(JOY_BUTTON_A)
+		await process_frame
+		await process_frame
+		_check(details.is_visible_in_tree() and details.has_focus() and not summary.is_visible_in_tree()
+			and bounds.get_global_rect().encloses(details.get_global_rect())
+			and bounds.get_global_rect().encloses(return_home.get_global_rect()), context + " opens the report with equivalent reachable actions")
+		_check(weapon in report.text and "17:00" in report.text and scene.tr("武器实战贡献") in report.text
+			and scene.tr(String(game.region().routes[12][0].name)) in report.text,
+			context + " report includes the actual runtime, upgrades, selected route and weapon output")
+		_press_joy(JOY_BUTTON_DPAD_DOWN)
+		await process_frame
+		_check(details.scroll_vertical > 0 and details.has_focus(), context + " scrolling with a controller reveals offscreen stats")
+		_press_joy(JOY_BUTTON_B)
+		_check(not details.is_visible_in_tree() and toggle.has_focus(), context + " controller cancel restores focus")
+		_press_key(KEY_ENTER)
+		_check(details.is_visible_in_tree(), context + " keyboard opens the report")
+		_press_key(KEY_ESCAPE)
+		_check(not details.is_visible_in_tree() and toggle.has_focus(), context + " Escape closes the report")
+		await process_frame
+		_click_control(toggle)
+		_check(details.is_visible_in_tree(), context + " mouse click opens the report")
+		var live_report := report.text
+		return_home.pressed.emit()
+		var reloaded := Progress.new()
+		reloaded.load_from(scene.profile_path)
+		journal.present(reloaded)
+		journal._show_tab(2)
+		journal._show_entry(Catalog.REGIONS.size())
+		_check(live_report in journal._details.text, context + " persisted journal shows the identical report")
+		journal.hide()
+
+	root.size = previous_size
+	scene._start_game(0, 3, 0)
+	game.wave = game.wave_count() - 1
+	game._finish(Combat.Phase.WON, &"win")
+	_check(not boss_health.is_visible_in_tree() and scene.get_node("%NextDifficulty").is_visible_in_tree(),
+		"a victory has no remaining boss health and unlocks the next difficulty")
+	return_home.pressed.emit()
 
 
 func _verify_catalog() -> void:

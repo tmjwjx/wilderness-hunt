@@ -5,6 +5,7 @@ const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
+const Report = preload("res://scripts/hunt_report.gd")
 
 var _failures := 0
 
@@ -117,7 +118,7 @@ func _run() -> void:
 		"The historical hunt lists contributions from both the active and replaced weapons.")
 	var historical: Dictionary = history.front().playtest.duplicate(true)
 	historical.weapon_output_through_wave = 1
-	_check(scene.tr("武器实战贡献 · 已记录波次") in journal._run_details(historical, "dry_valley", 2),
+	_check(scene.tr("武器实战贡献 · 已记录波次") in Report.details(historical, "dry_valley", 2),
 		"An old build's journal entry identifies missing trailing waves from its saved statistics.")
 
 	root.remove_child(scene)

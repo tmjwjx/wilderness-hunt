@@ -250,13 +250,6 @@ func _apply_result(game: Combat) -> PackedStringArray:
 	_recent.append(game.run_id)
 	if _recent.size() > TRACKED_RUNS:
 		_recent.pop_front()
-	var playtest := game.trial_summary()
-	var loadout: Array[Dictionary] = []
-	for index in range(game.weapons.size()):
-		if not game.weapons[index].is_empty():
-			loadout.append({"id": game.weapons[index], "level": game.weapon_levels[index]})
-	playtest["loadout"] = loadout
-	playtest["damage"] = game.damage_taken.duplicate()
 	_journal.append({
 		"region": Catalog.REGIONS[region].id,
 		"hunter": Catalog.HUNTERS[game.selected_hunter].id,
@@ -264,7 +257,7 @@ func _apply_result(game: Combat) -> PackedStringArray:
 		"wave": game.wave + 1,
 		"kills": game.kills,
 		"won": won,
-		"playtest": playtest,
+		"playtest": game.result_statistics(),
 	})
 	if _journal.size() > JOURNAL_RUNS:
 		_journal.pop_front()

@@ -986,7 +986,12 @@ text = "撑过兽潮"
 theme_override_fonts/font = SubResource("display")
 horizontal_alignment = 1
 
-[node name="ResultSummary" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultOverview" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 9
+
+[node name="ResultSummary" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.9059, 0.8078, 0.6431, 1.0000)
@@ -995,7 +1000,16 @@ autowrap_mode = 3
 text = ""
 horizontal_alignment = 1
 
-[node name="ResultDamage" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultBossHealth" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+autowrap_mode = 3
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.96, 0.67, 0.44, 1)
+theme_override_font_sizes/font_size = 15
+
+[node name="ResultDamage" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1004,7 +1018,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultWeaponOutput" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultWeaponOutput" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
@@ -1013,7 +1027,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultTactic" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultTactic" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
@@ -1022,7 +1036,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1031,10 +1045,27 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 0.84, 0.57, 1)
 theme_override_font_sizes/font_size = 15
 
+[node name="ResultDetails" type="ScrollContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 244)
+layout_mode = 2
+focus_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="ResultReport" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultDetails"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
+theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
+theme_override_font_sizes/font_size = 16
+
 [node name="ResultStatus" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
+autowrap_mode = 3
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 0.76, 0.58, 1)
 
@@ -1073,7 +1104,18 @@ size_flags_horizontal = 4
 custom_minimum_size = Vector2(158, 44)
 text = "返回营地"
 
-[node name="NextDifficulty" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultFollowup" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 9
+
+[node name="ResultReportToggle" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultFollowup"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(173, 40)
+text = "查看完整战报"
+
+[node name="NextDifficulty" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultFollowup"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4

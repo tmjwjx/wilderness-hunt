@@ -491,6 +491,17 @@ func trial_summary() -> Dictionary:
 	return _trial.duplicate(true)
 
 
+func result_statistics() -> Dictionary:
+	var statistics := trial_summary()
+	var loadout: Array[Dictionary] = []
+	for slot in range(weapons.size()):
+		if not weapons[slot].is_empty():
+			loadout.append({"id": weapons[slot], "level": weapon_levels[slot]})
+	statistics["loadout"] = loadout
+	statistics["damage"] = damage_taken.duplicate()
+	return statistics
+
+
 func return_to_title() -> void:
 	_checkpoint.clear()
 	_clear_field()

@@ -142,6 +142,22 @@ static func _restore_confirmation_focus(reference: WeakRef) -> void:
 		dialog.grab_focus()
 
 
+static func scroll_vertical_input(event: InputEvent, scroll: ScrollContainer) -> void:
+	var direction := 0
+	if event.is_action_pressed(&"ui_down", true):
+		direction = 1
+	elif event.is_action_pressed(&"ui_up", true):
+		direction = -1
+	if direction == 0:
+		return
+	var scrollbar := scroll.get_v_scroll_bar()
+	var old_position := scroll.scroll_vertical
+	var position := clampi(old_position + direction * 64, 0, maxi(0, ceili(scrollbar.max_value - scrollbar.page)))
+	if old_position != position:
+		scroll.scroll_vertical = position
+		scroll.accept_event()
+
+
 static func clear(container: Node) -> void:
 	for child in container.get_children():
 		container.remove_child(child)

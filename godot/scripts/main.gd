@@ -2,6 +2,7 @@ extends Control
 
 const Combat = preload("res://scripts/combat.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
+const Report = preload("res://scripts/hunt_report.gd")
 const LoadoutView = preload("res://scripts/loadout_view.gd")
 const ArenaView = preload("res://scripts/arena.gd")
 const SoundBank = preload("res://scripts/sound_bank.gd")
@@ -154,6 +155,8 @@ func _ready() -> void:
 	%EndRun.pressed.connect(_confirm_abandon)
 	%ReturnHome.pressed.connect(_return_home_after_result)
 	%NextDifficulty.pressed.connect(_challenge_next_difficulty)
+	%ResultReportToggle.pressed.connect(_toggle_result_report)
+	%ResultDetails.gui_input.connect(Ui.scroll_vertical_input.bind(%ResultDetails))
 	sound_button.toggled.connect(_set_sound_enabled)
 	add_child(_confirmation)
 	add_child(_loadout)
@@ -183,6 +186,9 @@ func _setup_battle_ui() -> void:
 	Ui.style_button(%EndRun, &"danger")
 	Ui.set_button_icon(%PauseLoadout, &"weapon")
 	Ui.set_button_icon(%NextDifficulty, &"difficulty")
+	%ResultDetails.add_theme_stylebox_override(&"focus", get_theme_stylebox(&"focus", &"Button"))
+	retry_button.focus_neighbor_bottom = retry_button.get_path_to(%ResultReportToggle)
+	%ResultDetails.focus_neighbor_bottom = %ResultDetails.get_path_to(%ResultReportToggle)
 	for action: StringName in BATTLE_ACTIONS:
 		var button := get_node(NodePath("%" + String(action))) as Button
 		Ui.set_button_icon(button, BATTLE_ACTIONS[action])
@@ -263,6 +269,10 @@ func _input(event: InputEvent) -> void:
 		_set_controller(event.device)
 	elif (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed():
 		_set_controller(-1)
+	if %ResultDetails.is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_toggle_result_report()
+		return
 	if _loadout.visible:
 		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"pause_run"):
 			get_viewport().set_input_as_handled()
@@ -868,16 +878,19 @@ func _on_phase_changed() -> void:
 			var region: Dictionary = Catalog.REGIONS[game.region_index]
 			%ResultTitle.text = tr("击败%s") % tr(String(Catalog.enemy(int(region["boss"]))["name"])) if won else tr("狩猎结束")
 			var outcome := tr("第 %d 波 · 通关") % game.wave_count() if won else tr("止步第 %d 波") % (game.wave + 1)
-			var equipment: Array[String] = []
-			for id in game.weapons:
-				if not id.is_empty():
-					equipment.append(tr(String(Catalog.WEAPONS[id]["name"])))
-			%ResultSummary.text = tr("%s · %s\n%s · 击倒 %d 只野兽\n%s") % [
-				tr(String(region["name"])), tr(HuntProgress.DIFFICULTIES[game.difficulty_index]), outcome, game.kills, "  /  ".join(equipment),
+			var stats := game.result_statistics()
+			var hunter := tr(String(Catalog.HUNTERS[game.selected_hunter].name))
+			%ResultSummary.text = tr("%s · %s · %s\n%s · 击倒 %d 只野兽\n%s") % [
+				tr(String(region.name)), tr(HuntProgress.DIFFICULTIES[game.difficulty_index]), hunter,
+				outcome, game.kills, Report.loadout_line(stats.loadout),
 			]
-			%ResultDamage.text = _damage_summary()
+			%ResultBossHealth.text = _remaining_boss_health(won)
+			%ResultBossHealth.visible = not %ResultBossHealth.text.is_empty()
+			%ResultReport.text = Report.details(stats, String(region.id), game.wave + 1)
+			_show_result_report(false)
+			%ResultDamage.text = Report.damage_line(stats.damage, 3)
 			%ResultDamage.show()
-			var output := _result_weapon_output()
+			var output := _result_weapon_output(stats)
 			%ResultWeaponOutput.text = output
 			%ResultWeaponOutput.visible = not output.is_empty()
 			var hint := _result_tactic() if not won else ""
@@ -888,15 +901,42 @@ func _on_phase_changed() -> void:
 	_sync_hud()
 
 
-func _result_weapon_output() -> String:
-	var totals := game.weapon_output()
+func _remaining_boss_health(won: bool) -> String:
+	if won or game.wave != game.wave_count() - 1:
+		return ""
+	for enemy in game.enemies:
+		if enemy.tier == "boss" and enemy.hp > 0:
+			return tr("%s · 剩余生命 %d/%d") % [tr(String(Catalog.enemy(enemy.kind).name)), enemy.hp, enemy.max_hp]
+	return ""
+
+
+func _show_result_report(show_report: bool) -> void:
+	%ResultOverview.visible = not show_report
+	%ResultSeal.visible = not show_report
+	%ResultDetails.visible = show_report
+	%ResultReportToggle.text = tr("返回结算" if show_report else "查看完整战报")
+	Ui.set_button_icon(%ResultReportToggle, &"back" if show_report else &"info")
+	if show_report:
+		%ResultDetails.scroll_vertical = 0
+		%ResultDetails.grab_focus()
+
+
+func _toggle_result_report() -> void:
+	var show_report: bool = not %ResultDetails.visible
+	_show_result_report(show_report)
+	if not show_report:
+		%ResultReportToggle.grab_focus()
+
+
+func _result_weapon_output(stats: Dictionary) -> String:
+	var totals: Dictionary = stats.get("weapon_output", {})
 	var ids := Readout.ranked_ids(totals)
 	if ids.is_empty():
 		return ""
 	var best_weapon := ids[0]
 	var name_text := tr(String(Catalog.WEAPONS[best_weapon].name))
 	var numbers := Readout.output_line(totals[best_weapon].damage, totals[best_weapon].kills)
-	if Combat.has_weapon_output_gaps(game.trial_summary(), game.wave + 1):
+	if Combat.has_weapon_output_gaps(stats, game.wave + 1):
 		return tr("已记录波次最高伤害 · %s · %s") % [name_text, numbers]
 	var first_wave := game.weapon_output_start_wave()
 	if first_wave > 1:
@@ -945,18 +985,6 @@ func _challenge_next_difficulty() -> void:
 	var next := _next_difficulty()
 	if next >= 0:
 		_confirm_start(game.selected_hunter, game.region_index, next)
-
-
-func _damage_summary() -> String:
-	if game.damage_taken.is_empty():
-		return tr("已记录受伤 0")
-	var sources := game.damage_taken.keys()
-	sources.sort_custom(func(left: int, right: int): return game.damage_taken[left] > game.damage_taken[right])
-	var parts := PackedStringArray()
-	for kind: int in sources.slice(0, 3):
-		var label := tr("裂隙喷发") if kind == -1 else tr(String(Catalog.enemy(kind).name))
-		parts.append("%s −%d" % [label, game.damage_taken[kind]])
-	return tr("主要受伤来源 · %s") % "  /  ".join(parts)
 
 
 func _sync_hud() -> void:
