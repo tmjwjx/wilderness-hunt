@@ -33,6 +33,7 @@ godot --headless --path godot --script res://tests/content_mechanics.gd
 godot --headless --path godot --script res://tests/item_mechanics.gd
 godot --headless --path godot --script res://tests/item_limits.gd
 godot --headless --path godot --script res://tests/route_caches.gd
+godot --headless --path godot --script res://tests/route_previews.gd
 godot --headless --path godot --script res://tests/enemy_counterplay.gd
 godot --headless --path godot --script res://tests/weapon_targeting.gd
 godot --headless --path godot --script res://tests/weapon_patterns.gd

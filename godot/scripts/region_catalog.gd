@@ -251,43 +251,37 @@ const FOREST_ROUTES: Dictionary[int, Array] = {
 	4: [
 		{
 			"id": "forest_path", "name": "走林径",
-			"detail": "随后两波刺尾兽增多。本次营地保证出现兽骨长矛，随后两波补给各 +2。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.SPIKETAIL, "feature_weapon": "spear", "loot_bonus": 2,
 		},
 		{
 			"id": "forest_edge", "name": "绕林缘",
-			"detail": "随后两波尖耳獾增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
 			"field_cache": {"at": Vector2(0.80, 0.70), "hint": "东南侧", "materials": 3, "heal": 0},
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.BADGER, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 	],
 	8: [
 		{
 			"id": "fallen_log", "name": "越倒木",
-			"detail": "随后两波斑纹豹增多。本次营地保证出现圆头岩槌，随后两波补给各 +1。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.LEOPARD, "feature_weapon": "hammer", "loot_bonus": 1,
 		},
 		{
 			"id": "canopy_shadow", "name": "循树冠影",
-			"detail": "随后两波树根猿增多。本次营地保证出现旧皮投索，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.ROOT_APE, "feature_weapon": "sling", "loot_bonus": 2,
 		},
 	],
 	12: [
 		{
 			"id": "forest_crossroads", "name": "守岔路",
-			"detail": "随后两波尖耳獾增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.BADGER, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 		{
 			"id": "deep_forest", "name": "钻深林",
-			"detail": "随后两波伏枝豹增多。本次营地保证出现裂口刺果，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.BRANCH_LEOPARD, "feature_weapon": "bramble", "loot_bonus": 2,
 		},
 	],
@@ -297,43 +291,37 @@ const MARSH_ROUTES: Dictionary[int, Array] = {
 	4: [
 		{
 			"id": "dry_track", "name": "沿干路",
-			"detail": "随后两波伏泥鳄增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.MUD_CROC, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 		{
 			"id": "shallows", "name": "走浅滩",
-			"detail": "随后两波泥背蛙增多。本次营地保证出现旧皮投索，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.MUD_FROG, "feature_weapon": "sling", "loot_bonus": 2,
 		},
 	],
 	8: [
 		{
 			"id": "low_water", "name": "等水退",
-			"detail": "随后两波翻泥鳄增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.TURNING_CROC, "feature_weapon": "hammer", "loot_bonus": 2,
 		},
 		{
 			"id": "high_water", "name": "趁涨水绕行",
-			"detail": "随后两波苇翎鸟增多。本次营地保证出现裂口刺果，随后两波补给各 +1。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.REED_BIRD, "feature_weapon": "bramble", "loot_bonus": 1,
 		},
 	],
 	12: [
 		{
 			"id": "reed_bend", "name": "绕芦荡",
-			"detail": "随后两波大颊蛙增多。本次营地保证出现碎石镖，随后两波补给各 +2。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.CHEEK_FROG, "feature_weapon": "dart", "loot_bonus": 2,
 		},
 		{
 			"id": "shore_point", "name": "越滩头",
-			"detail": "随后两波长蹄鹿增多。本次营地保证出现圆头岩槌，随后两波补给各 +1。",
 			"field_cache": {"at": Vector2(0.76, 0.77), "hint": "东南滩头", "materials": 3, "heal": 4},
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.LONGHOOF, "feature_weapon": "hammer", "loot_bonus": 1,
 		},
 	],
@@ -343,43 +331,37 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 	4: [
 		{
 			"id": "fissure_detour", "name": "避开裂口",
-			"detail": "随后两波岩腹羊增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.ROCK_SHEEP, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 		{
 			"id": "rock_wall", "name": "沿石壁走",
-			"detail": "随后两波熔壳蜥增多。本次营地保证出现兽骨长矛，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.LAVA_LIZARD, "feature_weapon": "spear", "loot_bonus": 2,
 		},
 	],
 	8: [
 		{
 			"id": "ash_slope", "name": "经过灰坡",
-			"detail": "随后两波赤喙鸟增多。本次营地保证出现裂口刺果，随后两波补给各 +1。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.RED_BIRD, "feature_weapon": "bramble", "loot_bonus": 1,
 		},
 		{
 			"id": "scree_gully", "name": "经砾谷",
-			"detail": "随后两波灰鬃兽增多。本次营地保证出现旧皮投索，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.ASH_MANE, "feature_weapon": "sling", "loot_bonus": 2,
 		},
 	],
 	12: [
 		{
 			"id": "cool_window", "name": "趁降温冲过",
-			"detail": "随后两波焦鬃头兽增多。本次营地保证出现碎石镖，随后两波补给各 +2。",
 			"field_cache": {"at": Vector2(0.77, 0.57), "hint": "东侧裂隙外", "materials": 4, "heal": 4},
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": Kind.CHARRED_MANE, "feature_weapon": "dart", "loot_bonus": 2,
 		},
 		{
 			"id": "hold_the_vent", "name": "守换气口",
-			"detail": "随后两波铜壳蜥增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": Kind.COPPER_LIZARD, "feature_weapon": "hammer", "loot_bonus": 2,
 		},
 	],

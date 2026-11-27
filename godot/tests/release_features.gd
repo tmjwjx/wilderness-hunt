@@ -317,7 +317,6 @@ func _verify_catalog() -> void:
 		for routes in region.routes.values():
 			for route in routes:
 				keys.append(String(route.name))
-				keys.append(String(route.detail))
 				keys.append(String(route.approach))
 	for key in keys:
 		_check(TranslationServer.translate(key) != key, "English catalog translation for " + key)

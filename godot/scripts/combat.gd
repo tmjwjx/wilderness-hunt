@@ -671,6 +671,13 @@ func _weapon_offer_cost(offer: Dictionary, replacing: bool) -> int:
 	return maxi(1, int(offer.price) - refund)
 
 
+func route_feature_quote(index: int) -> int:
+	if phase != Phase.CAMP or index < 0 or index >= route_options.size():
+		return -1
+	var id := String(route_options[index].feature_weapon)
+	return _weapon_offer_cost({"id": id, "price": _listed_price(Catalog.WEAPONS[id], false)}, weapons.count("") < SLOT_COUNT)
+
+
 func _camp_weapon_families() -> Array[String]:
 	var families: Array[String] = []
 	for offer in offers:
@@ -1092,13 +1099,17 @@ func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
 
 func _add_offer(id: String, type: String, starter_price: bool = false) -> void:
 	var spec: Dictionary = Catalog.WEAPONS[id] if type == "weapon" else Catalog.item_data(id)
-	var multiplier := 1.0 if starter_price else 1.0 + wave * CAMP_PRICE_GROWTH
-	var price := roundi(float(spec.price) * multiplier)
+	var price := _listed_price(spec, starter_price)
 	if type == "item":
 		var limit := _economy_price_limit(spec)
 		if limit > 0:
 			price = mini(price, limit)
 	offers.append({"id": id, "kind": type, "price": price, "purchased": false})
+
+
+func _listed_price(spec: Dictionary, starter_price: bool) -> int:
+	var multiplier := 1.0 if starter_price else 1.0 + wave * CAMP_PRICE_GROWTH
+	return roundi(float(spec.price) * multiplier)
 
 
 func _has_route_for(wave_index: int) -> bool:

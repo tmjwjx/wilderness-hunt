@@ -580,15 +580,26 @@ func _show_routes() -> Button:
 		preview.custom_minimum_size.y = 90.0
 		group.add_child(preview)
 		preview.show_route(game.region_index, game.wave + 1, index)
-		var briefing := tr(String(route["detail"]))
+		var kind := int(route.bonus_kind)
+		var beast := tr(String(Catalog.enemy(kind).name))
+		var briefing := tr("随后两波 · %s增多 · 每波补给 +%d") % [beast, int(route.loot_bonus)]
 		var approach := String(route.get("approach", ""))
 		if not approach.is_empty():
 			briefing += "\n" + tr(approach)
 		if "trail_stone" in game.owned_items:
-			briefing += "\n" + _route_challenge_text(int(route.bonus_kind))
+			briefing += "\n" + _route_challenge_text(kind)
 		var detail := Ui.label(group, briefing, 15, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var name_text := tr(String(Catalog.WEAPONS[route.feature_weapon].name))
+		var quote := game.route_feature_quote(index)
+		var cost := tr("本次供货 · %s · %d 材料起") % [name_text, quote]
+		var color := COPPER
+		if quote > game.materials:
+			cost += " · " + tr("还差 %d 材料") % (quote - game.materials)
+			color = Color("ffd0aa")
+		var price_label := Ui.label(group, cost, 15, color)
+		price_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var cache: Dictionary = route.get("field_cache", {})
 		if not cache.is_empty():
 			var cache_note := Ui.label(group, _field_cache_text(cache, true), 15, COPPER)

@@ -291,43 +291,37 @@ const ROUTES: Dictionary[int, Array] = {
 	4: [
 		{
 			"id": "stone_ridge", "name": "沿石脊",
-			"detail": "随后两波角背兽增多。本次营地保证出现兽骨长矛，随后两波补给各 +2。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.HORNBACK, "feature_weapon": "spear", "loot_bonus": 2,
 		},
 		{
 			"id": "grass_slope", "name": "走草坡",
-			"detail": "随后两波迅爪蜥增多。本次营地保证出现磨口石斧，随后两波补给各 +1。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": EnemyKind.RAPTOR, "feature_weapon": "axe", "loot_bonus": 1,
 		},
 	],
 	8: [
 		{
 			"id": "rock_gap", "name": "穿缺口",
-			"detail": "随后两波迅爪蜥增多。本次营地保证出现兽骨长矛，随后两波补给各 +1。",
 			"field_cache": {"at": Vector2(0.18, 0.24), "hint": "西北侧", "materials": 3, "heal": 0},
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.RAPTOR, "feature_weapon": "spear", "loot_bonus": 1,
 		},
 		{
 			"id": "sun_stone", "name": "守晒石",
-			"detail": "随后两波野猪增多。本次营地保证出现裂口刺果，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": EnemyKind.BOAR, "feature_weapon": "bramble", "loot_bonus": 2,
 		},
 	],
 	12: [
 		{
 			"id": "young_herd", "name": "追幼群",
-			"detail": "随后两波群啮鼠增多。本次营地保证出现碎石镖，随后两波补给各 +1。",
-			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "左右两侧来兽，地形左右对调。",
+			"spawn_axis": "horizontal", "terrain_layout": "mirrored", "approach": "主要从左右两侧来兽，地形左右对调。",
 			"bonus_kind": EnemyKind.MOUSE, "feature_weapon": "dart", "loot_bonus": 1,
 		},
 		{
 			"id": "armored_herd", "name": "等厚兽",
-			"detail": "随后两波双角背增多。本次营地保证出现圆头岩槌，随后两波补给各 +2。",
-			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "上下两侧来兽，地形改变朝向。",
+			"spawn_axis": "vertical", "terrain_layout": "turned", "approach": "主要从上下两侧来兽，地形改变朝向。",
 			"bonus_kind": EnemyKind.ELITE_HORNBACK, "feature_weapon": "hammer", "loot_bonus": 2,
 		},
 	],
