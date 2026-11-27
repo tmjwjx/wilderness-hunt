@@ -124,6 +124,8 @@ func _ready() -> void:
 	arena.attach(game)
 	game.phase_changed.connect(_on_phase_changed)
 	game.cue_played.connect(sound_bank.play)
+	game.hunter_attacked.connect(sound_bank.play_attack)
+	game.material_collected.connect(sound_bank.play_pickup)
 	game.checkpoint_changed.connect(_save_checkpoint)
 	game.beast_encountered.connect(progress.discover_beast)
 	home.start_requested.connect(_open_hunter_selection)

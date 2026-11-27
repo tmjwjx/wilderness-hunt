@@ -32,6 +32,7 @@ const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
 const HUNTER_CONTACT_RADIUS := 12.0
+const NEARBY_CUE_RANGE := 270.0
 const BEAST_RECOIL_TIME := 0.12
 const BEAST_STATUS_TIME := 0.64
 const BEAST_RECOIL_LIMIT := 9.0
@@ -582,6 +583,7 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 	_spend_camp_materials(cost)
 	offer.purchased = true
 	_write_checkpoint()
+	cue_played.emit(&"trade")
 	return true
 
 
@@ -690,6 +692,7 @@ func heal() -> bool:
 	heal_available = false
 	_healed_since_wave = true
 	_write_checkpoint()
+	cue_played.emit(&"heal")
 	return true
 
 
@@ -713,6 +716,7 @@ func upgrade_weapon(slot: int) -> bool:
 	weapon_levels[slot] += 1
 	_discount_used = true
 	_write_checkpoint()
+	cue_played.emit(&"upgrade")
 	return true
 
 
@@ -732,6 +736,7 @@ func sell_weapon(slot: int) -> bool:
 	weapons[slot] = ""
 	weapon_levels[slot] = 0
 	_write_checkpoint()
+	cue_played.emit(&"trade")
 	return true
 
 
@@ -763,6 +768,7 @@ func sell_resource(id: String, expected_refund: int = -1) -> bool:
 	materials += refund
 	_rebuild_stats()
 	_write_checkpoint()
+	cue_played.emit(&"trade")
 	return true
 
 
@@ -791,6 +797,7 @@ func refresh_offers() -> bool:
 	_add_random_offers(Catalog.WEAPONS, "weapon", mini(2, available))
 	_add_random_offers(Catalog.ITEMS, "item", OFFER_COUNT - offers.size())
 	_write_checkpoint()
+	cue_played.emit(&"trade")
 	return true
 
 
@@ -1914,7 +1921,6 @@ func _fire(delta: float) -> void:
 					_gap_ready = false
 		var speed_bonus := 1.2 if mode == "projectile" and _wave_elapsed < _roaming_boost_until else 1.0
 		_weapon_cooldowns[slot] = _weapon_interval(float(spec.interval), level, family, kit_haste, speed_bonus)
-		cue_played.emit(&"shot")
 
 
 func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String, slot: int = -1) -> void:
@@ -1954,8 +1960,8 @@ func _update_pending_strikes(delta: float) -> void:
 		_pending_strikes.remove_at(index)
 		var origin := strike.impact_origin if strike.mode == "aftershock" else player.position
 		_melee(strike, origin)
-		if strike.mode != "aftershock":
-			cue_played.emit(&"shot")
+		if strike.mode == "aftershock":
+			cue_played.emit(&"aftershock")
 
 
 func _melee_targets(strike: MeleeStrike, origin: Vector2) -> Array[Enemy]:
@@ -2169,6 +2175,7 @@ func _update_zones(delta: float) -> void:
 			zone.flight_left = maxf(0.0, zone.flight_left - delta)
 			if zone.flight_left > 0.0:
 				continue
+			cue_played.emit(&"bramble_land")
 		zone.left -= ground_time
 		if zone.left <= 0.0:
 			zones.remove_at(index)
@@ -2631,6 +2638,8 @@ func _start_windup(enemy: Enemy, direction: Vector2, chained: bool = false) -> v
 		cue_played.emit(&"boss_warning")
 	elif enemy.tier == "elite":
 		cue_played.emit(&"elite_warning")
+	elif enemy.attack_is_ground or player.position.distance_squared_to(enemy.position) <= NEARBY_CUE_RANGE * NEARBY_CUE_RANGE:
+		cue_played.emit(&"beast_warning")
 
 
 func _plan_elite_landing(enemy: Enemy, previous_landing: Vector2) -> void:
@@ -2854,6 +2863,8 @@ func _ground_attack(enemy: Enemy) -> void:
 	if enemy.warns_with_fissures():
 		return
 	enemy_area_struck.emit(enemy.attack_target, enemy.attack_direction.angle(), enemy.attack_range, 0.0, enemy.attack_lands)
+	if enemy.attack_target.distance_squared_to(player.position) <= NEARBY_CUE_RANGE * NEARBY_CUE_RANGE:
+		cue_played.emit(&"enemy_leap" if enemy.attack_lands else &"enemy_drop")
 	if enemy.attack_target.distance_squared_to(player.position) <= enemy.attack_range * enemy.attack_range:
 		if enemy.elite_follow_up == "short_leap":
 			enemy.charge_remaining = 0
@@ -2864,6 +2875,8 @@ func _ground_attack(enemy: Enemy) -> void:
 
 func _sweep_enemy(enemy: Enemy) -> void:
 	enemy_area_struck.emit(enemy.position, enemy.attack_direction.angle(), enemy.attack_range, enemy.attack_arc, false)
+	if player.position.distance_squared_to(enemy.position) <= NEARBY_CUE_RANGE * NEARBY_CUE_RANGE:
+		cue_played.emit(&"enemy_sweep")
 	var relative := player.position - enemy.position
 	if relative.length_squared() <= enemy.attack_range * enemy.attack_range and (relative.is_zero_approx() or relative.normalized().dot(enemy.attack_direction) >= cos(enemy.attack_arc * 0.5)):
 		_damage_player(enemy, enemy.attack_direction, false)

@@ -23,6 +23,7 @@ godot --headless --path godot --editor --import --quit
 godot --headless --path godot --script res://tests/first_hunt.gd
 godot --headless --path godot --script res://tests/world_hunt.gd
 godot --headless --path godot --script res://tests/controller_input.gd
+godot --headless --audio-driver Dummy --path godot --script res://tests/combat_audio.gd
 godot --headless --path godot --script res://tests/release_features.gd
 godot --headless --path godot --script res://tests/save_transactions.gd
 godot --headless --path godot --script res://tests/checkpoint_continuity.gd
