@@ -443,8 +443,8 @@ func _show_abilities() -> void:
 			var weapon: Dictionary = Catalog.WEAPONS[id]
 			var heading := tr(String(weapon.name)) + tr(" · %d 级") % game.weapon_levels[slot]
 			var stats := game.weapon_passive_stats(slot)
-			var damage := tr("常驻伤害 %d · 间隔 %.2f 秒") % [stats.damage, stats.interval]
-			_add_ability(heading, damage + "\n" + tr(String(weapon.description)))
+			var behavior := Readout.stats_line(stats) + "\n" + Readout.effect_line(stats)
+			_add_ability(heading, behavior + "\n" + tr(String(weapon.description)))
 	var counts := _item_counts()
 	for id in counts:
 		var item := Catalog.item_data(id)
@@ -656,9 +656,15 @@ func _preview_swap(slot: int) -> void:
 	var cost := game.weapon_purchase_cost(_replacement, slot)
 	_swap_slot.text = tr("槽位 %d · %s") % [slot + 1,
 		tr("空槽") if outgoing.is_empty() else tr(String(Catalog.WEAPONS[outgoing].name))]
-	_swap_values.text = Readout.stats_line(after) if outgoing.is_empty() else Readout.compare(game.weapon_passive_stats(slot), after, true)
-	_swap_effect.text = Readout.effect_line(after)
-	_swap_effect.visible = not _swap_effect.text.is_empty()
+	var new_effect := Readout.effect_line(after)
+	_swap_values.text = Readout.stats_line(after)
+	_swap_effect.text = new_effect
+	if not outgoing.is_empty():
+		var before := game.weapon_passive_stats(slot)
+		_swap_values.text = Readout.compare(before, after, true)
+		var old_effect := Readout.effect_line(before)
+		if old_effect != new_effect:
+			_swap_effect.text = "%s\n%s" % [tr("当前 · %s") % old_effect, tr("换入 · %s") % new_effect]
 	_swap_price.text = tr("实付 %d 材料 · 交易后余额 %d") % [cost, game.materials - cost] if cost >= 0 else ""
 
 

@@ -11,13 +11,61 @@ static func stats_line(stats: Dictionary, show_interval := true) -> String:
 
 static func effect_line(stats: Dictionary) -> String:
 	var effects := PackedStringArray()
-	if stats.has("area"):
-		effects.append(TranslationServer.translate("落点半径 %d · 每 %.2f 秒结算一次") % [roundi(stats.area), stats.tick])
-	if stats.has("targets"):
-		effects.append(TranslationServer.translate("直线最多命中 %d 个目标") % stats.targets)
-	if stats.has("shots"):
-		effects.append(TranslationServer.translate("每次投出 %d 枚") % stats.shots)
+	var mode := String(stats.mode)
+	match mode:
+		"zone":
+			effects.append(TranslationServer.translate("落点半径 %d · 持续 %.2f 秒 · 每 %.2f 秒伤害一次") % [
+				roundi(stats.area), stats.duration, stats.tick,
+			])
+			if stats.arming > 0.0:
+				effects.append(TranslationServer.translate("落地 %.2f 秒后可由野兽踩中触发") % stats.arming)
+		"projectile":
+			if stats.returning:
+				effects.append(TranslationServer.translate("折返投射 · 每程最多命中 %d 只") % stats.targets)
+			elif stats.shots > 1:
+				effects.append(TranslationServer.translate("投出 %d 枚 · 每枚最多命中 %d 只") % [stats.shots, stats.targets])
+			else:
+				effects.append(TranslationServer.translate("直线投射 · 最多命中 %d 只") % stats.targets)
+		"pierce":
+			effects.append(TranslationServer.translate("向前穿刺 · 宽 %d · 最多命中 %d 只") % [roundi(stats.width), stats.targets])
+		"strip":
+			effects.append(TranslationServer.translate("向前直线重击 · 宽 %d") % roundi(stats.width))
+		"sweep", "slam":
+			if stats.angle >= 359.999:
+				effects.append(TranslationServer.translate("命中猎人周围一圈"))
+			else:
+				effects.append(TranslationServer.translate("向前横扫 %d°") % roundi(stats.angle))
+			if stats.has("backswing"):
+				effects.append(TranslationServer.translate("前方命中且后方横扫范围内有敌时，%.2f 秒后回劈") % stats.backswing)
+			if stats.has("aftershock"):
+				effects.append(TranslationServer.translate("命中后 %.2f 秒在原地震荡 · 半径 %d") % [
+					stats.aftershock, roundi(stats.aftershock_range),
+				])
+	var priority := _target_line(stats.targeting)
+	if priority.is_empty() and mode in ["projectile", "zone"]:
+		priority = TranslationServer.translate("优先瞄准最近的野兽")
+	if not priority.is_empty():
+		effects.append(priority)
 	return " · ".join(effects)
+
+
+static func _target_line(targeting: String) -> String:
+	match targeting:
+		"spear_line":
+			return TranslationServer.translate("优先串起野兽，贴身时先刺最近的")
+		"aligned":
+			return TranslationServer.translate("优先朝成列的野兽投射")
+		"cluster":
+			return TranslationServer.translate("优先投向野兽最密集处")
+		"isolated":
+			return TranslationServer.translate("优先投向落单的野兽")
+		"tough":
+			return TranslationServer.translate("优先投向高生命上限的野兽")
+		"armored":
+			return TranslationServer.translate("优先刺向厚甲野兽")
+		"fast":
+			return TranslationServer.translate("优先投向移动最快的野兽")
+	return ""
 
 
 static func compare(before: Dictionary, after: Dictionary, include_range := false) -> String:

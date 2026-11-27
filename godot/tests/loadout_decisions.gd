@@ -3,6 +3,8 @@ extends SceneTree
 const MainScene = preload("res://main.tscn")
 const Combat = preload("res://scripts/combat.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
+const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Locale = preload("res://scripts/localization.gd")
 const Store = preload("res://scripts/run_store.gd")
 
 var failures := 0
@@ -73,6 +75,8 @@ func _verify() -> void:
 	var expected := game.weapon_preview("spear", 1, 0)
 	var actual_cost := game.weapon_purchase_cost(0, 0)
 	_check(_text_in(camp._stock, Readout.compare(previous_stats, expected, true)), "A replacement compares the selected outgoing weapon.")
+	_check(camp._swap_effect.text.contains(Readout.effect_line(previous_stats))
+		and camp._swap_effect.text.contains(Readout.effect_line(expected)), "A replacement explains both the outgoing zone and incoming line.")
 	var second_expected := game.weapon_preview("spear", 1, 1)
 	camp._slots[1].focus_entered.emit()
 	_check(_text_in(camp._stock, Readout.compare(game.weapon_passive_stats(1), second_expected, true)),
@@ -143,6 +147,7 @@ func _verify() -> void:
 	_check(picker.selected_region == 1 and picker.selected_difficulty == 0 and picker.selected_hunter == 5
 		and picker._choices[5].has_focus(), "The hunter picker highlights the newly earned hunter on the same ground.")
 
+	await _verify_weapon_labels(scene)
 	root.remove_child(scene)
 	scene.free()
 	await process_frame
@@ -152,6 +157,54 @@ func _verify() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))
 	print("Loadout decision checks: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _verify_weapon_labels(scene: Control) -> void:
+	root.size = Vector2i(720, 450)
+	var game: Combat = scene.game
+	game._enter_camp()
+	game.materials = 100
+	game.weapons.assign(["axe_twin", "hammer_ripple", "sling", "dart"])
+	game.weapon_levels.assign([1, 1, 1, 1])
+	var camp = scene.camp
+	for language in ["zh_CN", "en"]:
+		Locale.set_language(language)
+		for id in Catalog.WEAPONS:
+			var stats := game.weapon_preview(id, 1, 0)
+			var effect := Readout.effect_line(stats)
+			_check(not effect.is_empty() and not "%" in effect
+				and (language != "en" or effect.unicode_at(0) < 128), "%s has a formatted attack profile in %s." % [id, language])
+		game.offers.assign([{"id": "hammer_ripple", "kind": "weapon", "price": 17, "purchased": false},
+			{"id": "bramble_pod", "kind": "weapon", "price": 10, "purchased": false}])
+		camp.present(game)
+		await process_frame
+		await process_frame
+		for index in range(camp._offer_buttons.size()):
+			var button := camp._offer_buttons[index] as Button
+			button.grab_focus()
+			await process_frame
+			var id: String = game.offers[index].id
+			var effect := Readout.effect_line(game.weapon_preview(id, 1, game.weapons.find("")))
+			_check(_text_in(button.get_parent(), effect) and camp._stock_scroll.get_global_rect().encloses(button.get_global_rect()),
+				"%s attack profile and purchase action are reachable at the smallest window in %s." % [id, language])
+			for child in button.get_parent().get_children():
+				if child is Label:
+					_check(child.get_line_count() == child.get_visible_line_count(),
+						"%s weapon text fits its card in %s." % [id, language])
+
+		camp._buy(1)
+		camp._slots[1].grab_focus()
+		await process_frame
+		await process_frame
+		var before := game.weapon_passive_stats(1)
+		var after := game.weapon_preview("bramble_pod", 1, 1)
+		var bounds: Rect2 = camp._stock_scroll.get_global_rect()
+		_check(camp._swap_effect.text.contains(Readout.effect_line(before))
+			and camp._swap_effect.text.contains(Readout.effect_line(after))
+			and camp._swap_effect.get_visible_line_count() == camp._swap_effect.get_line_count()
+			and bounds.encloses(camp._swap_effect.get_global_rect())
+			and bounds.encloses(camp._swap_price.get_global_rect()), "Both attack profiles and the final price fit in %s." % language)
+		camp._cancel_replacement()
 
 
 func _text_in(node: Node, caption: String) -> bool:

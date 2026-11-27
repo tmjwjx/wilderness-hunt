@@ -3,6 +3,7 @@ extends SceneTree
 const Scene = preload("res://main.tscn")
 const Store = preload("res://scripts/run_store.gd")
 const Combat = preload("res://scripts/combat.gd")
+const Readout = preload("res://scripts/weapon_readout.gd")
 const DEVICE := 2
 
 var failures := 0
@@ -96,7 +97,9 @@ func _verify_camp_abilities(scene: Control) -> void:
 	var abilities := camp._abilities_text.get_parsed_text() as String
 	var interval := float(game.weapon_passive_stats(0).interval)
 	_check(camp._abilities_overlay.visible and interval < base_interval, "A opens Hunt Abilities with the equipped weapon's modified attack interval")
-	_check(abilities.contains(camp.tr("常驻伤害 %d · 间隔 %.2f 秒") % [game.weapon_passive_stats(0).damage, interval]), "weapon stats match the battle calculation")
+	var weapon := game.weapon_passive_stats(0)
+	_check(abilities.contains(Readout.stats_line(weapon)) and abilities.contains(Readout.effect_line(weapon)),
+		"weapon stats and attack shape match the battle calculation")
 	_check(abilities.contains(camp.tr("生命 %d / %d · 移速 %d · 拾取范围 %d") % [game.player.hp, game.player.max_hp, game.player.speed, game.player.pickup]), "hunter stats include purchased bonuses")
 	_check(abilities.contains(camp.tr("姜草丸已备好")), "prepared next-wave consumable appears in Hunt Abilities")
 	_click((camp._footer.get_child(-1) as Control).get_global_rect().get_center())

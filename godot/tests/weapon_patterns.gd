@@ -53,15 +53,23 @@ func _beast(hunt: Combat, offset: Vector2) -> Combat.Enemy:
 
 func _verify_spine_axes() -> void:
 	var hunt := _hunt("axe_twin")
+	var baseline := hunt.weapon_passive_stats(0)
+	hunt.owned_items.append("wrapped_hide")
+	hunt._rebuild_stats()
+	var preview := hunt.weapon_passive_stats(0)
 	var first := _beast(hunt, Vector2(62, 0))
 	var behind := _beast(hunt, Vector2(-85, 0))
-	var shifted := _beast(hunt, Vector2(-85, 74))
+	var shifted := _beast(hunt, Vector2(-85, 104))
 	hunt._fire(0.18)
 	check(first.hp < first.max_hp and behind.hp == behind.max_hp and swings.size() == 1,
 		"Spine Axes land the front cut immediately and hold the back cut.")
+	check(preview.angle > baseline.angle and not swings.is_empty()
+		and is_equal_approx(preview.angle, rad_to_deg(swings[0].width))
+		and not hunt._pending_strikes.is_empty() and is_equal_approx(preview.backswing, hunt._pending_strikes[0].left),
+		"The axe preview includes permanent angle bonuses and the actual back-cut delay.")
 	hunt._fire(0.20)
 	check(behind.hp == behind.max_hp and swings.size() == 1, "The back cut waits for its full wind-up.")
-	hunt.player.position += Vector2(0, 74)
+	hunt.player.position += Vector2(0, 104)
 	hunt._fire(0.05)
 	check(behind.hp == behind.max_hp and shifted.hp < shifted.max_hp and swings.size() == 2,
 		"The second cut uses the hunter's new position and the original opposite direction.")
@@ -100,8 +108,9 @@ func _verify_slab_maul() -> void:
 		"Slab Maul breaks frontal armor and strikes multiple bodies along its short line.")
 	check(off_axis.hp == off_axis.max_hp and behind.hp == behind.max_hp,
 		"Slab Maul leaves beasts outside the strip untouched, including inside the old wedge.")
-	check(swings.size() == 1 and swings[0].kind == "strip" and swings[0].width == 24.0,
-		"Slab Maul sends the actual hit width to the renderer.")
+	check(swings.size() == 1 and swings[0].kind == "strip" and swings[0].width == 24.0
+		and is_equal_approx(hunt.weapon_passive_stats(0).width, 2.0 * swings[0].width),
+		"Slab Maul previews the full width of the strip used by combat and the renderer.")
 
 
 func _verify_tremor_maul() -> void:
@@ -114,6 +123,10 @@ func _verify_tremor_maul() -> void:
 	var first_damage := inner.max_hp - inner.hp
 	check(first_damage > 0 and outer.hp == outer.max_hp and swings.size() == 1,
 		"Tremor Maul starts with a close hit.")
+	var preview := hunt.weapon_passive_stats(0)
+	check(is_equal_approx(preview.angle, 360.0) and not hunt._pending_strikes.is_empty()
+		and is_equal_approx(preview.aftershock, hunt._pending_strikes[0].left),
+		"Tremor Maul previews a circle and the actual aftershock delay.")
 	hunt._fire(0.20)
 	check(outer.hp == outer.max_hp and swings.size() == 1, "The aftershock is delayed.")
 	hunt.player.position += Vector2(-110, 0)
@@ -121,8 +134,9 @@ func _verify_tremor_maul() -> void:
 	var secondary_damage := outer.max_hp - outer.hp
 	check(secondary_damage > 0 and secondary_damage < first_damage and outside.hp == outside.max_hp,
 		"The wider aftershock hits lightly inside the original radius after moving away.")
-	check(swings.size() == 2 and swings[1].kind == "aftershock" and swings[1].origin == origin,
-		"The second ring starts at the original impact.")
+	check(swings.size() == 2 and swings[1].kind == "aftershock" and swings[1].origin == origin
+		and is_equal_approx(preview.aftershock_range, swings[1].radius),
+		"The second ring starts at the original impact and uses the advertised radius.")
 
 	hunt = _hunt("hammer_ripple")
 	_beast(hunt, Vector2(146, 0))
@@ -141,6 +155,9 @@ func _verify_tremor_maul() -> void:
 
 func _verify_thornfruit_flight() -> void:
 	var hunt := _hunt("bramble")
+	hunt.owned_items.append("thorn_bunch")
+	hunt._rebuild_stats()
+	var preview := hunt.weapon_passive_stats(0)
 	var target := _beast(hunt, Vector2(205, -10))
 	var inside := _beast(hunt, Vector2(232, 30))
 	var outside := _beast(hunt, Vector2(250, 90))
@@ -151,6 +168,8 @@ func _verify_thornfruit_flight() -> void:
 		return
 	var zone := hunt.zones[0]
 	var landing := target.position
+	check(is_equal_approx(preview.area, zone.radius) and is_equal_approx(preview.duration, zone.duration)
+		and is_equal_approx(preview.tick, zone.interval), "Thornfruit previews the actual ground effect including the radius bonus.")
 	hunt._update_zones(zone.flight_time * 0.5)
 	check(zone.flight_left > 0.0 and zone.left == zone.duration and target.hp == target.max_hp,
 		"An airborne fruit does not use up ground lifetime or damage beasts.")
@@ -177,6 +196,7 @@ func _verify_barb_pouch() -> void:
 	if hunt.zones.is_empty():
 		return
 	var zone := hunt.zones[0]
+	check(is_equal_approx(hunt.weapon_passive_stats(0).arming, zone.arming), "Barb Pouch previews the actual arming time.")
 	hunt._update_zones(zone.flight_time * 0.5)
 	check(is_equal_approx(zone.arming, float(Catalog.WEAPONS.bramble_pod.arm_delay)), "Barb Pouch only starts arming on landing.")
 	hunt._update_zones(zone.flight_left + 0.16)

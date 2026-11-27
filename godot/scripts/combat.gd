@@ -293,6 +293,9 @@ class MeleeStrike:
 		width = float(spec.radius)
 		push = float(spec.get("push", 18.0 if mode == "slam" else 0.0))
 
+	func is_linear() -> bool:
+		return mode == "pierce" or mode == "strip"
+
 
 class Zone:
 	var position: Vector2
@@ -1811,19 +1814,40 @@ func weapon_preview(id: String, level: int, slot: int = -1) -> Dictionary:
 	var stats := {
 		"damage": maxi(1, roundi(float(spec.damage) * _weapon_damage_scale(level, family))),
 		"interval": _weapon_interval(float(spec.interval), level, family, _kit_haste(perk, loadout), 1.0),
-		"range": float(spec.range) + _gear.amount("range", family),
+		"range": _weapon_reach(float(spec.range), family),
+		"mode": String(spec.mode),
+		"targeting": String(spec.get("targeting", "")),
 	}
+	var passes := _weapon_pierce(spec, family, perk)
 	match String(spec.mode):
 		"zone":
+			var zone := Zone.new(Vector2.ZERO, spec, stats.damage, 0.0)
 			stats.area = _zone_radius(spec, family, false)
-			stats.tick = float(spec.get("tick", 0.40))
-		"projectile", "pierce":
-			var passes := _weapon_pierce(spec, family, perk)
-			if passes > 0 or spec.mode == "pierce":
+			stats.tick = zone.interval
+			stats.duration = zone.duration
+			stats.arming = zone.arming
+		"projectile":
+			stats.targets = 1 + passes
+			stats.shots = int(spec.get("shots", 1))
+			stats.returning = bool(spec.get("returning", false))
+		_:
+			var strike := _make_melee_strike(spec, Vector2.RIGHT, stats.damage, passes, stats.range, family)
+			if strike.is_linear():
+				stats.width = strike.width * 2.0
+			else:
+				stats.angle = rad_to_deg(strike.arc)
+			if strike.mode == "pierce":
 				stats.targets = 1 + passes
-			if int(spec.get("shots", 1)) > 1:
-				stats.shots = int(spec.shots)
+			if spec.has("backswing"):
+				stats.backswing = float(spec.backswing)
+			if spec.has("aftershock"):
+				stats.aftershock = float(spec.aftershock)
+				stats.aftershock_range = _weapon_reach(float(spec.aftershock_range), family)
 	return stats
+
+
+func _weapon_reach(base: float, family: String) -> float:
+	return base + _gear.amount("range", family)
 
 
 func _weapon_pierce(spec: Dictionary, family: String, perk: String) -> int:
@@ -1865,7 +1889,7 @@ func _fire(delta: float) -> void:
 		var mode := String(spec.mode)
 		var family := Equipment.family_of(id)
 		var level := weapon_levels[slot]
-		var reach := float(spec.range) + _gear.amount("range", family)
+		var reach := _weapon_reach(float(spec.range), family)
 		var area := _zone_radius(spec, family) if mode == "zone" else 0.0
 		var targeting := String(spec.get("targeting", ""))
 		var shape_radius := area if mode == "zone" else float(spec.radius)
@@ -1937,12 +1961,17 @@ func _fire(delta: float) -> void:
 		_weapon_cooldowns[slot] = _weapon_interval(float(spec.interval), level, family, kit_haste, speed_bonus)
 
 
-func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String, slot: int = -1) -> void:
+func _make_melee_strike(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String, prepared := false) -> MeleeStrike:
 	var strike := MeleeStrike.new(spec, family, direction, power, pierce, reach)
-	strike.weapon_slot = slot
-	var trail_bonus := 0.55 if family == "axe" and _gap_ready else 0.0
+	var trail_bonus := 0.55 if family == "axe" and prepared else 0.0
 	strike.arc = minf(TAU, strike.arc + _gear.amount("angle", family) + trail_bonus)
 	strike.width += _gear.amount("area", family)
+	return strike
+
+
+func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int, reach: float, family: String, slot: int = -1) -> void:
+	var strike := _make_melee_strike(spec, direction, power, pierce, reach, family, _gap_ready)
+	strike.weapon_slot = slot
 	strike.push += _gear.amount("push", family)
 	if _hunter_perk() == "hammer_shove" and family == "hammer":
 		strike.push = maxf(16.0, strike.push * 1.5)
@@ -1957,7 +1986,7 @@ func _attack_melee(spec: Dictionary, direction: Vector2, power: int, pierce: int
 		strike.mode = "aftershock"
 		strike.left = float(spec.aftershock)
 		strike.power = maxi(1, roundi(power * 0.4))
-		strike.reach += float(spec.aftershock_range) - float(spec.range)
+		strike.reach = _weapon_reach(float(spec.aftershock_range), family)
 		strike.push = 0.0
 		strike.impact_origin = origin
 		_pending_strikes.append(strike)
@@ -1980,7 +2009,7 @@ func _update_pending_strikes(delta: float) -> void:
 
 func _melee_targets(strike: MeleeStrike, origin: Vector2) -> Array[Enemy]:
 	var direction := strike.direction
-	var linear := strike.mode == "pierce" or strike.mode == "strip"
+	var linear := strike.is_linear()
 	var reach_squared := strike.reach * strike.reach
 	var facing_limit := cos(strike.arc * 0.5)
 	var hits: Array[Enemy] = []
