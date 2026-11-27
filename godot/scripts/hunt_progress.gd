@@ -11,6 +11,7 @@ const MARSH_RECOVERIES_REQUIRED := 3
 const AXE_KILLS_REQUIRED := 60
 const FOREST_CHALLENGE_WAVE := 12
 const FISSURE_DODGES_REQUIRED := 8
+const REGIONAL_CHALLENGERS := [4, 6, 8, 10]
 const DIFFICULTIES := ["普通", "苛猎", "洪荒"]
 
 var run_count := 0
@@ -318,29 +319,46 @@ func hunter_hint(index: int) -> String:
 	return ""
 
 
-func hunt_challenge_line(game: Combat) -> String:
-	var target := int([4, 6, 8, 10][game.region_index])
+func hunt_challenge_progress(game: Combat, show_completion := false) -> String:
+	var target := int(REGIONAL_CHALLENGERS[game.region_index])
 	if hunter_available(target):
 		return ""
 	var details := ""
+	var ready := false
 	match game.region_index:
 		0:
 			details = tr("石斧击倒 %d/%d") % [mini(game.metrics.sweep_kills, AXE_KILLS_REQUIRED), AXE_KILLS_REQUIRED]
+			ready = int(game.metrics.sweep_kills) >= AXE_KILLS_REQUIRED
 		1:
 			var phase := game._resume_phase if game.phase == Combat.Phase.PAUSE else game.phase
 			var survived := game.wave + int(phase in [Combat.Phase.CAMP, Combat.Phase.COLLECT, Combat.Phase.WON])
 			details = tr("精英种类 %d/2 · 完成波次 %d/%d") % [
 				game.metrics.elite_kinds.size(), mini(survived, FOREST_CHALLENGE_WAVE), FOREST_CHALLENGE_WAVE,
 			]
+			ready = game.metrics.elite_kinds.size() >= 2 and survived >= FOREST_CHALLENGE_WAVE
 		2:
+			var recovered := _marsh_recoveries + int(game.metrics.heals_survived)
 			details = tr("存活补给 %d/%d · 本局新增 %d") % [
-				mini(_marsh_recoveries + game.metrics.heals_survived, MARSH_RECOVERIES_REQUIRED),
+				mini(recovered, MARSH_RECOVERIES_REQUIRED),
 				MARSH_RECOVERIES_REQUIRED, game.metrics.heals_survived,
 			]
+			ready = recovered >= MARSH_RECOVERIES_REQUIRED
 		3:
 			details = tr("躲避裂隙 %d/%d · 同局通关") % [
 				mini(game.metrics.fissures_avoided, FISSURE_DODGES_REQUIRED), FISSURE_DODGES_REQUIRED,
 			]
+			if show_completion and int(game.metrics.fissures_avoided) >= FISSURE_DODGES_REQUIRED:
+				details = tr("已达到躲避次数，本局通关后解锁。")
+	if show_completion and ready:
+		details += "\n" + tr("已达到挑战条件，本局结算后解锁。")
+	return details
+
+
+func hunt_challenge_line(game: Combat) -> String:
+	var details := hunt_challenge_progress(game, true)
+	if details.is_empty():
+		return ""
+	var target := int(REGIONAL_CHALLENGERS[game.region_index])
 	return tr("猎人挑战 · %s · %s") % [tr(String(Catalog.HUNTERS[target].name)), details]
 
 

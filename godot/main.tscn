@@ -1335,10 +1335,14 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="AutoFire" type="Label" parent="Shell/Stack/Footer"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
 theme_override_font_sizes/font_size = 13
 text = "武器自动出手 · 经过即可拾取材料"
+size_flags_horizontal = 3
+horizontal_alignment = 2
+text_overrun_behavior = 3
 
 
 [node name="Home" parent="." instance=ExtResource("home")]

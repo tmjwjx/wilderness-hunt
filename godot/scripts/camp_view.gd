@@ -3,6 +3,7 @@ extends ColorRect
 const Combat = preload("res://scripts/combat.gd")
 const GroundPreview = preload("res://scripts/ground_preview.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
 const MUTED := Color("d7bda1")
@@ -16,6 +17,7 @@ const OFFER_COLUMNS := 2
 signal exit_requested
 
 var game: Combat
+var _hunt_progress: HuntProgress
 var _replacement := -1
 var _message := ""
 var _heading: Label
@@ -186,8 +188,9 @@ static func _weapon_icon(id: String) -> StringName:
 	return &"weapon" if id.is_empty() else StringName(Catalog.WEAPONS[id].get("family", id))
 
 
-func present(model: Combat) -> void:
+func present(model: Combat, profile: HuntProgress = null) -> void:
 	game = model
+	_hunt_progress = profile
 	_replacement = -1
 	_overlay_return = null
 	_abilities_overlay.hide()
@@ -427,6 +430,10 @@ func _show_abilities() -> void:
 	var player := game.player
 	_abilities_text.clear()
 	_overlay_title.text = tr("本局能力")
+	if _hunt_progress != null:
+		var challenge := _hunt_progress.hunt_challenge_line(game)
+		if not challenge.is_empty():
+			_abilities_text.add_text(challenge + "\n\n")
 	_add_ability(tr(String(hunter.name)), tr("被动 · %s") % tr(String(hunter.description)))
 	var attributes := tr("生命 %d / %d · 移速 %d · 拾取范围 %d") % [player.hp, player.max_hp, player.speed, player.pickup]
 	_add_ability(tr("猎人属性"), attributes)

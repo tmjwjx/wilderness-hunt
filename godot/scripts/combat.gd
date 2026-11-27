@@ -3,6 +3,7 @@ extends RefCounted
 signal phase_changed
 signal checkpoint_changed
 signal beast_encountered(id: String)
+signal hunt_challenge_changed
 signal cue_played(cue: StringName)
 signal impact(at: Vector2, kind: int, burst: bool)
 signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String)
@@ -1237,6 +1238,7 @@ func _update_fissure(hazard: Dictionary, clock: float, warning_at: float, starts
 	elif was_active and not hazard.active:
 		if hazard.inside_when_warned and not hazard.touched:
 			metrics.fissures_avoided += 1
+			hunt_challenge_changed.emit()
 			if _hunter_perk() == "hazard_burst":
 				_hazard_ready = true
 		hazard.touched = false
@@ -2020,6 +2022,8 @@ func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
 			enemy.fracture_until = _wave_elapsed + ARMOR_FRACTURE_TIME
 		if family == "axe" and enemy.hp == 0:
 			metrics.sweep_kills += 1
+			if region_index == 0:
+				hunt_challenge_changed.emit()
 			if perk == "cleave_guard":
 				_record_cleave_guard()
 		if strike.push > 0.0 and enemy.tier != "boss" and not enemy.lane_is_locked():
@@ -2256,6 +2260,8 @@ func _remove_defeated() -> void:
 			var amount := 3 if enemy.tier == "elite" else 1
 			if enemy.tier == "elite" and not metrics.elite_kinds.has(enemy.kind):
 				metrics.elite_kinds.append(enemy.kind)
+				if region_index == 1:
+					hunt_challenge_changed.emit()
 			drops.append(Drop.new(enemy.position, amount))
 		if enemy.group_slot >= 0:
 			_leave_ordinary_group(enemy)

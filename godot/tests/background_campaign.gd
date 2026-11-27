@@ -51,7 +51,7 @@ func _run() -> void:
 		_fail("Unable to write isolated preferences.")
 		return
 	await _reopen_scene()
-	if _scene.arena._atlas == null or _scene.progress.run_count != 0:
+	if _scene.arena._atlas == null or _scene.progress.run_count != 0 or _scene.progress.unlocked_hunter_count() != Progress.STARTING_HUNTERS:
 		_fail("Expected an imported atlas and a fresh player profile.")
 		return
 	_event("background", {
@@ -78,6 +78,7 @@ func _run() -> void:
 		"restored_camps": _restored_camps, "hard_unlocked": checks.hard_unlocked,
 		"primal_unlocked": checks.primal_unlocked, "difficulty_actions": _difficulty_actions,
 		"checkpoint_cleared": _checkpoint_gone(),
+		"hunters_unlocked": checks.hunters_unlocked,
 	})
 	_clear_input()
 	quit(0 if passed else 1)
@@ -91,12 +92,38 @@ func _verify_restart(folder: String) -> void:
 	var checks := _profile_checks()
 	var resume := _scene.home.get_node("%Continue") as Button
 	checks.passed = checks.complete and _scene.game.phase == Combat.Phase.TITLE and not resume.is_visible_in_tree()
+	if checks.passed and _full_campaign:
+		checks.roster_started = await _verify_earned_hunters()
+		checks.passed = checks.roster_started.size() == Catalog.HUNTERS.size() - Progress.STARTING_HUNTERS +			and _profile_checks().complete
 	var report := FileAccess.open(folder.path_join("profile-restart.json"), FileAccess.WRITE)
 	if report == null or not report.store_string(JSON.stringify(checks)):
 		_fail("Unable to write the cold restart results.")
 		return
 	report.close()
 	quit(0 if checks.passed else 1)
+
+
+func _verify_earned_hunters() -> Array[String]:
+	var started: Array[String] = []
+	for index in range(Progress.STARTING_HUNTERS, Catalog.HUNTERS.size()):
+		_scene.home.get_node("%Start").pressed.emit()
+		var picker = _scene.hunter_select
+		picker._choices[index].pressed.emit()
+		if not picker._start.is_visible_in_tree() or picker._start.disabled:
+			break
+		picker._start.pressed.emit()
+		var game: Combat = _scene.game
+		if game.phase != Combat.Phase.PLAY or game.selected_hunter != index or not _checkpoint_matches():
+			break
+		game.toggle_pause()
+		_scene.get_node("%EndRun").pressed.emit()
+		await process_frame
+		_scene._confirmation.get_ok_button().pressed.emit()
+		await process_frame
+		if game.phase != Combat.Phase.TITLE or not _checkpoint_gone():
+			break
+		started.append(String(Catalog.HUNTERS[index].id))
+	return started
 
 
 func _profile_checks() -> Dictionary:
@@ -116,11 +143,14 @@ func _profile_checks() -> Dictionary:
 	for entry in history:
 		if not entry.get("playtest", {}).get("weapon_output", {}).is_empty():
 			recorded += 1
+	var hunters_unlocked: int = profile.unlocked_hunter_count()
 	return {
 		"complete": profile.run_count == expected and profile.clear_count == expected and cleared_combinations == expected
-			and history.size() == expected and recorded == expected and _checkpoint_gone(),
+			and history.size() == expected and recorded == expected and _checkpoint_gone()
+			and (not _full_campaign or hunters_unlocked == Catalog.HUNTERS.size()),
 		"attempts": profile.run_count, "clears": profile.clear_count, "tracked_hunts": recorded,
 		"cleared_combinations": cleared_combinations, "hard_unlocked": hard_unlocked, "primal_unlocked": primal_unlocked,
+		"hunters_unlocked": hunters_unlocked,
 	}
 
 
@@ -141,6 +171,10 @@ func _reopen_scene() -> void:
 
 func _hunt(region: int, difficulty: int) -> bool:
 	var game: Combat = _scene.game
+	var locked := PackedInt32Array()
+	for index in range(Progress.STARTING_HUNTERS, Catalog.HUNTERS.size()):
+		if not _scene.progress.hunter_available(index):
+			locked.append(index)
 	var hunter := int([1, 2, 1, 2][region]) if _full_campaign else 0
 	var seed_number := FIRST_SEED + region if not _full_campaign else 97601 + region
 	if difficulty == 2 and region == 1:
@@ -216,11 +250,16 @@ func _hunt(region: int, difficulty: int) -> bool:
 		game.phase == Combat.Phase.WON and camps == game.wave_count() - 1 and routes.size() == 3
 		and resumed and _checkpoint_gone() and not game.weapon_output().is_empty()
 	)
+	var rewards := PackedStringArray()
+	for index in locked:
+		if _scene.progress.hunter_available(index):
+			rewards.append(String(Catalog.HUNTERS[index].id))
 	_event("result", {
 		"region": region_id, "difficulty": difficulty, "hunter": hunter, "seed": seed_number,
 		"complete": complete, "wave": game.wave + 1, "camps": camps,
 		"phase": game.phase, "simulated_seconds": snappedf(ticks * DT, 0.01), "routes": Array(routes),
 		"purchases": shopping, "weapon_output": game.weapon_output(), "hp": game.player.hp,
+		"unlocked_hunters": rewards, "challenge_metrics": game.metrics,
 	})
 	return complete
 
@@ -275,8 +314,9 @@ func _clear_input() -> void:
 func _event(kind: String, fields: Dictionary) -> void:
 	fields["event"] = kind
 	var line := JSON.stringify(fields)
-	_report.store_line(line)
-	_report.flush()
+	if _report != null:
+		_report.store_line(line)
+		_report.flush()
 	print(kind.to_upper(), " ", line)
 
 

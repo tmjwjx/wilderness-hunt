@@ -123,6 +123,7 @@ func _ready() -> void:
 		_set_controller(controllers[0])
 	arena.attach(game)
 	game.phase_changed.connect(_on_phase_changed)
+	game.hunt_challenge_changed.connect(_sync_challenge_hint)
 	game.cue_played.connect(sound_bank.play)
 	game.hunter_attacked.connect(sound_bank.play_attack)
 	game.material_collected.connect(sound_bank.play_pickup)
@@ -288,6 +289,15 @@ func _sync_input_hints() -> void:
 	var using_controller := _controller >= 0
 	home.set_controller_hints(using_controller)
 	%Controls.text = tr("左摇杆 / 方向键  移动      菜单键  暂停" if using_controller else "WASD / 方向键  移动      Esc  暂停")
+
+
+func _sync_challenge_hint() -> void:
+	var detail := ""
+	if game.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]:
+		detail = progress.hunt_challenge_progress(game)
+	var message := tr("武器自动出手 · 经过即可拾取材料") if detail.is_empty() else tr("挑战进度 · %s") % detail
+	if %AutoFire.text != message:
+		%AutoFire.text = message
 
 
 func _on_controller_connection(device: int, connected: bool) -> void:
@@ -784,6 +794,7 @@ func _set_language(code: String) -> void:
 	Localization.set_language(_language)
 	_sync_preferences()
 	_sync_input_hints()
+	_sync_challenge_hint()
 	_sync_hud()
 	_save_preferences()
 
@@ -846,7 +857,7 @@ func _on_phase_changed() -> void:
 			%PauseStatus.visible = not _checkpoint_error.is_empty()
 			resume_button.grab_focus()
 		Combat.Phase.CAMP:
-			camp.present(game)
+			camp.present(game, progress)
 		Combat.Phase.WON, Combat.Phase.LOST:
 			var won := phase == Combat.Phase.WON
 			%ResultSeal.texture = Ui.icon(&"trophy" if won else &"shield")
@@ -873,6 +884,7 @@ func _on_phase_changed() -> void:
 			%ResultTactic.text = hint
 			%ResultTactic.visible = not hint.is_empty()
 			retry_button.grab_focus()
+	_sync_challenge_hint()
 	_sync_hud()
 
 

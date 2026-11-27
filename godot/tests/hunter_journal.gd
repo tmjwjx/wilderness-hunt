@@ -38,11 +38,31 @@ func _verify() -> void:
 	await _verify_journal(scene.home, scene.progress, 0, false)
 	scene._tutorial_seen = true
 	scene._start_game(0, 0, 0)
+	var footer := scene.get_node("%AutoFire") as Label
+	var game: Combat = scene.game
+	game.weapons[0] = "axe"
+	game._spawn_enemy(game.player.position + Vector2(60, 0), Combat.EnemyKind.BOAR)
+	game._fire(0.2)
+	_check(game.metrics.sweep_kills == 1 and tr("石斧击倒 %d/%d") % [1, Progress.AXE_KILLS_REQUIRED] in footer.text,
+		"A real axe defeat updates the active challenge without pausing.")
 	scene.game.metrics.sweep_kills = 10
 	scene.game.toggle_pause()
 	var challenge := scene.get_node("%PauseChallenge") as Label
 	_check(challenge.is_visible_in_tree() and tr("石斧击倒 %d/%d") % [10, Progress.AXE_KILLS_REQUIRED] in challenge.text,
 		"Pausing shows the actual current hunter challenge tally.")
+	scene.game.toggle_pause()
+	scene.game.metrics.sweep_kills = Progress.AXE_KILLS_REQUIRED
+	scene.game._enter_camp()
+	scene.camp._abilities_button.pressed.emit()
+	var abilities: String = scene.camp._abilities_text.get_parsed_text()
+	_check(tr("已达到挑战条件，本局结算后解锁。") in abilities and not scene.progress.hunter_available(4),
+		"Camp states that a completed threshold still waits for the result.")
+	scene.camp._abilities_close.pressed.emit()
+	var volcano := Combat.new()
+	volcano.start(0, 3)
+	volcano.metrics.fissures_avoided = Progress.FISSURE_DODGES_REQUIRED
+	_check(tr("已达到躲避次数，本局通关后解锁。") in scene.progress.hunt_challenge_line(volcano),
+		"The volcano challenge still requires a victory after the dodge target.")
 	scene.game.return_to_title()
 
 	var first := _recoveries_in_one_hunt(2)

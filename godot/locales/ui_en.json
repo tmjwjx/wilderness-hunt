@@ -334,6 +334,9 @@
   "存活补给 %d/%d · 本局新增 %d": "Recoveries %d/%d · %d from this hunt",
   "躲避裂隙 %d/%d · 同局通关": "Fissures dodged %d/%d · Clear this hunt",
   "猎人挑战 · %s · %s": "Hunter challenge · %s · %s",
+  "挑战进度 · %s": "Challenge · %s",
+  "已达到挑战条件，本局结算后解锁。": "Challenge met. This hunter unlocks when the hunt ends.",
+  "已达到躲避次数，本局通关后解锁。": "Dodge goal met. Clear this hunt to unlock the hunter.",
   "在旱谷单局用石斧击倒 %d 只野兽": "Defeat %d beasts with axes in one Dry Valley hunt.",
   "在密林同一局击倒两种精英，并完成第 %d 波": "Defeat both elite types and clear Wave %d in the same Forest hunt.",
   "在火山单局躲开 %d 次裂隙喷发并通关": "Dodge %d fissure eruptions and clear the same Volcano hunt."
