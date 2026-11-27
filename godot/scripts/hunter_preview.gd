@@ -4,6 +4,7 @@ const CYCLE := 3.2
 const STRIKE_AT := 2.1
 
 var hunter_index := 0
+var _weapon_id := &"sling"
 var _weapon_family := &"sling"
 var _pose := HunterPose.new()
 var _clock := 0.0
@@ -25,6 +26,7 @@ func present_hunter(index: int, animated: bool = false) -> void:
 	hunter_index = index
 	_animated = animated
 	var id := String(Catalog.HUNTERS[index].weapon)
+	_weapon_id = StringName(id)
 	_weapon_family = StringName(Catalog.WEAPONS[id].get("family", id))
 	set_process(animated)
 	queue_redraw()
@@ -61,4 +63,4 @@ func _draw() -> void:
 	var stride_progress := clampf((_clock - 0.44) / 1.32, 0.0, 1.0)
 	var travel := sin(stride_progress * TAU) * minf(size.x * 0.08, 24.0) if _animated else 0.0
 	var factor := minf(size.x / 131.0, size.y / (110.0 if _animated else 102.0))
-	paint_hunter(center + Vector2(travel, size.y * 0.013), hunter_index, _weapon_family, _pose, factor)
+	paint_hunter(center + Vector2(travel, size.y * 0.013), hunter_index, _weapon_id, _pose, factor)

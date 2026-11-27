@@ -5,6 +5,8 @@ const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Regions = preload("res://scripts/region_catalog.gd")
 const HunterArt = preload("res://scripts/hunter_art.gd")
+const WeaponArt = preload("res://scripts/weapon_art.gd")
+const Preview = preload("res://scripts/hunter_preview.gd")
 const STEP := 1.0 / 60.0
 
 var _failures := 0
@@ -41,6 +43,7 @@ func _initialize() -> void:
 
 func _verify() -> void:
 	_verify_profiles_and_atlas()
+	_verify_weapon_variants()
 	_verify_motion()
 	_verify_pickup_and_beast_motion()
 	_verify_combat_actions()
@@ -93,6 +96,49 @@ func _verify_profiles_and_atlas() -> void:
 		for other in silhouettes:
 			_check(alpha != other, "Every hunter's outline has its own shape.")
 		silhouettes.append(alpha)
+
+
+func _verify_weapon_variants() -> void:
+	var sheet := load(WeaponArt.SHEET_PATH) as Texture2D
+	var image := sheet.get_image() if sheet != null else null
+	_check(image != null and not image.is_empty(), "The imported equipment texture is available.")
+	if image == null or image.is_empty():
+		return
+	var silhouettes: Array[PackedByteArray] = []
+	for id: String in Catalog.WEAPONS:
+		var frame := WeaponArt.frame(StringName(id))
+		if not Catalog.WEAPONS[id].has("family"):
+			_check(not frame.has_area(), "The base weapons still use their existing artwork.")
+			continue
+		var image_rect := Rect2i(Vector2i.ZERO, image.get_size())
+		_check(frame.has_area() and image_rect.encloses(frame), "The equipment ID has a real texture frame: " + id)
+		if not frame.has_area() or not image_rect.encloses(frame):
+			continue
+		var sprite := image.get_region(frame)
+		var used := sprite.get_used_rect()
+		_check(used.has_area() and Rect2i(Vector2i.ONE, frame.size - Vector2i(2, 2)).encloses(used),
+			"The weapon fits its frame with transparent spacing: " + id)
+		sprite.convert(Image.FORMAT_RGBA8)
+		var bytes := sprite.get_data()
+		var alpha := PackedByteArray()
+		alpha.resize(bytes.size() / 4)
+		for pixel in range(alpha.size()):
+			alpha[pixel] = int(bytes[pixel * 4 + 3] > 120)
+		_check(alpha not in silhouettes, "Equipment variants have distinct silhouettes: " + id)
+		silhouettes.append(alpha)
+	_check(silhouettes.size() == 18, "All eighteen derived weapons have artwork.")
+
+	var arena := _new_arena("sling")
+	var preview := Preview.new()
+	root.add_child(preview)
+	for hunter in range(Catalog.HUNTERS.size()):
+		arena.game.start(hunter)
+		preview.present_hunter(hunter)
+		var starter := StringName(Catalog.HUNTERS[hunter].weapon)
+		_check(arena._hunter_idle_weapon() == starter and preview._weapon_id == starter,
+			"The roster and held slot both use the same complete weapon ID.")
+	preview.free()
+	arena.free()
 
 
 func _atlas_frame(image: Image, cell: int, frame: Vector2) -> Image:

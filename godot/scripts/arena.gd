@@ -4,6 +4,7 @@ const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const HunterArt = preload("res://scripts/hunter_art.gd")
 const HunterPose = preload("res://scripts/hunter_pose.gd")
+const WeaponArt = preload("res://scripts/weapon_art.gd")
 const HEIGHT := 620.0
 const OUTLINE := Color("38251c")
 const SHADOW := Color("794f3583")
@@ -1044,7 +1045,7 @@ func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose:
 	var recoil := pose.hurt_amount()
 	var damaged := recoil > 0.28
 	var aim := Vector2(pose.attack_aim.x * facing, pose.attack_aim.y)
-	var weapon := pose.attack_family if attack > 0.0 else idle_weapon
+	var family := pose.attack_family if attack > 0.0 else StringName(Catalog.WEAPONS.get(String(idle_weapon), {}).get("family", idle_weapon))
 	var bulk := float(profile.width)
 	_place(at, factor, facing < 0.0)
 	_oval(Vector2(0, 19), Vector2(21, 6.5), SHADOW)
@@ -1057,7 +1058,7 @@ func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose:
 		HunterArt.paint(self, hunter_index, damaged)
 	else:
 		_draw_sprite(hunter_cell(hunter_index, damaged), HUNTER_FRAME)
-	_draw_hunter_weapon(weapon, aim, attack, bulk, skin.lerp(Color("ffd6a2"), recoil * 0.52), cloth)
+	_draw_hunter_weapon(family, idle_weapon, aim, attack, bulk, skin.lerp(Color("ffd6a2"), recoil * 0.52), cloth)
 
 
 func _hunter_torso_transform(at: Vector2, pose: HunterPose, facing: float, attack: float, factor: float) -> Transform2D:
@@ -1074,10 +1075,7 @@ func _starter_held(slot: int) -> bool:
 
 
 func _hunter_idle_weapon() -> StringName:
-	if not _starter_held(0):
-		return &""
-	var id := game.weapons[0]
-	return StringName(Catalog.WEAPONS[id].get("family", id))
+	return StringName(game.weapons[0]) if _starter_held(0) else &""
 
 
 func _floating_weapon_offset(slot: int) -> Vector2:
@@ -1105,10 +1103,16 @@ func _draw_floating_weapons(at: Vector2) -> void:
 		var family := StringName(Catalog.WEAPONS[id].get("family", id))
 		var size_factor := 1.12 if family in [&"sling", &"dart"] else 0.92
 		_place(at + offset, size_factor + recoil * 0.07, facing < 0.0, angle)
-		if _atlas == null:
-			_draw_held_weapon(family)
-		else:
-			_draw_atlas_region(weapon_atlas_center(family), WEAPON_FRAME)
+		_draw_equipped_weapon(StringName(id), family)
+
+
+func _draw_equipped_weapon(id: StringName, family: StringName) -> void:
+	if WeaponArt.paint(self, id):
+		return
+	if _atlas == null:
+		_draw_held_weapon(family)
+	else:
+		_draw_atlas_region(weapon_atlas_center(family), WEAPON_FRAME)
 
 
 func _draw_hunter_boot(hip: Vector2, stride: Vector2, leather: Color, skin: Color) -> void:
@@ -1127,7 +1131,7 @@ func _bramble_release(rest: Vector2, aim: Vector2) -> Vector2:
 	return rest + aim * 12.0 + Vector2(1, -7)
 
 
-func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: float, skin: Color, cloth: Color) -> void:
+func _draw_hunter_weapon(weapon: StringName, id: StringName, aim: Vector2, attack: float, bulk: float, skin: Color, cloth: Color) -> void:
 	var shoulder := Vector2(bulk * 0.65, 1.0)
 	var rest := _weapon_rest(bulk)
 	var idle_angle := -0.36
@@ -1163,13 +1167,9 @@ func _draw_hunter_weapon(weapon: StringName, aim: Vector2, attack: float, bulk: 
 	draw_line(shoulder, shoulder.lerp(hand, 0.44), cloth.lightened(0.12), 4.2, true)
 	var weapon_transform := _sprite * Transform2D(rotation, hand)
 	if weapon != &"" and (game == null or weapon != &"bramble" or attack <= 0.0):
-		if _atlas == null:
-			draw_set_transform_matrix(weapon_transform)
-			_draw_held_weapon(weapon)
-		else:
-			var throw_stretch := 1.0 + attack * (0.22 if weapon == &"sling" or weapon == &"bramble" else 0.0)
-			draw_set_transform_matrix(weapon_transform * Transform2D(Vector2(throw_stretch, 0.0), Vector2.DOWN, Vector2.ZERO))
-			_draw_atlas_region(weapon_atlas_center(weapon), WEAPON_FRAME)
+		var throw_stretch := 1.0 + attack * (0.22 if weapon == &"sling" or weapon == &"bramble" else 0.0)
+		draw_set_transform_matrix(weapon_transform * Transform2D(Vector2(throw_stretch, 0.0), Vector2.DOWN, Vector2.ZERO))
+		_draw_equipped_weapon(id, weapon)
 	draw_set_transform_matrix(weapon_transform)
 	draw_circle(Vector2.ZERO, 4.0, OUTLINE, true, -1.0, true)
 	draw_circle(Vector2.ZERO, 2.7, skin, true, -1.0, true)
