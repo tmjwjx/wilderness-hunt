@@ -13,6 +13,7 @@ import zipfile
 
 
 PLATFORMS = {"darwin": "macOS", "win32": "Windows"}
+MACOS_ARCHITECTURES = ("arm64", "x86_64")
 
 
 def sha256(path):
@@ -23,7 +24,7 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def verify_launch(executable, version):
+def verify_launch(executable, version, *, macos_arch=None):
     """Launch the actual export template with an isolated fresh profile."""
     platform = PLATFORMS[sys.platform]
     with TemporaryDirectory(prefix="wilderness-launch-") as directory:
@@ -35,6 +36,8 @@ def verify_launch(executable, version):
             str(executable.resolve()), "--headless", "--audio-driver", "Dummy",
             "--log-file", str(log), "--", "--verify-launch", profile.as_posix(),
         ]
+        if macos_arch:
+            command = ["/usr/bin/arch", f"-{macos_arch}", *command]
         completed = subprocess.run(
             command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", timeout=30,
@@ -48,6 +51,8 @@ def verify_launch(executable, version):
         expected = {"ok": True, "version": version, "platform": platform, "display": "headless"}
         if report != expected:
             raise RuntimeError(f"Unexpected response from the exported executable: {report!r}")
+        if macos_arch:
+            report["architecture"] = macos_arch
         return report
 
 
@@ -63,7 +68,9 @@ def release_member(folder, name):
     return folder / path
 
 
-def verify_macos_bundle(bundle, fields, version):
+def verify_macos_bundle(bundle, fields, version, *, macos_arch=None):
+    if macos_arch and macos_arch not in fields["architectures"]:
+        raise RuntimeError(f"The manifest does not contain a {macos_arch} executable.")
     contents = bundle / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
         info = plistlib.load(stream)
@@ -76,28 +83,30 @@ def verify_macos_bundle(bundle, fields, version):
     verify_hash(pack, fields["pack_sha256"])
     verify_hash(binary, fields["executable_sha256"])
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)], check=True)
-    return verify_launch(binary, version)
+    return verify_launch(binary, version, macos_arch=macos_arch)
 
 
-def verify_macos_archive(archive, fields, version):
+def verify_macos_archive(archive, fields, version, *, macos_arch=None):
     verify_hash(archive, fields["archive_sha256"])
     with TemporaryDirectory(prefix="wilderness-macos-") as directory:
         subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), directory], check=True)
         bundle = release_member(Path(directory), fields["app"])
-        return verify_macos_bundle(bundle, fields, version)
+        return verify_macos_bundle(bundle, fields, version, macos_arch=macos_arch)
 
 
-def verify_manifest(path):
+def verify_manifest(path, *, macos_arch=None):
     manifest = json.loads(path.read_text(encoding="utf-8"))
     version = manifest["version"]
     if sys.platform == "darwin":
         fields = manifest["macos"]
         if "archive" in fields:
             archive = release_member(path.parent, fields["archive"])
-            return verify_macos_archive(archive, fields, version)
+            return verify_macos_archive(archive, fields, version, macos_arch=macos_arch)
         bundle = release_member(path.parent, fields["app"])
-        return verify_macos_bundle(bundle, fields, version)
+        return verify_macos_bundle(bundle, fields, version, macos_arch=macos_arch)
 
+    if macos_arch:
+        raise ValueError("A macOS architecture can only be selected on macOS.")
     fields = manifest["windows"]
     archive = release_member(path.parent, fields["archive"])
     verify_hash(archive, fields["archive_sha256"])
@@ -113,11 +122,12 @@ def verify_manifest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="Release manifest next to the downloaded package")
+    parser.add_argument("--macos-arch", choices=MACOS_ARCHITECTURES, help="Select a specific slice from the macOS executable")
     args = parser.parse_args()
     if sys.platform not in PLATFORMS:
         parser.error("The packaged launch check runs on macOS or Windows.")
     try:
-        report = verify_manifest(args.manifest.expanduser().resolve())
+        report = verify_manifest(args.manifest.expanduser().resolve(), macos_arch=args.macos_arch)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
         parser.exit(1, f"Launch verification failed: {error}\n")
     print(json.dumps(report, ensure_ascii=False))

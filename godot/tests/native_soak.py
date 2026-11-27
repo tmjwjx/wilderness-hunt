@@ -76,10 +76,13 @@ def main():
     mode.add_argument("--background", action="store_true", help="Play all four maps headlessly at fixed simulation steps (default)")
     mode.add_argument("--window", action="store_true", help="Open the game window for the real-time native soak")
     parser.add_argument("--all-difficulties", action="store_true", help="Extend the background run through all difficulty unlocks")
+    parser.add_argument("--macos-arch", choices=("arm64", "x86_64"), help="Run Godot using a specific macOS architecture")
     parser.add_argument("--output", type=Path, help="Parent for a new isolated report directory (defaults to the OS temp directory)")
     parser.add_argument("--timeout-minutes", type=int, default=90, help="Native process deadline (default 90 minutes)")
     config = parser.parse_args()
     background = not (config.probe or config.window)
+    if config.macos_arch and sys.platform != "darwin":
+        parser.error("--macos-arch requires macOS.")
     if config.all_difficulties and not background:
         parser.error("--all-difficulties requires a background campaign")
     if config.timeout_minutes < 1:
@@ -93,6 +96,8 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="wilderness-soak-", dir=output)).resolve()
     command = [str(engine)]
+    if config.macos_arch:
+        command = ["/usr/bin/arch", f"-{config.macos_arch}", *command]
     if not config.window:
         command.extend(["--headless", "--audio-driver", "Dummy"])
     command.extend(["--main-pack", str(pack)] if pack else ["--path", str(scripts.parent)])
@@ -114,6 +119,8 @@ def main():
         "all_difficulties": config.all_difficulties,
         "window": config.window,
     }
+    if config.macos_arch:
+        manifest["macos_arch"] = config.macos_arch
     (scratch / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Report directory: {scratch}", flush=True)
     started = time.monotonic()

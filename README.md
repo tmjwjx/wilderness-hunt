@@ -2,7 +2,7 @@
 
 原始洪荒题材的单人俯视角生存游戏，使用 Godot 4.7 和 GDScript。
 
-- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.23 Mac 候选包验收记录](docs/洪荒猎场-0.9.23验收记录.md)
+- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.24 Mac 验收记录](docs/洪荒猎场-0.9.24验收记录.md)
 - 开发时用 Godot 打开 [godot/project.godot](godot/project.godot)，按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
 - [0.8.0 验收记录](docs/洪荒猎场-0.8.0验收记录.md)记录四猎场开放、实时猎人名册与局内动作。
@@ -77,6 +77,8 @@ Mac 上可以按 `⌘W` 关闭游戏窗口。营地会保存当前进度。战�
 构建清单记录 Mac 导出程序的独立启动证明，以及两个游戏载荷在 Mac 上的加载结果。Mac ZIP 还会单独解压并验证应用签名、载荷和可执行文件的指纹，再直接启动。对于已有的 0.7.1 应用，运行 `python3 tools/package_release.py --archive-existing-macos "<构建清单>"` 即可在原目录生成 Mac ZIP 和对应的 `Portable Manifest.json`，原清单可继续用于查验裸应用。
 
 将测试 ZIP 与清单放在同一目录，在目标系统用 `python3 tools/verify_desktop_launch.py "<构建清单>"` 复跑独立启动检查。Windows 可用 `py -3` 替换 `python3`。两端都使用新建的隔离档案，结果标明无窗口模式。当前 Mac 候选包采用本地临时签名，按对外发行渠道另行验收签名、公证和安装。
+
+Mac 的启动检查和 `native_soak.py` 均接受 `--macos-arch arm64` 或 `--macos-arch x86_64`，用来显式选择启动架构。Apple 芯片上的 `x86_64` 测试使用系统已安装的 Rosetta。
 
 ## 商店实拍
 
