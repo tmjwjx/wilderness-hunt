@@ -12,9 +12,11 @@ func _initialize() -> void:
 
 
 func _verify() -> void:
+	_verify_sequential_separation()
 	_verify_mice()
 	_verify_badgers()
 	_verify_badger_root_screen()
+	_verify_root_corner_tolerance()
 	_verify_longhoof()
 	_verify_rock_sheep()
 	print("Ordinary beast groups: %d failure(s)." % _failures)
@@ -51,6 +53,20 @@ func _queue_mouse(hunt: Combat, at: Vector2, wait: float) -> void:
 	var marker := Combat.Spawn.new(at, Combat.EnemyKind.MOUSE)
 	marker.left = wait
 	hunt.spawns.append(marker)
+
+
+func _verify_sequential_separation() -> void:
+	var hunt := _hunt(0, Vector2(760, 305))
+	var middle := _spawn(hunt, Combat.EnemyKind.BOAR, Vector2(300, 300))
+	var left := _spawn(hunt, Combat.EnemyKind.BOAR, Vector2(290, 300))
+	var right := _spawn(hunt, Combat.EnemyKind.BOAR, Vector2(326, 300))
+	for beast in hunt.enemies:
+		beast.staggered = 1.0
+	var reach := (middle.radius + right.radius) * Combat.BEAST_SEPARATION_FACTOR
+	_check(middle.position.distance_to(right.position) > reach, "The right beast initially sits outside separation reach.")
+	hunt._update_enemies(STEP)
+	_check(left.position.x < 290.0 and right.position.x > 326.0,
+		"The first push moves the middle beast into range of its next neighbor in the same simulation step.")
 
 
 func _verify_mice() -> void:
@@ -166,6 +182,15 @@ func _verify_badger_root_screen() -> void:
 	var right := _spawn(hunt, Regions.Kind.BADGER, Vector2(439, 318))
 	hunt.step(STEP, Vector2.ZERO)
 	_check(left.group_slots == 0 and right.formation_leader == null, "Badgers cannot form one group through a wall of roots.")
+
+
+func _verify_root_corner_tolerance() -> void:
+	var hunt := _hunt(1, Vector2(760, 305))
+	_hazard(hunt, Rect2(257.6, 148.8, 190.4, 49.6), "roots")
+	var from := Vector2(448.0009, 132.7763)
+	var to := Vector2(448.0005, 202.1195)
+	_check(hunt._blocking_root(from, to).has_area(),
+		"A path grazing the outside corner retains the engine's segment tolerance.")
 
 
 func _verify_longhoof() -> void:

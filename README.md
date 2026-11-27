@@ -53,6 +53,8 @@ godot --headless --path godot --script res://tests/normal_runs.gd -- --all-diffi
 
 macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` 替换命令中的 `godot`。
 
+`godot --headless --path godot --script res://tests/combat_budget.gd` 记录四个猎场第 15 波高密度场景的战斗逻辑耗时。使用同一引擎和机器对照各版本，输出中的状态指纹用于检查结果是否一致。
+
 在原生窗口运行 `godot --path godot --audio-driver Dummy --script res://tests/peak_render.gd` 可复测 1080p 窗口下的四猎场帧时间。战斗精灵的几何绘制改动后，可用原生 Godot 运行 `res://tests/bake_arena_atlas.gd` 重新生成并导入图集。
 
 使用 `python3 godot/tests/native_soak.py --godot <编辑器可执行文件> --pack <已编号的候选载荷>` 可全程无窗口跑完四个普通猎场。载荷为 Mac 应用内的 PCK 或 Windows 解压后的 EXE，验收在目标系统运行。历史载荷使用构建清单对应提交的验收脚本。也可显式传入 `--background`。

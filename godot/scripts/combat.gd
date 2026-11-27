@@ -32,6 +32,7 @@ const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
 const HUNTER_CONTACT_RADIUS := 12.0
+const BEAST_SEPARATION_FACTOR := 0.86
 const NEARBY_CUE_RANGE := 270.0
 const BEAST_RECOIL_TIME := 0.12
 const BEAST_STATUS_TIME := 0.64
@@ -1315,9 +1316,11 @@ func _blocking_root(from: Vector2, to: Vector2, padding: float = 0.0) -> Rect2:
 		var bottom_left := Vector2(rect.position.x, rect.end.y)
 		if rect.has_point(to) or rect.has_point(from):
 			return rect
-		for side in [[rect.position, top_right], [top_right, rect.end], [rect.end, bottom_left], [bottom_left, rect.position]]:
-			if Geometry2D.segment_intersects_segment(from, to, side[0], side[1]) != null:
-				return rect
+		if (Geometry2D.segment_intersects_segment(from, to, rect.position, top_right) != null
+			or Geometry2D.segment_intersects_segment(from, to, top_right, rect.end) != null
+			or Geometry2D.segment_intersects_segment(from, to, rect.end, bottom_left) != null
+			or Geometry2D.segment_intersects_segment(from, to, bottom_left, rect.position) != null):
+			return rect
 	return Rect2()
 
 
@@ -2267,7 +2270,9 @@ func _remove_defeated() -> void:
 
 func _update_enemies(delta: float) -> void:
 	player.invincible = maxf(0.0, player.invincible - delta)
+	var largest_radius := 0.0
 	for enemy in enemies:
+		largest_radius = maxf(largest_radius, enemy.radius)
 		enemy.hit = maxf(0.0, enemy.hit - delta)
 		if enemy.visual_status_left > 0.0:
 			enemy.visual_status_left = maxf(0.0, enemy.visual_status_left - delta)
@@ -2294,34 +2299,45 @@ func _update_enemies(delta: float) -> void:
 			return
 	for index in range(enemies.size()):
 		var enemy := enemies[index]
-		var can_group := not enemy.group_style.is_empty() and enemy.formation_leader == null and _wave_elapsed >= enemy.group_rejoin_at
+		if enemy.tier == "boss":
+			continue
+		var body_radius := enemy.radius
+		var kind := enemy.kind
+		var can_group := (not enemy.group_style.is_empty() and enemy.formation_leader == null
+			and enemy.group_slots != 3 and _wave_elapsed >= enemy.group_rejoin_at)
 		var edge_pack := enemy.group_style == "edge_pack"
 		if edge_pack:
 			can_group = can_group and _mouse_pack_open(enemy)
 		var join_distance := MOUSE_PACK_JOIN_DISTANCE if edge_pack else GROUP_JOIN_DISTANCE
+		# Reject distant pairs before reading the candidate's group and body data.
+		# Exact overlap and contact still run in the original array order.
+		# The margin leaves rounded boundary distances to the exact calculation.
+		var max_body_reach := (body_radius + largest_radius) * BEAST_SEPARATION_FACTOR
+		var max_pair_reach := maxf(max_body_reach, join_distance if can_group else 0.0) + 0.001
+		var at := enemy.position
+		var can_push := not enemy.lane_held_this_tick
 		for partner in range(index + 1, enemies.size()):
 			var other := enemies[partner]
-			if enemy.tier == "boss" or other.tier == "boss":
+			var offset := at - other.position
+			if absf(offset.x) > max_pair_reach or absf(offset.y) > max_pair_reach or other.tier == "boss":
 				continue
-			var offset := enemy.position - other.position
 			var gap := offset.length()
-			if can_group and enemy.kind == other.kind and gap <= join_distance:
+			if can_group and kind == other.kind and gap <= join_distance:
 				_join_ordinary_group(enemy, other)
-			var distance := (enemy.radius + other.radius) * 0.86
+			var distance := (body_radius + other.radius) * BEAST_SEPARATION_FACTOR
 			if gap >= distance:
 				continue
 			var direction := offset / gap if gap > 0.0 else Vector2.RIGHT
 			var push := direction * (distance - gap) * 0.3
-			if not enemy.lane_held_this_tick:
-				enemy.position = _move_around_roots(enemy.position, push, enemy.radius)
+			if can_push:
+				at = _move_around_roots(at, push, body_radius)
+				enemy.position = at
 			if not other.lane_held_this_tick:
 				other.position = _move_around_roots(other.position, -push, other.radius)
-		if enemy.tier == "boss" or enemy.staggered > 0.0:
+		if enemy.staggered > 0.0 or not can_push:
 			continue
-		if enemy.lane_held_this_tick:
-			continue
-		var radius := enemy.radius + HUNTER_CONTACT_RADIUS
-		if enemy.position.distance_squared_to(player.position) <= radius * radius:
+		var radius := body_radius + HUNTER_CONTACT_RADIUS
+		if at.distance_squared_to(player.position) <= radius * radius:
 			_damage_player(enemy, Vector2.from_angle(enemy.angle))
 			if phase != Phase.PLAY:
 				return
