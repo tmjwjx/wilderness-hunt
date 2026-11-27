@@ -459,9 +459,9 @@ func _wave_spec(wave_index: int) -> Dictionary:
 	return region().waves[wave_index]
 
 
-func _wave_duration() -> float:
+func wave_duration(wave_index: int) -> float:
 	var opening: Array = OPENING_SECONDS[difficulty_index]
-	return float(opening[wave]) if wave < opening.size() else float(_wave_spec(wave).seconds)
+	return float(opening[wave_index]) if wave_index < opening.size() else float(_wave_spec(wave_index).seconds)
 
 
 func _hunter_perk() -> String:
@@ -878,15 +878,16 @@ func next_wave_summary() -> String:
 	var next := wave + 1
 	if next >= wave_count() - 1:
 		return tr("首领 · %s") % tr(String(Catalog.enemy(region().boss).name))
+	var seconds := ceili(wave_duration(next))
 	if not route_options.is_empty():
-		return tr("查看兽迹，确定下一段的兽群与供货")
+		return tr("第 %d 波 · 坚持 %d 秒 · 先选路线") % [next + 1, seconds]
 	var names := PackedStringArray()
 	for kind in _spawn_pool(next):
 		var title := String(tr(String(Catalog.enemy(kind).name)))
 		if not names.has(title):
 			names.append(title)
 	var separator := ", " if TranslationServer.get_locale().begins_with("en") else "、"
-	return tr("第 %d 波 · %s") % [next + 1, separator.join(names)]
+	return tr("第 %d 波 · 坚持 %d 秒 · %s") % [next + 1, seconds, separator.join(names)]
 
 
 func step(delta: float, move: Vector2) -> void:
@@ -1032,7 +1033,7 @@ func _begin_wave(save_checkpoint: bool = true, play_cue: bool = true) -> void:
 	_heal_guard_available = _healed_since_wave and _hunter_perk() == "heal_guard"
 	_gear.begin_wave(_healed_since_wave)
 	_weapon_cooldowns.fill(0.18)
-	seconds_left = _wave_duration()
+	seconds_left = wave_duration(wave)
 	_prepare_hazards()
 	_place_field_cache()
 	_spawn_in = 0.15
@@ -1573,7 +1574,7 @@ func _update_spawns(delta: float) -> void:
 	if _spawn_in <= 0.0:
 		_plan_spawn()
 		var spec := _wave_spec(wave)
-		var pace := _wave_duration() / maxf(1.0, float(spec.seconds)) if not _is_boss_wave() else 1.0
+		var pace := wave_duration(wave) / maxf(1.0, float(spec.seconds)) if not _is_boss_wave() else 1.0
 		_spawn_in = float(spec.interval) * pace * SPAWN_PRESSURE[difficulty_index] * rng.randf_range(0.8, 1.22)
 	for index in range(spawns.size() - 1, -1, -1):
 		var spawn := spawns[index]

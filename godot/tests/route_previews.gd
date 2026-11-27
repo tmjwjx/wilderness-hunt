@@ -96,6 +96,11 @@ func _verify_choice(camp: Control, language: String, region: int, completed: int
 	var limit_caption := camp.tr("%s分批入场 · 同时最多 %d 只") % [animal, limits.get(int(route.bonus_kind), 0)]
 	_require(preview.contains(limit_caption) == limits.has(int(route.bonus_kind)),
 		key + " route text explains the ordinary-difficulty species limit when applicable")
+	if Catalog.enemy(int(route.bonus_kind)).get("shell_duration", 0.0) > 0.0:
+		var template := "%s亮起护壳时，绕到背后或用长矛、岩槌破甲。"
+		if Catalog.enemy(int(route.bonus_kind)).tier == "elite":
+			template = "%s收壳时全身防护。先清小兽，等亮环消失再打，或添置长矛、岩槌。"
+		_require(preview.contains(camp.tr(template) % animal), key + " shows the correct shell countermeasure before committing")
 	_require(preview.contains(camp.tr("路标石 · 击倒 %d 只%s") % [Combat.ROUTE_CHALLENGE_KILLS, animal]),
 		key + " route challenge text")
 	_require(camp.get_global_rect().encloses(camp._footer.get_global_rect()), key + " footer stays reachable")

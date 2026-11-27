@@ -181,6 +181,7 @@ func _verify() -> void:
 	_verify_finished_checkpoint(scene)
 	await _verify_result_report(scene)
 	await _verify_opening_refresh_control(scene)
+	await _verify_wave_briefing(scene)
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -426,6 +427,69 @@ func _verify_opening_refresh_control(scene: Control) -> void:
 		_check(model.materials == Combat.CAMP_SUPPLY and model.refresh_quote().is_empty()
 			and model.offers.any(func(offer: Dictionary): return offer.id == id and not offer.purchased),
 			language + " charges the fee once while leaving the protected purchase available")
+	camp.hide()
+	scene.home.show()
+	root.size = previous_size
+	scene._set_language(previous_language)
+
+
+func _verify_wave_briefing(scene: Control) -> void:
+	var previous_size := root.size
+	var previous_language := TranslationServer.get_locale()
+	var camp = scene.camp
+	root.size = Vector2i(720, 450)
+	scene.home.hide()
+	for language in ["zh_CN", "en"]:
+		scene._set_language(language)
+		for difficulty in range(Combat.DIFFICULTY_COUNT):
+			var model := Combat.new()
+			model.rng.seed = 98212 + difficulty
+			model.start(0, 3, difficulty)
+			model._enter_camp()
+			camp.present(model)
+			var duration: int = [38, 41, 45][difficulty]
+			var prefix := scene.tr("第 %d 波 · 坚持 %d 秒 · %s") % [2, duration, ""]
+			_check(camp._summary.text.begins_with(prefix) and model.continue_hunt() and model.seconds_left == duration,
+				language + " early camp duration is the same timer used by the selected difficulty")
+
+		var game := Combat.new()
+		game.rng.seed = 98213
+		game.start(0, 3, 0)
+		game.wave = 11
+		game._enter_camp()
+		game.materials = 100
+		camp.present(game)
+		_check(camp._summary.text == scene.tr("第 %d 波 · 坚持 %d 秒 · 先选路线") % [13, 75],
+			language + " the route fork displays the upcoming wave and its duration")
+		_check(game.choose_route(1), "chooses the Copper Lizard route")
+		camp.present(game)
+		var lizard := scene.tr("铜壳蜥")
+		var without_breaker := scene.tr("%s收壳时全身防护。先清小兽，等亮环消失再打，或添置长矛、岩槌。") % lizard
+		var with_breaker := scene.tr("%s收壳时全身防护。用长矛或岩槌的主攻击破甲。") % lizard
+		_check(camp._wave_tactic.text == without_breaker,
+			language + " Copper Lizards take priority over regular armored beasts in the next-wave advice")
+		_check(game.offers[0].id == "hammer", "the tested route advertises a real maul")
+		camp._offer_buttons[0].pressed.emit()
+		_check(game.weapons[1] == "hammer" and camp._wave_tactic.text == with_breaker,
+			language + " buying an armor breaker immediately updates the counterplay")
+		_check(game.continue_hunt() and game.seconds_left == 75.0, "the routed wave runs for the advertised time")
+		game._enter_camp()
+		camp.present(game)
+		await process_frame
+		await process_frame
+		var boss := scene.tr(String(Catalog.enemy(int(game.region().boss)).name))
+		_check(camp._wave_tactic.is_visible_in_tree() and camp._wave_tactic.text == with_breaker
+			and camp._boss_briefing.is_visible_in_tree()
+			and camp._boss_briefing.text.begins_with(scene.tr("首领预告 · %s · %s") % [boss, ""]),
+			language + " the wave-fourteen tactic remains visible together with the future boss")
+		_check(camp.get_global_rect().encloses(camp._footer.get_global_rect())
+			and camp._wave_tactic.get_line_count() == camp._wave_tactic.get_visible_line_count(),
+			language + " the full briefing and purchase footer fit the smallest window")
+		game.wave = 14
+		camp.present(game)
+		_check(camp._summary.text == scene.tr("首领 · %s") % boss and not camp._wave_tactic.visible,
+			language + " the boss camp replaces the survival timer with the boss objective")
+
 	camp.hide()
 	scene.home.show()
 	root.size = previous_size

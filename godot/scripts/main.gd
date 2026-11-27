@@ -1004,7 +1004,7 @@ func _sync_hud() -> void:
 		time_label.add_theme_color_override(&"font_color", ink)
 		%TimerMark.self_modulate = ink
 		wave_fill.color = ink
-	wave_fill.anchor_right = 1.0 if boss else clampf(game.seconds_left / maxf(1.0, Combat.COLLECT_TIME if collecting else game._wave_duration()), 0.0, 1.0)
+	wave_fill.anchor_right = 1.0 if boss else clampf(game.seconds_left / maxf(1.0, Combat.COLLECT_TIME if collecting else game.wave_duration(game.wave)), 0.0, 1.0)
 	kills_label.text = str(game.kills)
 	_sync_materials()
 	_sync_loadout()

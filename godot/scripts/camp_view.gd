@@ -77,12 +77,12 @@ func _ready() -> void:
 	_heading = _label_with_icon(titles, "旱谷营地", &"camp", 38, LIGHT, 32)
 	_summary = Ui.label(titles, "", 17, COPPER)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_boss_briefing = Ui.label(titles, "", 17, LIGHT)
-	_boss_briefing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_boss_briefing.hide()
 	_wave_tactic = Ui.label(titles, "", 16, LIGHT)
 	_wave_tactic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wave_tactic.hide()
+	_boss_briefing = Ui.label(titles, "", 17, LIGHT)
+	_boss_briefing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_boss_briefing.hide()
 	var wallet := _panel(Color("423022"), COPPER, 12)
 	header.add_child(wallet)
 	var wallet_rows := Ui.column(wallet, 2)
@@ -232,9 +232,9 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "", preferr
 		var boss := Catalog.enemy(int(game.region().boss))
 		var advice := tr(Ui.BOSS_GUIDANCE[boss.boss_pattern])
 		if completed_wave < game.wave_count() - 1:
-			advice = "%s  ·  %s" % [tr("首领 · %s") % tr(String(boss.name)), advice]
+			advice = tr("首领预告 · %s · %s") % [tr(String(boss.name)), advice]
 		_boss_briefing.text = advice
-	_wave_tactic.text = "" if _boss_briefing.visible else _next_wave_advice()
+	_wave_tactic.text = "" if completed_wave == game.wave_count() - 1 else _next_wave_advice()
 	_wave_tactic.visible = not _wave_tactic.text.is_empty()
 	_materials.text = tr("材料 %d") % game.materials
 	_pickup_materials.visible = game.wave_pickup_materials >= 0
@@ -319,12 +319,20 @@ func _next_wave_advice() -> String:
 	if not game.route_options.is_empty():
 		return ""
 	var pool := game._spawn_pool(game.wave + 1)
-	var families: Array[String] = []
-	for id in game.weapons:
-		if not id.is_empty():
-			families.append(String(Catalog.WEAPONS[id].get("family", id)))
+	var families := _weapon_families()
+	var armor_breaker := "spear" in families or "hammer" in families
+	var shell_advice := ""
+	for kind: int in pool:
+		var beast := Catalog.enemy(kind)
+		var advice := _shell_tactic(beast, armor_breaker)
+		if not advice.is_empty():
+			if beast.tier == "elite":
+				return advice
+			shell_advice = advice
+	if not shell_advice.is_empty():
+		return shell_advice
 	if pool.any(func(kind: int): return Catalog.enemy(kind).behavior == "armor"):
-		if "spear" in families or "hammer" in families:
+		if armor_breaker:
 			return tr("对付厚甲 · 让长矛或岩槌留在有效距离内，石弹可先打掉外围小兽。")
 		return tr("对付厚甲 · 长矛和岩槌能破甲。没有破甲武器时，绕到厚甲野兽侧面。")
 	if pool.any(func(kind: int): return Catalog.enemy(kind).behavior in ["dash", "leap", "elite_dash", "elite_leap"]):
@@ -334,6 +342,25 @@ func _next_wave_advice() -> String:
 	if "spear" in families:
 		return tr("拉成一线 · 顺一个方向把兽群引长，长矛才能把多只野兽串起来。")
 	return ""
+
+
+func _weapon_families() -> Array[String]:
+	var families: Array[String] = []
+	for id in game.weapons:
+		if not id.is_empty():
+			families.append(String(Catalog.WEAPONS[id].get("family", id)))
+	return families
+
+
+func _shell_tactic(beast: Dictionary, armor_breaker: bool) -> String:
+	if float(beast.get("shell_duration", 0.0)) <= 0.0:
+		return ""
+	var title := tr(String(beast.name))
+	if beast.tier != "elite":
+		return tr("%s亮起护壳时，绕到背后或用长矛、岩槌破甲。") % title
+	if armor_breaker:
+		return tr("%s收壳时全身防护。用长矛或岩槌的主攻击破甲。") % title
+	return tr("%s收壳时全身防护。先清小兽，等亮环消失再打，或添置长矛、岩槌。") % title
 
 
 func _refresh_inventory() -> void:
@@ -570,6 +597,8 @@ func _show_routes() -> Button:
 	_stock.add_child(cards)
 	var first: Button
 	var limits := game.spawn_limits()
+	var families := _weapon_families()
+	var armor_breaker := "spear" in families or "hammer" in families
 	for index in range(game.route_options.size()):
 		var route: Dictionary = game.route_options[index]
 		var card := _panel(OFFER, EDGE, 10)
@@ -582,13 +611,17 @@ func _show_routes() -> Button:
 		group.add_child(preview)
 		preview.show_route(game.region_index, game.wave + 1, index)
 		var kind := int(route.bonus_kind)
-		var beast := tr(String(Catalog.enemy(kind).name))
+		var enemy := Catalog.enemy(kind)
+		var beast := tr(String(enemy.name))
 		var briefing := tr("随后两波 · %s增多 · 每波补给 +%d") % [beast, int(route.loot_bonus)]
 		if limits.has(kind):
 			briefing += "\n" + tr("%s分批入场 · 同时最多 %d 只") % [beast, limits[kind]]
 		var approach := String(route.get("approach", ""))
 		if not approach.is_empty():
 			briefing += "\n" + tr(approach)
+		var tactic := _shell_tactic(enemy, armor_breaker)
+		if not tactic.is_empty():
+			briefing += "\n" + tactic
 		if "trail_stone" in game.owned_items:
 			briefing += "\n" + _route_challenge_text(kind)
 		var detail := Ui.label(group, briefing, 15, MUTED)
