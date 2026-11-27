@@ -9,6 +9,7 @@ var _failures := 0
 func _initialize() -> void:
 	_verify_ember_sling()
 	_verify_carved_spear()
+	_verify_longbone_spear()
 	_verify_shard_dart()
 	_verify_feather_dart()
 	_verify_sharp_sling()
@@ -32,6 +33,51 @@ func _verify_carved_spear() -> void:
 	var armored := _place(hunt, Vector2.LEFT * 180, Combat.EnemyKind.HORNBACK)
 	_fire_towards(hunt, Vector2.LEFT, "Carved Spear favors armor over the nearby elite without armor.")
 	_check(near.hp == near.max_hp and armored.hp < armored.max_hp, "The armored target is actually struck.")
+
+
+func _verify_longbone_spear() -> void:
+	var hunt := _hunt("spear")
+	var solitary := _place(hunt, Vector2(96, 0), Combat.EnemyKind.BOAR)
+	var first := _place(hunt, Vector2(110, 53), Combat.EnemyKind.BOAR)
+	var rear := _place(hunt, Vector2(154, 74), Combat.EnemyKind.BOAR)
+	_fire_towards(hunt, hunt.player.position.direction_to(first.position), "A nearby two-beast line outranks a solitary beast.")
+	_check(solitary.hp == solitary.max_hp and first.hp < first.max_hp and rear.hp < rear.max_hp,
+		"The projected line actually pierces the two aligned beasts.")
+
+	hunt = _hunt("spear")
+	var threat := _place(hunt, Vector2(40, 0), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(79, 60), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(132, 98), Combat.EnemyKind.BOAR)
+	_fire_towards(hunt, Vector2.RIGHT, "A point-blank beast outranks even a nearby aligned group.")
+	_check(threat.hp < threat.max_hp, "The point-blank threat is actually struck.")
+
+	hunt = _hunt("spear")
+	_place(hunt, Vector2(90, 0), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(221, 109), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(225, 114), Combat.EnemyKind.BOAR)
+	_fire_towards(hunt, Vector2.RIGHT, "A line outside the spear range does not steal attention.")
+
+	hunt = _hunt("spear")
+	_place(hunt, Vector2(91, 0), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(110, 53), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(168, 81), Combat.EnemyKind.BOAR)
+	hunt.hazards.append({"kind": "roots", "active": true,
+		"rect": Rect2(hunt.player.position + Vector2(139, 61), Vector2(14, 29))})
+	_fire_towards(hunt, Vector2.RIGHT, "A hidden second beast across roots does not qualify a line.")
+
+	hunt = _hunt("spear")
+	_place(hunt, Vector2(91, 0), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(110, 53), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(151, 73), Combat.EnemyKind.BOAR)
+	hunt.hazards.append({"kind": "dust", "active": true,
+		"rect": Rect2(hunt.player.position - Vector2(16, 16), Vector2(32, 32))})
+	_fire_towards(hunt, Vector2.RIGHT, "A second beast beyond the dust-limited sight does not qualify a line.")
+
+	hunt = _hunt("spear_fast")
+	_place(hunt, Vector2(96, 0), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(110, 53), Combat.EnemyKind.BOAR)
+	_place(hunt, Vector2(154, 74), Combat.EnemyKind.BOAR)
+	_fire_towards(hunt, Vector2.RIGHT, "The quick short spear keeps its own nearest-target behavior.")
 
 
 func _verify_shard_dart() -> void:
@@ -76,7 +122,7 @@ func _verify_sharp_sling() -> void:
 
 
 func _verify_exposed_boss() -> void:
-	for id in ["sling_ember", "spear_heavy", "dart", "dart_feather", "sling_sharp", "sling_pair"]:
+	for id in ["sling_ember", "spear_heavy", "spear", "dart", "dart_feather", "sling_sharp", "sling_pair"]:
 		var hunt := _hunt(id)
 		_place(hunt, Vector2.RIGHT * 65, Combat.EnemyKind.HORNBACK)
 		var boss := _place(hunt, Vector2.LEFT * 185, Combat.EnemyKind.BOSS)

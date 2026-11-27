@@ -65,6 +65,7 @@ func _verify() -> void:
 		and settings.get_value("display", "screen_shake", true) == false,
 		"locale, volume settings, and shake are independently persisted"
 	)
+	await _verify_settings_retry(scene)
 	home.get_node("%SettingsBack").pressed.emit()
 	await _verify_route_cache_layout(scene)
 	await _verify_hunter_previews(scene)
@@ -176,6 +177,7 @@ func _verify() -> void:
 	scene._resume_hunt()
 	_check(scene.game.run_id == newer_hunt.run_id and scene._save_checkpoint() == OK, "resuming takes ownership of the latest checkpoint")
 	_verify_result_recovery(scene, test_path + "-recovery")
+	_verify_finished_checkpoint(scene)
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -183,6 +185,34 @@ func _verify() -> void:
 		Store.clear(path)
 	print("Release feature checks: %d failure(s)" % _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+func _verify_settings_retry(scene: Control) -> void:
+	var home = scene.home
+	var locked := Store.begin_update(scene.preferences_path) == OK
+	_check(locked, "prepares an unavailable settings file")
+	if not locked:
+		return
+	home.get_node("%ScreenShake").grab_focus()
+	_press_joy(JOY_BUTTON_A)
+	await process_frame
+	var settings := ConfigFile.new()
+	_check(
+		home._settings_save_retry.is_visible_in_tree() and tr("设置未保存。") == "Settings could not be saved."
+		and scene._screen_shake and settings.load(scene.preferences_path) == OK
+		and not settings.get_value("display", "screen_shake", true),
+		"a blocked settings write explains the unsaved change and leaves the previous file intact"
+	)
+	Store.end_update(scene.preferences_path)
+	home._settings_save_retry.grab_focus()
+	_press_joy(JOY_BUTTON_A)
+	_check(
+		not home._settings_save_retry.is_visible_in_tree() and home._settings_back.has_focus(),
+		"retry saves the pending setting and restores focus when its button disappears"
+	)
+	_check(settings.load(scene.preferences_path) == OK and settings.get_value("display", "screen_shake", false), "retry persists the current value")
+	home.get_node("%ScreenShake").grab_focus()
+	_press_joy(JOY_BUTTON_A)
 
 
 func _verify_result_recovery(scene: Control, folder: String) -> void:
@@ -223,6 +253,50 @@ func _verify_result_recovery(scene: Control, folder: String) -> void:
 	Store.clear(profile_path)
 	DirAccess.remove_absolute(folder)
 	scene.profile_path = old_path
+
+
+func _verify_finished_checkpoint(scene: Control) -> void:
+	scene.progress.load_from(scene.profile_path)
+	scene._confirm_start(0)
+	var game: Combat = scene.game
+	var checkpoint := Store.read(scene.hunt_path)
+	var locked := Combat.is_valid_snapshot(checkpoint) and Store.begin_update(scene.hunt_path) == OK
+	_check(locked, "locks the active checkpoint while the result is recorded")
+	if not locked:
+		return
+	game.wave = game.wave_count() - 1
+	game._finish(Combat.Phase.WON, &"win")
+	scene.get_node("%ReturnHome").pressed.emit()
+	_check(
+		scene.progress.has_recorded_result(checkpoint.run_id) and not scene.home._continue.visible
+		and Store.read(scene.hunt_path) == checkpoint,
+		"the completed hunt can return home while its old checkpoint remains unavailable for deletion"
+	)
+	Store.end_update(scene.hunt_path)
+	scene._resume_hunt()
+	_check(
+		game.phase == Combat.Phase.TITLE and not scene.home._continue.visible and Store.read(scene.hunt_path).is_empty(),
+		"an outdated Continue action clears the completed checkpoint without replaying the result"
+	)
+
+	scene._confirm_start(0)
+	scene._save_and_return()
+	checkpoint = Store.read(scene.hunt_path)
+	var other := Progress.new()
+	other.load_from(scene.profile_path)
+	var remote := Combat.new()
+	var reopened: bool = remote.restore(checkpoint) and scene.home._continue.visible
+	_check(reopened, "opens a second copy on the same active hunt")
+	if not reopened:
+		return
+	remote._finish(Combat.Phase.LOST, &"lose")
+	other.record_result(remote)
+	_check(not scene.progress.has_recorded_result(checkpoint.run_id) and other.has_recorded_result(checkpoint.run_id), "the second copy records a result after the title was shown")
+	scene.home._continue.pressed.emit()
+	_check(
+		game.phase == Combat.Phase.TITLE and not scene.home._continue.visible and Store.read(scene.hunt_path).is_empty(),
+		"Continue checks the latest durable results before it restores the active hunt"
+	)
 
 
 func _verify_catalog() -> void:

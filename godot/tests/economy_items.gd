@@ -8,6 +8,7 @@ var _failures := 0
 
 func _initialize() -> void:
 	_verify_family_refunds()
+	_verify_discount_affordability()
 	_verify_ember_purse()
 	_verify_route_reward()
 	_verify_late_stock()
@@ -39,6 +40,38 @@ func _verify_family_refunds() -> void:
 	before = resumed.materials
 	_check(resumed.weapon_purchase_cost(0, 3) == new_camp_cost and resumed.buy_offer(0) and resumed.materials == before - new_camp_cost,
 		"the same family can earn its first refund in the next camp")
+
+
+func _verify_discount_affordability() -> void:
+	var hunt := Combat.new()
+	hunt.start()
+	_finish_wave(hunt)
+	hunt.materials = 100
+	_stock(hunt, ["sling_sharp", "spear_heavy", "axe"], ["bone_clip"])
+	_check(hunt.buy_offer(3), "Equip Bone Clip for the quoted replacement.")
+	var quote := hunt.weapon_purchase_cost(2, 0)
+	_check(quote > 0 and quote < int(hunt.offers[2].price), "The discount reduces the displayed replacement price.")
+	hunt.materials = quote - 1
+	hunt._write_checkpoint()
+	var before_failure := hunt.snapshot()
+	_check(not hunt.buy_offer(2, 0) and hunt.snapshot() == before_failure and hunt.weapons[0] == "sling"
+		and not hunt.offers[2].purchased, "A failed quote check leaves the replacement, stock and checkpoint untouched.")
+	hunt.materials = quote
+	hunt._write_checkpoint()
+	var opening := Combat.new()
+	_check(opening.restore(hunt.snapshot()), "Reuse the settled offer list in a separate stock-count fixture.")
+	var affordable: int = opening._trial.affordable_offers
+	var unaffordable: int = opening._trial.unaffordable_stocks
+	opening.phase = Combat.Phase.COLLECT
+	opening._count_initial_stock()
+	_check(opening.weapon_purchase_cost(2, 0) == -1 and opening._trial.affordable_offers == affordable + 1
+		and opening._trial.unaffordable_stocks == unaffordable,
+		"Stock counts an affordable discounted offer before camp opens, while public quotes still require trade access.")
+	_check(hunt.buy_offer(2, 0) and hunt.weapons[0] == "axe" and hunt.materials == 0
+		and hunt.offers[2].purchased, "The exact discounted balance is enough to replace a weapon.")
+	var restored := Combat.new()
+	_check(restored.restore(hunt.snapshot()) and restored.materials == 0 and restored.weapons[0] == "axe"
+		and not restored.buy_offer(2, 0), "The settled quote survives the checkpoint with no second deduction.")
 
 
 func _verify_ember_purse() -> void:

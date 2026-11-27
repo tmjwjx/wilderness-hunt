@@ -883,6 +883,13 @@ size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 42)
 text = "操作与提示"
 
+[node name="PauseLoadout" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(170, 40)
+text = "查看装备"
+
 [node name="SaveActions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
 layout_mode = 2
 alignment = 1
@@ -988,6 +995,15 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 theme_override_font_sizes/font_size = 15
 
+[node name="ResultTactic" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+autowrap_mode = 3
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
+theme_override_font_sizes/font_size = 15
+
 [node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
@@ -1038,6 +1054,13 @@ layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(158, 44)
 text = "返回营地"
+
+[node name="NextDifficulty" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+visible = false
+custom_minimum_size = Vector2(210, 40)
 
 [node name="HuntGuide" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
 unique_name_in_owner = true
@@ -1169,6 +1192,14 @@ theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 autowrap_mode = 3
 text = "材料 · 经过掉落处即可拾取，波间回营地买装备。"
 
+[node name="GuideTactic" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
+autowrap_mode = 3
+
 [node name="Actions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
 layout_mode = 2
 alignment = 1
@@ -1205,53 +1236,81 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="EquipmentSlot1" type="PanelContainer" parent="Shell/Stack/Footer/Equipped"]
+[node name="EquipmentSlot1" type="Button" parent="Shell/Stack/Footer/Equipped"]
 layout_mode = 2
 custom_minimum_size = Vector2(33, 27)
-theme_override_styles/panel = SubResource("slot")
+theme_override_styles/normal = SubResource("slot")
 
 [node name="EquipmentMark1" type="TextureRect" parent="Shell/Stack/Footer/Equipped/EquipmentSlot1"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_right = -6.0
+offset_top = 3.0
+offset_bottom = -3.0
 mouse_filter = 2
 custom_minimum_size = Vector2(19, 19)
 expand_mode = 1
 stretch_mode = 5
 
-[node name="EquipmentSlot2" type="PanelContainer" parent="Shell/Stack/Footer/Equipped"]
+[node name="EquipmentSlot2" type="Button" parent="Shell/Stack/Footer/Equipped"]
 layout_mode = 2
 custom_minimum_size = Vector2(33, 27)
-theme_override_styles/panel = SubResource("slot")
+theme_override_styles/normal = SubResource("slot")
 
 [node name="EquipmentMark2" type="TextureRect" parent="Shell/Stack/Footer/Equipped/EquipmentSlot2"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_right = -6.0
+offset_top = 3.0
+offset_bottom = -3.0
 mouse_filter = 2
 custom_minimum_size = Vector2(19, 19)
 expand_mode = 1
 stretch_mode = 5
 
-[node name="EquipmentSlot3" type="PanelContainer" parent="Shell/Stack/Footer/Equipped"]
+[node name="EquipmentSlot3" type="Button" parent="Shell/Stack/Footer/Equipped"]
 layout_mode = 2
 custom_minimum_size = Vector2(33, 27)
-theme_override_styles/panel = SubResource("slot")
+theme_override_styles/normal = SubResource("slot")
 
 [node name="EquipmentMark3" type="TextureRect" parent="Shell/Stack/Footer/Equipped/EquipmentSlot3"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_right = -6.0
+offset_top = 3.0
+offset_bottom = -3.0
 mouse_filter = 2
 custom_minimum_size = Vector2(19, 19)
 expand_mode = 1
 stretch_mode = 5
 
-[node name="EquipmentSlot4" type="PanelContainer" parent="Shell/Stack/Footer/Equipped"]
+[node name="EquipmentSlot4" type="Button" parent="Shell/Stack/Footer/Equipped"]
 layout_mode = 2
 custom_minimum_size = Vector2(33, 27)
-theme_override_styles/panel = SubResource("slot")
+theme_override_styles/normal = SubResource("slot")
 
 [node name="EquipmentMark4" type="TextureRect" parent="Shell/Stack/Footer/Equipped/EquipmentSlot4"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_right = -6.0
+offset_top = 3.0
+offset_bottom = -3.0
 mouse_filter = 2
 custom_minimum_size = Vector2(19, 19)
 expand_mode = 1

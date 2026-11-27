@@ -11,6 +11,7 @@ signal music_volume_changed(percent: int)
 signal screen_shake_changed(enabled: bool)
 signal language_changed(code: String)
 signal fullscreen_changed(enabled: bool)
+signal settings_save_retry_requested
 signal quit_requested
 
 @onready var _menu: Control = %Menu
@@ -36,6 +37,8 @@ var _best_score := 0
 var _progress: HuntProgress
 var _run_message := ""
 var _controller_hints := false
+var _settings_save_status: VBoxContainer
+var _settings_save_retry: Button
 
 
 func _ready() -> void:
@@ -47,6 +50,14 @@ func _ready() -> void:
 		Ui.set_button_icon(entry[0], entry[1])
 	_add_volume_icon($Settings/VolumeHeader, &"sound")
 	_add_volume_icon($Settings/MusicHeader, &"music")
+	_settings_save_status = Ui.column(_settings, 4)
+	_settings.move_child(_settings_save_status, _settings_back.get_index())
+	var save_error := Ui.label(_settings_save_status, "设置未保存。", 15, Color("f49477"))
+	save_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_settings_save_retry = Ui.button(_settings_save_status, "重试保存设置", func(): settings_save_retry_requested.emit())
+	_settings_save_retry.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	Ui.set_button_icon(_settings_save_retry, &"save")
+	_settings_save_status.hide()
 	_start.pressed.connect(func(): start_requested.emit())
 	_continue.pressed.connect(func(): continue_requested.emit())
 	%Quit.pressed.connect(func(): quit_requested.emit())
@@ -83,6 +94,13 @@ func show_run_status(message: String) -> void:
 	_run_message = message
 	%RunStatus.text = tr(message)
 	%RunStatus.visible = not message.is_empty()
+
+
+func show_preferences_save_error(failed: bool) -> void:
+	var restore_focus := not failed and _settings_save_retry.has_focus()
+	_settings_save_status.visible = failed
+	if restore_focus:
+		_settings_back.grab_focus()
 
 
 func sync_preferences(percent: int, fullscreen: bool, music: int = 45, shake: bool = true, language: String = "zh_CN") -> void:

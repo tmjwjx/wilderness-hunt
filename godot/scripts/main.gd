@@ -1,6 +1,7 @@
 extends Control
 
 const Combat = preload("res://scripts/combat.gd")
+const LoadoutView = preload("res://scripts/loadout_view.gd")
 const ArenaView = preload("res://scripts/arena.gd")
 const SoundBank = preload("res://scripts/sound_bank.gd")
 const HomeScreen = preload("res://scripts/home.gd")
@@ -18,6 +19,7 @@ const HUD_ACCENT := Color("e9b36f")
 const HUD_ACTIVE := Color("ffe0a4")
 const HUD_QUIET := Color("c8aa81")
 const ALERT_SECONDS := 8
+const FINISHED_CHECKPOINT_ERROR := "无法清除已结束的狩猎进度。"
 
 const BATTLE_MARKS := {
 	&"RecordMark": &"trophy", &"HealthMark": &"health", &"WaveMark": &"wave", &"TimerMark": &"time",
@@ -59,6 +61,8 @@ var _boss_vulnerable := false
 var _last_loadout: Array[String] = []
 var _last_levels: Array[int] = []
 var _last_loadout_locale := ""
+var _loadout := LoadoutView.new()
+var _loadout_paused_hunt := false
 var _sound_volume := 100
 var _audible_volume := 100
 var _music_volume := 45
@@ -128,6 +132,7 @@ func _ready() -> void:
 	home.screen_shake_changed.connect(_set_screen_shake)
 	home.language_changed.connect(_set_language)
 	home.fullscreen_changed.connect(_set_fullscreen)
+	home.settings_save_retry_requested.connect(_save_preferences)
 	retry_button.pressed.connect(func(): _confirm_start(game.selected_hunter, game.region_index, game.difficulty_index))
 	choose_hunter_button.pressed.connect(_choose_hunter_after_result)
 	%RetryResultSave.pressed.connect(_retry_result_save)
@@ -143,8 +148,15 @@ func _ready() -> void:
 	%SaveQuit.pressed.connect(_request_quit.bind(true))
 	%EndRun.pressed.connect(_confirm_abandon)
 	%ReturnHome.pressed.connect(_return_home_after_result)
+	%NextDifficulty.pressed.connect(_challenge_next_difficulty)
 	sound_button.toggled.connect(_set_sound_enabled)
 	add_child(_confirmation)
+	add_child(_loadout)
+	_loadout.dismissed.connect(_close_loadout)
+	%PauseLoadout.pressed.connect(_open_loadout.bind(-1))
+	for slot in range(_equipment_slots.size()):
+		var button := _equipment_slots[slot].get_parent() as Button
+		button.pressed.connect(_open_loadout.bind(slot))
 	_setup_battle_ui()
 	_confirmation.confirmed.connect(_run_confirmed_action)
 	_confirmation.canceled.connect(func(): _confirmed_action = Callable())
@@ -153,7 +165,6 @@ func _ready() -> void:
 	if not launch_check.is_empty():
 		sound_bank.set_volume(0)
 		sound_bank.set_music_volume(0)
-	_retire_finished_checkpoint()
 	_on_phase_changed()
 	if not launch_check.is_empty():
 		_report_launch_verification(launch_check)
@@ -165,6 +176,8 @@ func _setup_battle_ui() -> void:
 		display.texture = Ui.icon(BATTLE_MARKS[mark])
 		display.self_modulate = HUD_ACCENT
 	Ui.style_button(%EndRun, &"danger")
+	Ui.set_button_icon(%PauseLoadout, &"weapon")
+	Ui.set_button_icon(%NextDifficulty, &"difficulty")
 	for action: StringName in BATTLE_ACTIONS:
 		var button := get_node(NodePath("%" + String(action))) as Button
 		Ui.set_button_icon(button, BATTLE_ACTIONS[action])
@@ -240,6 +253,11 @@ func _input(event: InputEvent) -> void:
 		_set_controller(event.device)
 	elif (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed():
 		_set_controller(-1)
+	if _loadout.visible:
+		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"pause_run"):
+			get_viewport().set_input_as_handled()
+			_close_loadout()
+		return
 	if %HuntGuide.visible:
 		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"pause_run"):
 			get_viewport().set_input_as_handled()
@@ -296,6 +314,15 @@ func _confirm_start(index: int, region: int = 0, difficulty: int = 0) -> void:
 		return
 	var expected := RunStore.read(hunt_path)
 	if Combat.is_valid_snapshot(expected):
+		if _checkpoint_is_finished(expected):
+			var error := _retire_finished_checkpoint(expected)
+			if error == OK:
+				_start_game(index, region, difficulty, {})
+			elif error == ERR_ALREADY_IN_USE:
+				_confirm_start.call_deferred(index, region, difficulty)
+			else:
+				_confirm("存档异常", FINISHED_CHECKPOINT_ERROR, "重试", _confirm_start.bind(index, region, difficulty))
+			return
 		_confirm(
 			"开始新的狩猎",
 			"开始新的一局会替换现有的可继续狩猎记录。",
@@ -356,10 +383,15 @@ func _start_game(index: int = 0, region: int = 0, difficulty: int = 0, expected:
 
 
 func _resume_hunt() -> void:
+	var saved := RunStore.read(hunt_path)
+	if Combat.is_valid_snapshot(saved) and _checkpoint_is_finished(saved):
+		_show_home()
+		if _checkpoint_error.is_empty():
+			home.show_run_status("这次狩猎已结算。")
+		return
 	arena.reset_effects()
 	_result_recorded = false
 	_unlocks.clear()
-	var saved := RunStore.read(hunt_path)
 	if not game.restore(saved):
 		_show_home()
 		home.show_run_status("无法继续这次狩猎，可以开始新局。")
@@ -396,11 +428,25 @@ func _show_hunt_guide(first_wave: bool) -> void:
 	%Paused.hide()
 	%HuntGuideTitle.text = tr("初次狩猎" if first_wave else "操作与提示")
 	%GuideAction.text = tr("继续狩猎" if first_wave else "返回暂停")
+	%GuideTactic.text = _starter_tactic()
+	%GuideTactic.visible = first_wave and not %GuideTactic.text.is_empty()
 	Ui.set_button_icon(%GuideAction, &"resume" if first_wave else &"back")
 	%GuideSkip.visible = first_wave
 	pause_button.disabled = true
 	%HuntGuide.show()
 	%GuideAction.grab_focus()
+
+
+func _starter_tactic() -> String:
+	if game.weapons[0].is_empty():
+		return ""
+	var id := game.weapons[0]
+	var weapon: Dictionary = Catalog.WEAPONS[id]
+	match String(weapon.get("family", id)):
+		"bramble": return tr("刺果打法 · 果子落地后，绕到刺果区另一侧，让追来的野兽穿过它。")
+		"spear": return tr("长矛打法 · 沿一个方向后退，让身前的野兽排成一线。")
+		"sling": return tr("投索打法 · 边退边打，等兽群稀疏后再折回去捡材料。")
+	return ""
 
 
 func _dismiss_hunt_guide() -> void:
@@ -426,24 +472,42 @@ func _choose_hunter_after_result() -> void:
 
 
 func _has_checkpoint() -> bool:
-	return Combat.is_valid_snapshot(RunStore.read(hunt_path))
-
-
-func _retire_finished_checkpoint() -> void:
 	var saved := RunStore.read(hunt_path)
-	if not Combat.is_valid_snapshot(saved) or not progress.has_recorded_result(String(saved.get("run_id", ""))):
-		return
+	return Combat.is_valid_snapshot(saved) and not _checkpoint_is_finished(saved)
+
+
+func _checkpoint_is_finished(saved: Dictionary) -> bool:
+	var run_id := String(Combat._upgrade_snapshot(saved).run_id)
+	if progress.has_recorded_result(run_id):
+		return true
+	var latest := HuntProgress.new()
+	latest.load_from(profile_path)
+	return latest.has_recorded_result(run_id)
+
+
+func _retire_finished_checkpoint(saved: Dictionary) -> Error:
 	var error := RunStore.replace_checkpoint(hunt_path, saved, {})
-	if error != OK and error != ERR_ALREADY_IN_USE:
-		_show_checkpoint_error("无法清除已结束的狩猎进度。")
+	if error == OK:
+		if _saved_hunt == saved:
+			_saved_hunt.clear()
+		if _checkpoint_error == FINISHED_CHECKPOINT_ERROR:
+			_show_checkpoint_error("")
+	elif error != ERR_ALREADY_IN_USE:
+		_show_checkpoint_error(FINISHED_CHECKPOINT_ERROR)
+	return error
 
 
 func _show_home() -> void:
-	var can_resume := _has_checkpoint()
+	var saved := RunStore.read(hunt_path)
+	var valid := Combat.is_valid_snapshot(saved)
+	var finished := valid and _checkpoint_is_finished(saved)
+	var can_resume := valid and not finished
+	if finished and _retire_finished_checkpoint(saved) == ERR_ALREADY_IN_USE:
+		can_resume = _has_checkpoint()
 	home.show_menu(best, can_resume, progress)
 	if not _checkpoint_error.is_empty():
 		home.show_run_status(_checkpoint_error)
-	elif not can_resume and not RunStore.checkpoint_fingerprints(hunt_path).is_empty():
+	elif not finished and not can_resume and not RunStore.checkpoint_fingerprints(hunt_path).is_empty():
 		home.show_run_status("此版本无法继续旧存档。开始新局前可以归档。")
 
 
@@ -462,7 +526,7 @@ func _save_checkpoint() -> Error:
 	if error == ERR_ALREADY_IN_USE:
 		message = "狩猎进度已在另一窗口更新。"
 	elif error != OK:
-		message = "无法清除已结束的狩猎进度。" if data.is_empty() else "进度未保存，请重试保存。"
+		message = FINISHED_CHECKPOINT_ERROR if data.is_empty() else "进度未保存，请重试保存。"
 		push_warning("Could not save hunt: %s" % error_string(error))
 	else:
 		_saved_hunt = saved_state
@@ -510,6 +574,8 @@ func _request_quit(save_progress := false) -> void:
 	if _quitting or _confirmation.visible:
 		return
 	var phase := game.phase
+	if phase == Combat.Phase.CAMP:
+		camp.dismiss_sale()
 	if phase in [Combat.Phase.WON, Combat.Phase.LOST]:
 		if not _checkpoint_error.is_empty():
 			_retry_result_save()
@@ -552,6 +618,7 @@ func _show_checkpoint_error(message: String) -> void:
 	%PauseStatus.visible = present
 	camp.show_save_error(message)
 	if game.phase in [Combat.Phase.WON, Combat.Phase.LOST]:
+		_sync_next_difficulty()
 		%ResultStatus.text = tr(message)
 		%ResultStatus.visible = present
 		%RetryResultSave.visible = present
@@ -660,6 +727,7 @@ func _save_preferences() -> void:
 	settings.set_value("display", "screen_shake", _screen_shake)
 	settings.set_value("locale", "language", _language)
 	var error := RunStore.write_config(preferences_path, settings)
+	home.show_preferences_save_error(error != OK)
 	if error != OK:
 		push_warning("Could not save preferences: %s" % error_string(error))
 
@@ -719,6 +787,10 @@ func _sync_preferences() -> void:
 
 func _on_phase_changed() -> void:
 	var phase := game.phase
+	if phase != Combat.Phase.PAUSE and _loadout.visible:
+		_loadout.hide()
+		_loadout_paused_hunt = false
+		%Shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	sound_bank.set_music_state(game.region_index, phase in [Combat.Phase.PLAY, Combat.Phase.PAUSE, Combat.Phase.COLLECT])
 	%Terrain.set_region(game.region_index)
 	%Shell.visible = phase != Combat.Phase.TITLE and phase != Combat.Phase.CAMP
@@ -765,8 +837,54 @@ func _on_phase_changed() -> void:
 			]
 			%ResultDamage.text = _damage_summary()
 			%ResultDamage.show()
+			var hint := _result_tactic() if not won else ""
+			%ResultTactic.text = hint
+			%ResultTactic.visible = not hint.is_empty()
 			retry_button.grab_focus()
 	_sync_hud()
+
+
+func _result_tactic() -> String:
+	if game.damage_taken.is_empty():
+		return ""
+	var source := -1
+	var most := 0
+	for kind: int in game.damage_taken:
+		if game.damage_taken[kind] > most:
+			source = kind
+			most = game.damage_taken[kind]
+	if source < 0:
+		return tr("下局可以试试 · 裂隙开始发亮就横移，等地面熄灭再折返。")
+	var beast := Catalog.enemy(source)
+	var advice := String(beast.get("advice", ""))
+	if Catalog.is_boss(source):
+		advice = Ui.BOSS_GUIDANCE.get(beast.get("boss_pattern", ""), advice)
+	if advice.is_empty():
+		match String(beast.get("behavior", "")):
+			"charge", "dash": advice = "野兽蓄力时向侧面移动，躲开冲锋再回到攻击距离。"
+			"armor": advice = "绕到厚甲野兽的侧面，或在营地换上破甲武器。"
+			_: advice = "从兽群旁边绕行，留一条能退开的路线，等空出间隙再拾取材料。"
+	return tr("下局可以试试 · %s") % tr(advice)
+
+
+func _next_difficulty() -> int:
+	var next := game.difficulty_index + 1
+	if game.phase != Combat.Phase.WON or not _checkpoint_error.is_empty() or next >= HuntProgress.DIFFICULTIES.size():
+		return -1
+	return next if progress.has_cleared(game.region_index, game.difficulty_index) else -1
+
+
+func _sync_next_difficulty() -> void:
+	var next := _next_difficulty()
+	%NextDifficulty.visible = next >= 0
+	if next >= 0:
+		%NextDifficulty.text = tr("挑战%s难度") % tr(HuntProgress.DIFFICULTIES[next])
+
+
+func _challenge_next_difficulty() -> void:
+	var next := _next_difficulty()
+	if next >= 0:
+		_confirm_start(game.selected_hunter, game.region_index, next)
 
 
 func _damage_summary() -> String:
@@ -803,6 +921,8 @@ func _sync_hud() -> void:
 	_sync_materials()
 	_sync_loadout()
 	_sync_boss()
+	if game.phase in [Combat.Phase.WON, Combat.Phase.LOST]:
+		_sync_next_difficulty()
 
 
 func _sync_life_meter() -> void:
@@ -844,6 +964,29 @@ func _sync_materials() -> void:
 		_material_tween.tween_property(materials_label, "self_modulate", Color.WHITE, 0.30)
 
 
+func _open_loadout(slot: int) -> void:
+	if _loadout.visible or %HuntGuide.visible or game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]:
+		return
+	if game.weapons.count("") == game.weapons.size():
+		return
+	_loadout_paused_hunt = game.phase != Combat.Phase.PAUSE
+	if _loadout_paused_hunt:
+		game.toggle_pause()
+	%Shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	_loadout.present(game, slot)
+
+
+func _close_loadout() -> void:
+	_loadout.hide()
+	%Shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	if game.phase == Combat.Phase.PAUSE:
+		if _loadout_paused_hunt:
+			game.toggle_pause()
+		else:
+			%PauseLoadout.grab_focus()
+	_loadout_paused_hunt = false
+
+
 func _sync_loadout() -> void:
 	if _last_loadout == game.weapons and _last_levels == game.weapon_levels and _last_loadout_locale == _language:
 		return
@@ -853,14 +996,19 @@ func _sync_loadout() -> void:
 	for slot in range(_equipment_slots.size()):
 		var icon := _equipment_slots[slot]
 		var id := game.weapons[slot]
+		var button := icon.get_parent() as Button
+		button.disabled = id.is_empty()
+		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
 		if id.is_empty():
 			icon.texture = null
-			icon.get_parent().tooltip_text = ""
+			button.tooltip_text = ""
+			button.accessibility_name = tr("空槽")
 			continue
 		var weapon: Dictionary = Catalog.WEAPONS[id]
 		icon.texture = Ui.icon(StringName(weapon.get("family", id)))
 		icon.self_modulate = HUD_ACTIVE if game.weapon_levels[slot] >= 3 else HUD_ACCENT if game.weapon_levels[slot] == 2 else HUD_QUIET
-		icon.get_parent().tooltip_text = tr(String(weapon.name)) + tr(" · %d 级") % game.weapon_levels[slot]
+		button.tooltip_text = tr(String(weapon.name)) + tr(" · %d 级") % game.weapon_levels[slot]
+		button.accessibility_name = tr("查看装备 · %s") % button.tooltip_text
 
 
 func _sync_boss() -> void:

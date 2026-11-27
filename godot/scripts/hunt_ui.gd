@@ -129,11 +129,12 @@ static func _sync_icon_tints(button: Button) -> void:
 
 static func confirmation_dialog() -> ConfirmationDialog:
 	var dialog := ConfirmationDialog.new()
-	dialog.focus_exited.connect(_restore_confirmation_focus.bind(dialog), CONNECT_DEFERRED)
+	dialog.focus_exited.connect(_restore_confirmation_focus.bind(weakref(dialog)), CONNECT_DEFERRED)
 	return dialog
 
 
-static func _restore_confirmation_focus(dialog: ConfirmationDialog) -> void:
+static func _restore_confirmation_focus(reference: WeakRef) -> void:
+	var dialog := reference.get_ref() as ConfirmationDialog
 	# An outside click can leave an embedded modal visible while its parent takes focus.
 	if not is_instance_valid(dialog) or not dialog.is_inside_tree() or not dialog.visible or not dialog.is_embedded():
 		return

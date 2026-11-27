@@ -1,0 +1,160 @@
+extends SceneTree
+
+const MainScene = preload("res://main.tscn")
+const Combat = preload("res://scripts/combat.gd")
+const Readout = preload("res://scripts/weapon_readout.gd")
+const Store = preload("res://scripts/run_store.gd")
+
+var failures := 0
+var folder := ""
+
+
+func _initialize() -> void:
+	_verify.call_deferred()
+
+
+func _verify() -> void:
+	var scene = MainScene.instantiate()
+	folder = "user://loadout-decisions-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder)) != OK:
+		quit(1)
+		return
+	scene.hunt_path = folder.path_join("hunt.cfg")
+	scene.profile_path = folder.path_join("progress.cfg")
+	scene.preferences_path = folder.path_join("settings.cfg")
+	scene.score_path = folder.path_join("score.cfg")
+	scene.tutorial_path = folder.path_join("tutorial.cfg")
+	root.add_child(scene)
+	scene.set_physics_process(false)
+	scene._set_volume(0)
+	scene._set_music_volume(0)
+	await process_frame
+	scene._start_game(2, 0, 0)
+	_check(scene.get_node("%GuideTactic").is_visible_in_tree(), "A new Forager sees a specific way to use the starter.")
+	scene.get_node("%GuideAction").pressed.emit()
+
+	var game: Combat = scene.game
+	var slot := scene.get_node("%EquipmentMark1").get_parent() as Button
+	var empty := scene.get_node("%EquipmentMark2").get_parent() as Button
+	_check(not slot.disabled and empty.disabled, "Equipped and empty slots have different activation states.")
+	slot.pressed.emit()
+	var loadout = scene._loadout
+	_check(loadout.visible and game.phase == Combat.Phase.PAUSE and loadout._effects.visible,
+		"Clicking a populated slot pauses and opens the weapon behavior.")
+	_check(loadout._numbers.text == Readout.stats_line(game.weapon_passive_stats(0)), "Inspection uses current combat values.")
+	_click_key(KEY_ESCAPE)
+	_check(not loadout.visible and game.phase == Combat.Phase.PLAY, "Close restores a hunt paused by inspection.")
+	game.toggle_pause()
+	scene.get_node("%PauseLoadout").pressed.emit()
+	_check(loadout.visible, "Pause provides a focusable inspection entry.")
+	_click_key(KEY_ESCAPE)
+	_check(not loadout.visible and game.phase == Combat.Phase.PAUSE
+		and root.gui_get_focus_owner() == scene.get_node("%PauseLoadout"), "Close returns to the original pause page and focus.")
+	game.toggle_pause()
+
+	game._enter_camp()
+	game.materials = 95
+	game.offers.assign([{"id": "spear", "kind": "weapon", "price": 8, "purchased": false}])
+	var camp = scene.camp
+	camp.present(game)
+	var before := game.weapon_passive_stats(0)
+	var next := game.weapon_preview("bramble", 2, 0)
+	_check(_text_in(camp._gear, Readout.compare(before, next)), "The equipped weapon shows its exact next upgrade.")
+	camp._upgrade_weapon(0)
+	_check(game.weapon_passive_stats(0) == next, "Buying the upgrade matches the preview.")
+	game.weapons.assign(["bramble", "sling", "axe", "hammer"])
+	game.weapon_levels.assign([2, 1, 1, 1])
+	camp.present(game)
+	camp._buy(0)
+	var balance := game.materials
+	_check(camp._slots.size() == 4 and not camp._slots[0].disabled, "All held slots can be compared before replacing.")
+	var prior := game.weapons.duplicate()
+	var previous_stats := game.weapon_passive_stats(0)
+	var expected := game.weapon_preview("spear", 1, 0)
+	var actual_cost := game.weapon_purchase_cost(0, 0)
+	_check(_text_in(camp._stock, Readout.compare(previous_stats, expected, true)), "A replacement compares the selected outgoing weapon.")
+	var second_expected := game.weapon_preview("spear", 1, 1)
+	camp._slots[1].focus_entered.emit()
+	_check(_text_in(camp._stock, Readout.compare(game.weapon_passive_stats(1), second_expected, true)),
+		"Moving focus compares the second weapon without buying.")
+	camp._cancel_replacement()
+	_check(game.weapons == prior and game.materials == balance and not game.offers[0].purchased,
+		"Cancel leaves inventory, price and offer intact.")
+	camp._buy(0)
+	camp._slots[0].pressed.emit()
+	_check(game.weapons[0] == "spear" and game.materials == balance - actual_cost
+		and game.weapon_passive_stats(0) == expected and game.offers[0].purchased, "A confirmed swap matches the selected quote and combat values.")
+
+	_check(Store.begin_update(scene.hunt_path) == OK, "Simulate a temporarily busy checkpoint.")
+	camp._request_sell(0)
+	_check(camp._sell_dialog.visible, "Sale opens its confirmation.")
+	scene._request_quit()
+	_check(not camp._sell_dialog.visible and scene._confirmation.visible,
+		"Quit with a failed save replaces the sale prompt without stacking exclusive windows.")
+	_check(game.weapons[0] == "spear" and game.materials == balance - actual_cost,
+		"Closing over a sale prompt does not sell anything.")
+	scene._confirmation.hide()
+	Store.end_update(scene.hunt_path)
+	scene._save_checkpoint()
+
+	game._begin_wave()
+	game.damage_taken[0] = 20
+	game._finish(Combat.Phase.LOST, &"lose")
+	_check(scene.get_node("%ResultTactic").is_visible_in_tree() and not scene.get_node("%NextDifficulty").visible,
+		"A loss offers advice but not a locked difficulty.")
+	scene._start_game(2, 0, 0)
+	game._finish(Combat.Phase.WON, &"win")
+	var next_action := scene.get_node("%NextDifficulty") as Button
+	_check(next_action.is_visible_in_tree(), "A recorded normal victory offers the next unlocked difficulty.")
+	next_action.pressed.emit()
+	_check(game.phase == Combat.Phase.PLAY and game.difficulty_index == 1, "The follow-up starts a real Hard hunt in the same region.")
+
+	game._enter_camp()
+	game.materials = 100
+	game.offers.assign([{"id": "exchange_bones", "kind": "item", "price": 9, "purchased": false},
+		{"id": "axe", "kind": "weapon", "price": 6, "purchased": false}])
+	_check(game.buy_offer(0), "Buy the fixture replacement discount.")
+	var discount := game.weapon_purchase_cost(1, 0)
+	game.materials = discount
+	camp.present(game)
+	camp._buy(1)
+	_check(camp._slots.size() == 4 and not camp._slots[0].disabled and camp._slots[1].disabled and not game.offers[1].purchased,
+		"A cheaper replacement is available even with an open slot, with no automatic purchase.")
+	if not camp._slots.is_empty():
+		camp._slots[0].pressed.emit()
+	_check(game.weapons[0] == "axe" and game.weapons[1].is_empty() and game.materials == 0,
+		"The discounted choice spends exactly the quoted balance.")
+
+	root.remove_child(scene)
+	scene.free()
+	await process_frame
+	var directory := DirAccess.open(folder)
+	for file in directory.get_files():
+		directory.remove(file)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))
+	print("Loadout decision checks: %d failure(s)" % failures)
+	quit(0 if failures == 0 else 1)
+
+
+func _text_in(node: Node, caption: String) -> bool:
+	if node is Label and caption in node.text:
+		return true
+	for child in node.get_children():
+		if _text_in(child, caption):
+			return true
+	return false
+
+
+func _click_key(key: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+func _check(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: ", label)

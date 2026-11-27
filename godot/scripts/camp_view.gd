@@ -2,6 +2,7 @@ extends ColorRect
 
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Readout = preload("res://scripts/weapon_readout.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
 const MUTED := Color("d7bda1")
 const SURFACE := Color("2b211b")
@@ -41,6 +42,10 @@ var _abilities_text: RichTextLabel
 var _sell_dialog: ConfirmationDialog
 var _pending_sale: Callable
 var _sale_focus: Control
+var _swap_slot: Label
+var _swap_values: Label
+var _swap_effect: Label
+var _swap_price: Label
 
 
 func _ready() -> void:
@@ -221,15 +226,13 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	_ember_balance.visible = game.ember_bank > 0
 	_ember_balance.text = tr("火种袋储备 %d/%d") % [game.ember_bank, Combat.EMBER_BANK_LIMIT]
 	_status.text = tr(_message)
-	if _replacement >= 0:
-		var price := game.weapon_purchase_cost(_replacement, 0)
-		if price >= 0:
-			_status.text += "  " + tr("需备齐 %d 材料 · 交易后余额 %d") % [int(game.offers[_replacement].price), game.materials - price]
 	_refresh_inventory()
 	Ui.clear(_stock)
 	Ui.clear(_footer)
 	var first_available: Button
-	if not game.route_options.is_empty():
+	if _replacement >= 0:
+		_show_swap_comparison()
+	elif not game.route_options.is_empty():
 		first_available = _show_routes()
 	else:
 		first_available = _show_shop()
@@ -269,7 +272,10 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	_link_resource_focus(entry, continue_button)
 
 	if _replacement >= 0:
-		_slots.front().grab_focus()
+		for slot_button in _slots:
+			if not slot_button.disabled:
+				slot_button.grab_focus()
+				break
 	elif preferred_slot >= 0 and preferred_slot < _upgrade_buttons.size() and _upgrade_buttons[preferred_slot] != null and not _upgrade_buttons[preferred_slot].disabled:
 		_upgrade_buttons[preferred_slot].grab_focus()
 	elif not preferred_resource.is_empty() and not _resource_sell_buttons.is_empty():
@@ -299,6 +305,12 @@ func _refresh_inventory() -> void:
 			var button := Ui.button(_gear, caption, _replace.bind(index))
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			Ui.set_button_icon(button, _weapon_icon(weapon))
+			var cost := game.weapon_purchase_cost(_replacement, index)
+			button.disabled = cost < 0 or cost > game.materials
+			button.focus_entered.connect(_preview_swap.bind(index))
+			button.mouse_entered.connect(func():
+				if not button.disabled:
+					button.grab_focus())
 			_slots.append(button)
 		elif weapon.is_empty() or not game.route_options.is_empty():
 			_label_with_icon(_gear, caption, _weapon_icon(weapon), 16, LIGHT)
@@ -440,9 +452,10 @@ func _leave_resource_focus(event: InputEvent, entry: Button) -> void:
 
 
 func _weapon_management_row(slot: int, caption: String) -> void:
+	var group := Ui.column(_gear, 2)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 4)
-	_gear.add_child(row)
+	group.add_child(row)
 	var title := _label_with_icon(row, caption, _weapon_icon(game.weapons[slot]), 14, LIGHT, 16)
 	title.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -460,6 +473,11 @@ func _weapon_management_row(slot: int, caption: String) -> void:
 	sell.disabled = sell_value < 0
 	sell.custom_minimum_size.y = 32.0
 	Ui.set_button_icon(sell, &"material")
+	if upgrade_cost >= 0:
+		var before := game.weapon_passive_stats(slot)
+		var after := game.weapon_preview(game.weapons[slot], game.weapon_levels[slot] + 1, slot)
+		var preview := Ui.label(group, Readout.compare(before, after), 13, MUTED)
+		preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _show_routes() -> Button:
@@ -514,6 +532,39 @@ func _field_cache_text(cache: Dictionary, each_wave := false) -> String:
 	return caption % [tr(String(cache.hint)), " / ".join(rewards)]
 
 
+func _show_swap_comparison() -> void:
+	var id: String = game.offers[_replacement].id
+	var spec: Dictionary = Catalog.WEAPONS[id]
+	var card := _panel(OFFER, EDGE, 16)
+	_stock.add_child(card)
+	var details := Ui.column(card, 8)
+	_label_with_icon(details, tr("换入 %s") % tr(String(spec.name)), _weapon_icon(id), 23, LIGHT)
+	var instructions := Ui.label(details, "聚焦左侧槽位查看差异，确认该槽位即可替换。", 14, MUTED)
+	instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_swap_slot = Ui.label(details, "", 18, LIGHT)
+	_swap_values = Ui.label(details, "", 16, LIGHT)
+	_swap_effect = Ui.label(details, "", 15, MUTED)
+	_swap_price = Ui.label(details, "", 16, COPPER)
+	for label in [_swap_slot, _swap_values, _swap_effect, _swap_price]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_swap(0)
+
+
+func _preview_swap(slot: int) -> void:
+	if _replacement < 0 or not is_instance_valid(_swap_slot):
+		return
+	var outgoing := game.weapons[slot]
+	var incoming: String = game.offers[_replacement].id
+	var after := game.weapon_preview(incoming, 1, slot)
+	var cost := game.weapon_purchase_cost(_replacement, slot)
+	_swap_slot.text = tr("槽位 %d · %s") % [slot + 1,
+		tr("空槽") if outgoing.is_empty() else tr(String(Catalog.WEAPONS[outgoing].name))]
+	_swap_values.text = Readout.stats_line(after) if outgoing.is_empty() else Readout.compare(game.weapon_passive_stats(slot), after, true)
+	_swap_effect.text = Readout.effect_line(after)
+	_swap_effect.visible = not _swap_effect.text.is_empty()
+	_swap_price.text = tr("实付 %d 材料 · 交易后余额 %d") % [cost, game.materials - cost] if cost >= 0 else ""
+
+
 func _show_shop() -> Button:
 	var actions := HBoxContainer.new()
 	_stock.add_child(actions)
@@ -549,10 +600,14 @@ func _show_shop() -> Button:
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		if is_weapon:
-			var stats := tr("基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d") % [
-				data["damage"], data["interval"], data["range"],
-			]
-			Ui.label(group, stats, 12, MUTED)
+			var free_slot := game.weapons.find("")
+			var stats := game.weapon_preview(id, 1, free_slot)
+			var numbers := Ui.label(group, Readout.stats_line(stats, free_slot >= 0), 13, MUTED)
+			numbers.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			var shape := Readout.effect_line(stats)
+			if not shape.is_empty():
+				var effect := Ui.label(group, shape, 13, COPPER)
+				effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		else:
 			var limit := int(data.get("max_stacks", 0))
 			var owned := game.owned_items.count(id)
@@ -560,21 +615,22 @@ func _show_shop() -> Button:
 			if owned == 0 and limit > 1:
 				stack_rule = tr("最多叠加 %d 件") % limit
 			Ui.label(group, tr("消耗品") if consumable else stack_rule, 12, MUTED)
-		var caption := tr("购买 · %d 材料") % int(offer["price"])
+		var price := int(offer.price)
+		var quote := _lowest_weapon_quote(index) if is_weapon else price
+		var required := quote if quote >= 0 else price
+		var caption := tr("购买 · %d 材料") % required
 		var blocked := "" if is_weapon else game.item_purchase_block(id, int(offer["price"]))
 		if offer["purchased"]:
 			caption = "已购"
 		elif not blocked.is_empty():
 			caption = blocked
-		elif game.materials < int(offer["price"]):
-			caption = tr("需 %d 材料") % int(offer["price"])
-		elif is_weapon:
-			var quote := game.weapon_purchase_cost(index, maxi(0, game.weapons.find("")))
-			if quote >= 0 and quote < int(offer["price"]):
-				caption = tr("需 %d · 实付 %d") % [int(offer["price"]), quote]
+		elif game.materials < required:
+			caption = tr("需 %d 材料") % required
+		elif is_weapon and required < price:
+			caption = tr("原价 %d · 实付 %d") % [price, required]
 		var button := Ui.button(group, caption, _buy.bind(index))
 		Ui.set_button_icon(button, &"check" if offer["purchased"] else &"material")
-		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < int(offer["price"])
+		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < required
 		if index >= grid.columns:
 			var above := buy_buttons[index - grid.columns]
 			above.focus_neighbor_bottom = above.get_path_to(button)
@@ -591,10 +647,20 @@ func _choose_route(index: int) -> void:
 		_refresh()
 
 
+func _lowest_weapon_quote(index: int) -> int:
+	var lowest := -1
+	for slot in range(game.weapons.size()):
+		var quote := game.weapon_purchase_cost(index, slot)
+		if quote >= 0 and (lowest < 0 or quote < lowest):
+			lowest = quote
+	return lowest
+
+
 func _buy(index: int) -> void:
-	if game.offers[index]["kind"] == "weapon" and "" not in game.weapons:
+	var empty := game.weapons.find("")
+	if game.offers[index]["kind"] == "weapon" and (empty < 0 or _lowest_weapon_quote(index) < game.weapon_purchase_cost(index, empty)):
 		_replacement = index
-		_message = "武器槽已满。选择要替换的武器，或取消换装。"
+		_message = "武器槽已满。选择要替换的武器，或取消换装。" if empty < 0 else "选择槽位，查看新装备与实付价格。"
 		_refresh()
 		return
 	_complete_buy(index, -1)
@@ -606,7 +672,11 @@ func _replace(slot: int) -> void:
 
 func _complete_buy(index: int, slot: int) -> void:
 	if game.buy_offer(index, slot):
-		_message = "已备好姜草丸，下波抵消一次泥地减速。" if game.offers[index].id == "ginger_pill" else "已购买。"
+		var offer := game.offers[index]
+		if offer.kind == "weapon":
+			_message = tr("已装备 %s · 下波生效") % tr(String(Catalog.WEAPONS[offer.id].name))
+		else:
+			_message = "已备好姜草丸，下波抵消一次泥地减速。" if offer.id == "ginger_pill" else "已购买。"
 	else:
 		_message = "当前无法购买，请确认材料与装备槽。"
 	_replacement = -1
@@ -649,6 +719,13 @@ func _request_resource_sale(id: String) -> void:
 	var name_text := tr(String(Catalog.item_data(id).name))
 	var sale := tr("出售 1 件%s，获得 %d 材料。") % [name_text, refund]
 	_show_sale("出售资源", sale, refund, _sell_resource.bind(id, refund, game.owned_items.count(id), game.materials))
+
+
+func dismiss_sale() -> void:
+	if _sell_dialog.visible:
+		_sale_focus = null
+		_sell_dialog.hide()
+		_cancel_sell()
 
 
 func _show_sale(title: String, description: String, refund: int, action: Callable) -> void:

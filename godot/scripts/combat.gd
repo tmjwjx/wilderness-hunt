@@ -539,16 +539,18 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 	if not _can_trade() or index < 0 or index >= offers.size():
 		return false
 	var offer := offers[index]
-	if offer.purchased or materials < int(offer.price):
+	if offer.purchased:
 		return false
 	var id := String(offer.id)
 	var cost := int(offer.price)
-	if offer.kind == "weapon":
+	var weapon_offer: bool = offer.kind == "weapon"
+	if weapon_offer:
 		if slot == -1:
 			slot = weapons.find("")
 		cost = weapon_purchase_cost(index, slot)
-		if cost < 0:
-			return false
+	if cost < 0 or materials < cost:
+		return false
+	if weapon_offer:
 		weapons[slot] = id
 		weapon_levels[slot] = 1
 	else:
@@ -645,7 +647,11 @@ func weapon_purchase_cost(index: int, slot: int) -> int:
 	var offer := offers[index]
 	if offer.kind != "weapon" or offer.purchased:
 		return -1
-	var refund := int(_gear.amount("replace_refund")) if not weapons[slot].is_empty() else 0
+	return _weapon_offer_cost(offer, not weapons[slot].is_empty())
+
+
+func _weapon_offer_cost(offer: Dictionary, replacing: bool) -> int:
+	var refund := int(_gear.amount("replace_refund")) if replacing else 0
 	var family_refund := int(_gear.amount("new_family_refund"))
 	if family_refund > 0 and Equipment.family_of(String(offer.id)) not in _camp_weapon_families():
 		refund += family_refund
@@ -1031,13 +1037,15 @@ func _count_initial_stock() -> void:
 	_trial.stock_visits += 1
 	var has_eligible_offer := false
 	var affordable := 0
+	var can_replace := weapons.count("") < SLOT_COUNT
 	for offer in offers:
 		if not _valid_saved_offer(offer) or offer.purchased:
 			continue
 		if offer.kind == "item" and not item_purchase_block(String(offer.id), int(offer.price)).is_empty():
 			continue
 		has_eligible_offer = true
-		if int(offer.price) <= materials:
+		var cost := _weapon_offer_cost(offer, can_replace) if offer.kind == "weapon" else int(offer.price)
+		if cost <= materials:
 			affordable += 1
 	_trial.affordable_offers += affordable
 	if has_eligible_offer and affordable == 0:
@@ -1547,6 +1555,8 @@ func _find_target(distance: float, targeting: String, radius: float) -> Enemy:
 	var closest_distance := sight_squared
 	var best_priority := -INF
 	var binary_priority := targeting == "aligned" or targeting == "isolated"
+	var line_targeting := targeting == "spear_line"
+	var visible: Array[Enemy] = []
 	for enemy in enemies:
 		if enemy.hp <= 0:
 			continue
@@ -1557,12 +1567,42 @@ func _find_target(distance: float, targeting: String, radius: float) -> Enemy:
 			return enemy
 		if binary_priority and best_priority == 1.0 and gap > closest_distance:
 			continue
-		var priority := 0.0 if targeting.is_empty() else _target_priority(enemy, targeting, sight, radius)
+		if line_targeting:
+			visible.append(enemy)
+		var priority := 0.0 if line_targeting or targeting.is_empty() else _target_priority(enemy, targeting, sight, radius)
 		if priority > best_priority or (priority == best_priority and gap <= closest_distance):
 			closest = enemy
 			closest_distance = gap
 			best_priority = priority
-	return closest
+	return _prefer_spear_line(closest, visible, radius) if line_targeting else closest
+
+
+func _prefer_spear_line(nearest: Enemy, visible: Array[Enemy], width: float) -> Enemy:
+	if nearest == null or visible.size() < 2:
+		return nearest
+	var distance := player.position.distance_to(nearest.position)
+	if distance <= HUNTER_CONTACT_RADIUS + nearest.radius + 18.0:
+		return nearest
+	var aim := nearest
+	var closest_line_squared := INF
+	for candidate in visible:
+		var offset := candidate.position - player.position
+		var gap := offset.length_squared()
+		if gap >= closest_line_squared:
+			continue
+		var direction := offset.normalized()
+		for follower in visible:
+			if follower == candidate:
+				continue
+			if _in_linear_strike(follower.position - player.position, direction, width + follower.radius):
+				aim = candidate
+				closest_line_squared = gap
+				break
+	return aim
+
+
+static func _in_linear_strike(offset: Vector2, direction: Vector2, width: float) -> bool:
+	return offset.dot(direction) >= 0.0 and absf(offset.cross(direction)) <= width
 
 
 func _find_flank_target(primary: Enemy, forward: Vector2, distance: float, projectile_radius: float) -> Enemy:
@@ -1632,9 +1672,9 @@ func _target_priority(enemy: Enemy, targeting: String, sight: float, radius: flo
 	return 0.0
 
 
-func _zone_radius(spec: Dictionary, family: String) -> float:
+func _zone_radius(spec: Dictionary, family: String, include_prepared := true) -> float:
 	var radius := float(spec.radius) + _gear.amount("area", family)
-	if _branch_knot_ready:
+	if include_prepared and _branch_knot_ready:
 		radius += _gear.amount("edge_area", family)
 	return radius
 
@@ -1719,13 +1759,36 @@ func hunter_attack_prepared() -> bool:
 
 
 func weapon_passive_stats(slot: int) -> Dictionary:
-	var spec: Dictionary = Catalog.WEAPONS[weapons[slot]]
-	var family := Equipment.family_of(weapons[slot])
-	var level := weapon_levels[slot]
-	return {
+	return weapon_preview(weapons[slot], weapon_levels[slot], slot)
+
+
+func weapon_preview(id: String, level: int, slot: int = -1) -> Dictionary:
+	var spec: Dictionary = Catalog.WEAPONS[id]
+	var family := Equipment.family_of(id)
+	var loadout := weapons.duplicate()
+	if slot >= 0:
+		loadout[slot] = id
+	var perk := _hunter_perk()
+	var stats := {
 		"damage": maxi(1, roundi(float(spec.damage) * _weapon_damage_scale(level, family))),
-		"interval": _weapon_interval(float(spec.interval), level, family, _kit_haste(_hunter_perk()), 1.0),
+		"interval": _weapon_interval(float(spec.interval), level, family, _kit_haste(perk, loadout), 1.0),
+		"range": float(spec.range) + _gear.amount("range", family),
 	}
+	match String(spec.mode):
+		"zone":
+			stats.area = _zone_radius(spec, family, false)
+			stats.tick = float(spec.get("tick", 0.40))
+		"projectile", "pierce":
+			var passes := _weapon_pierce(spec, family, perk)
+			if passes > 0 or spec.mode == "pierce":
+				stats.targets = 1 + passes
+			if int(spec.get("shots", 1)) > 1:
+				stats.shots = int(spec.shots)
+	return stats
+
+
+func _weapon_pierce(spec: Dictionary, family: String, perk: String) -> int:
+	return int(spec.pierce) + player.pierce + (1 if perk == "extra_pierce" and family == "spear" else 0)
 
 
 func _weapon_damage_scale(level: int, family: String) -> float:
@@ -1737,11 +1800,11 @@ func _weapon_interval(interval: float, level: int, family: String, kit_haste: fl
 	return maxf(0.12, interval / (haste * kit_haste * speed_bonus * (1.0 + 0.08 * (level - 1))))
 
 
-func _kit_haste(perk: String) -> float:
+func _kit_haste(perk: String, loadout: Array[String]) -> float:
 	var kit_haste := 1.0
 	if perk == "varied_kit":
 		var families := {}
-		for id in weapons:
+		for id in loadout:
 			if not id.is_empty():
 				var weapon: Dictionary = Catalog.WEAPONS[id]
 				families[weapon.get("family", weapon.mode)] = true
@@ -1752,7 +1815,7 @@ func _kit_haste(perk: String) -> float:
 func _fire(delta: float) -> void:
 	_update_pending_strikes(delta)
 	var perk := _hunter_perk()
-	var kit_haste := _kit_haste(perk)
+	var kit_haste := _kit_haste(perk, weapons)
 	for slot in range(SLOT_COUNT):
 		var id := weapons[slot]
 		if id.is_empty():
@@ -1766,7 +1829,11 @@ func _fire(delta: float) -> void:
 		var level := weapon_levels[slot]
 		var reach := float(spec.range) + _gear.amount("range", family)
 		var area := _zone_radius(spec, family) if mode == "zone" else 0.0
-		var target := _find_target(reach, String(spec.get("targeting", "")), area if mode == "zone" else float(spec.radius))
+		var targeting := String(spec.get("targeting", ""))
+		var shape_radius := area if mode == "zone" else float(spec.radius)
+		if targeting == "spear_line":
+			shape_radius += _gear.amount("area", family)
+		var target := _find_target(reach, targeting, shape_radius)
 		if target == null:
 			continue
 		var direction := player.position.direction_to(target.position)
@@ -1779,7 +1846,7 @@ func _fire(delta: float) -> void:
 			_hazard_ready = false
 		var base_power := float(spec.damage) * damage_scale
 		var power := maxi(1, roundi(base_power))
-		var pierce := int(spec.pierce) + player.pierce + (1 if perk == "extra_pierce" and family == "spear" else 0)
+		var pierce := _weapon_pierce(spec, family, perk)
 		match mode:
 			"projectile":
 				var count := int(spec.get("shots", 1))
@@ -1884,7 +1951,7 @@ func _melee_targets(strike: MeleeStrike, origin: Vector2) -> Array[Enemy]:
 		var offset := enemy.position - origin
 		if offset.length_squared() > reach_squared or enemy.hp <= 0:
 			continue
-		var in_shape := offset.dot(direction) >= 0.0 and absf(offset.cross(direction)) <= strike.width + enemy.radius if linear else (
+		var in_shape := _in_linear_strike(offset, direction, strike.width + enemy.radius) if linear else (
 			strike.arc >= TAU or offset.is_zero_approx() or offset.normalized().dot(direction) >= facing_limit
 		)
 		if in_shape and not _blocking_root(origin, enemy.position).has_area():

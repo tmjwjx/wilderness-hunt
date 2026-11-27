@@ -50,10 +50,10 @@ const BASE_WEAPONS: Dictionary[String, Dictionary] = {
 	},
 	"spear": {
 		"name": "兽骨长矛",
-		"description": "沿直线穿刺，适合将前后两排来敌串在一起。",
+		"description": "沿直线穿刺。优先串起附近的野兽，贴身威胁优先。",
 		"price": 8, "mode": "pierce",
 		"damage": 31, "interval": 0.68, "range": 236.0,
-		"radius": 17.0, "pierce": 2, "slow": 0.0,
+		"radius": 17.0, "pierce": 2, "slow": 0.0, "targeting": "spear_line",
 	},
 	"dart": {
 		"name": "碎石镖",
