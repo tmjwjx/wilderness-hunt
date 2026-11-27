@@ -2,7 +2,8 @@
 
 原始洪荒题材的单人俯视角生存游戏，使用 Godot 4.7 和 GDScript。
 
-- 游戏工程入口在 [godot/project.godot](godot/project.godot)，用 Godot 打开后按 F5 运行。
+- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.23 Mac 候选包验收记录](docs/洪荒猎场-0.9.23验收记录.md)
+- 开发时用 Godot 打开 [godot/project.godot](godot/project.godot)，按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
 - [0.8.0 验收记录](docs/洪荒猎场-0.8.0验收记录.md)记录四猎场开放、实时猎人名册与局内动作。
 - [0.7.5 验收记录](docs/洪荒猎场-0.7.5验收记录.md)记录确认框输入修复和旧档升级、回退。
@@ -54,6 +55,8 @@ godot --headless --path godot --script res://tests/normal_runs.gd -- --roster
 ```
 
 macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` 替换命令中的 `godot`。
+
+核对独立包的并发存档或退出行为时，使用 `--main-pack` 加载该包，并将同一份载荷的绝对路径作为 `-- --verify-pack <载荷路径>` 传给 `save_transactions.gd` 或 `quit_guard.gd`。两项测试启动的子进程也会加载这份载荷。
 
 `godot --headless --path godot --script res://tests/combat_budget.gd` 记录四个猎场第 15 波高密度场景的战斗逻辑耗时。使用同一引擎和机器对照各版本，输出中的状态指纹用于检查结果是否一致。
 

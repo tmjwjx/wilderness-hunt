@@ -14,11 +14,16 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() == 3:
 		_run_worker.call_deferred(args[0], args[1], int(args[2]))
-	else:
+	elif args.is_empty():
 		_verify.call_deferred()
+	elif args.size() == 2 and args[0] == "--verify-pack" and args[1].is_absolute_path() and "://" not in args[1] and FileAccess.file_exists(args[1]):
+		_verify.call_deferred(args[1])
+	else:
+		printerr("Use the source project, or pass -- --verify-pack <absolute pack path>.")
+		quit(2)
 
 
-func _verify() -> void:
+func _verify(pack := "") -> void:
 	var folder := OS.get_temp_dir().path_join("save-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	if DirAccess.make_dir_absolute(folder) != OK:
 		printerr("Could not create isolated save fixture.")
@@ -28,7 +33,7 @@ func _verify() -> void:
 	_verify_legacy_interruption(folder)
 	_verify_checkpoint_receipt(folder)
 	_verify_checkpoint_archival(folder)
-	await _verify_processes(folder)
+	await _verify_processes(folder, pack)
 	for pid in _children:
 		if OS.is_process_running(pid):
 			OS.kill(pid)
@@ -187,9 +192,9 @@ func _write_bytes(path: String, bytes: PackedByteArray) -> bool:
 	return stored
 
 
-func _verify_processes(folder: String) -> void:
+func _verify_processes(folder: String, pack: String) -> void:
 	var path := folder.path_join("progress.cfg")
-	var owner := _spawn(folder, "hold", 0)
+	var owner := _spawn(folder, "hold", 0, pack)
 	if owner <= 0:
 		return
 	if not await _wait_for(func(): return FileAccess.file_exists(folder.path_join("held"))):
@@ -209,7 +214,7 @@ func _verify_processes(folder: String) -> void:
 
 	var writers: Array[int] = []
 	for worker in range(WORKERS):
-		var pid := _spawn(folder, "write", worker)
+		var pid := _spawn(folder, "write", worker, pack)
 		if pid <= 0:
 			return
 		writers.append(pid)
@@ -234,13 +239,18 @@ func _verify_processes(folder: String) -> void:
 	_check(progress.run_count == expected, "a repeated run ID still counts once")
 
 
-func _spawn(folder: String, mode: String, worker: int) -> int:
-	var pid := OS.create_process(OS.get_executable_path(), [
-		"--headless", "--path", ProjectSettings.globalize_path("res://"),
-		"--script", "res://tests/save_transactions.gd",
+func _spawn(folder: String, mode: String, worker: int, pack: String) -> int:
+	var args := PackedStringArray(["--headless", "--audio-driver", "Dummy"])
+	if pack.is_empty():
+		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
+	else:
+		args.append_array(["--path", folder, "--main-pack", pack])
+	args.append_array([
+		"--script", ProjectSettings.globalize_path(get_script().resource_path),
 		"--log-file", ProjectSettings.globalize_path(folder.path_join("%s-%d.log" % [mode, worker])),
 		"--", folder, mode, str(worker),
 	])
+	var pid := OS.create_process(OS.get_executable_path(), args)
 	_check(pid > 0, "start independent save test process")
 	if pid > 0:
 		_children.append(pid)
