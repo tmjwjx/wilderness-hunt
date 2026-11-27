@@ -16,6 +16,8 @@ const MAX_PROJECTILE_TRACES := 24
 const MAX_BEAST_STATUS := 10
 const MAX_ENEMY_STRIKES := 10
 const ENEMY_STRIKE_TIME := 0.26
+const MAX_ARMOR_IMPACTS := 9
+const ARMOR_IMPACT_TIME := 0.22
 const THROW_RELEASE := 0.66
 const HURT_MARK_TIME := 0.52
 const PEBBLE_CORE_FRAME := Vector2(16, 15)
@@ -103,10 +105,25 @@ class EnemyStrike:
 		leaped = leap
 
 
+class ArmorImpact:
+	var origin: Vector2
+	var direction: Vector2
+	var radius: float
+	var pierced: bool
+	var left := ARMOR_IMPACT_TIME
+
+	func _init(at: Vector2, reach: float, outward: Vector2, breaks_guard: bool) -> void:
+		origin = at
+		radius = reach
+		direction = outward
+		pierced = breaks_guard
+
+
 var game: Combat
 var _sparks: Array[Spark] = []
 var _swings: Array[Swing] = []
 var _enemy_strikes: Array[EnemyStrike] = []
+var _armor_impacts: Array[ArmorImpact] = []
 var _rng := RandomNumberGenerator.new()
 var _scale := 1.0
 var _sprite := Transform2D.IDENTITY
@@ -129,6 +146,7 @@ func attach(round: Combat) -> void:
 	game = round
 	load_sprite_atlas()
 	game.impact.connect(_on_impact)
+	game.armor_struck.connect(_on_armor_struck)
 	game.hunter_hurt.connect(_on_hunter_hurt)
 	game.enemy_area_struck.connect(_on_enemy_struck)
 	game.beast_pushed.connect(_on_beast_pushed)
@@ -152,6 +170,7 @@ func reset_effects() -> void:
 	_sparks.clear()
 	_swings.clear()
 	_enemy_strikes.clear()
+	_armor_impacts.clear()
 	_hurt_left = 0.0
 	_pickup_flights.clear()
 	_weapon_recoil.fill(0.0)
@@ -184,6 +203,7 @@ func _on_phase_changed() -> void:
 		_sparks.clear()
 		_swings.clear()
 		_enemy_strikes.clear()
+		_armor_impacts.clear()
 		_hurt_left = 0.0
 	queue_redraw()
 
@@ -225,6 +245,10 @@ func tick(delta: float) -> void:
 		_enemy_strikes[index].left -= delta
 		if _enemy_strikes[index].left <= 0.0:
 			_enemy_strikes.remove_at(index)
+	for index in range(_armor_impacts.size() - 1, -1, -1):
+		_armor_impacts[index].left -= delta
+		if _armor_impacts[index].left <= 0.0:
+			_armor_impacts.remove_at(index)
 	_hurt_left = maxf(0.0, _hurt_left - delta)
 	queue_redraw()
 
@@ -276,6 +300,12 @@ func _on_impact(at: Vector2, kind: int, burst: bool) -> void:
 		var angle := _rng.randf_range(-0.96, 0.96) + _hunter_pose.hurt_direction.angle() if kind == -1 else _rng.randf_range(0.0, TAU)
 		var impulse := Vector2.from_angle(angle) * _rng.randf_range(36.0, 134.0)
 		_add_spark(at, impulse, _rng.randf_range(0.13, 0.25), color)
+
+
+func _on_armor_struck(at: Vector2, radius: float, toward_source: Vector2, pierced: bool) -> void:
+	if _armor_impacts.size() == MAX_ARMOR_IMPACTS:
+		_armor_impacts.pop_front()
+	_armor_impacts.append(ArmorImpact.new(at / game.size, radius, toward_source, pierced))
 
 
 func _on_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String) -> void:
@@ -394,6 +424,8 @@ func _draw() -> void:
 		_draw_material(at, flight.amount, lerpf(1.08, 0.55, progress * progress))
 
 
+	for armor in _armor_impacts:
+		_draw_armor_impact(armor)
 	for spark in _sparks:
 		var color := spark.color
 		color.a *= spark.left / spark.life
@@ -405,6 +437,32 @@ func _draw() -> void:
 			_draw_sprite(material_cell() + 2, SPARK_FRAME, color)
 	if _hurt_left > 0.0:
 		_draw_hurt_mark()
+
+
+func _draw_armor_impact(armor: ArmorImpact) -> void:
+	var remaining := armor.left / ARMOR_IMPACT_TIME
+	var travel := 1.0 - remaining
+	var at := armor.origin * game.size
+	_place(at, 1.0, false, armor.direction.angle())
+	var rim := armor.radius + 4.0
+	if armor.pierced:
+		var chalk := Color(1.0, 0.91, 0.75, remaining)
+		var tip := Vector2(rim - 13.0 - travel * 9.0, 0.0)
+		# The split points into the body while fragments separate along the armor.
+		for side: float in [-1.0, 1.0]:
+			var joint := Vector2(rim - 4.0, side * (5.0 + travel * 6.0))
+			var shard := Vector2(rim + 7.0 + travel * 4.0, side * (11.0 + travel * 13.0))
+			draw_line(tip, joint, chalk, 2.8, true)
+			draw_line(joint + Vector2(2.0, side * 3.0), shard, chalk, 2.0, true)
+	else:
+		var copper := Color(1.0, 0.73, 0.42, remaining)
+		var radius := rim + travel * 6.0
+		var arc := 0.43 + travel * 0.19
+		draw_arc(Vector2.ZERO, radius, -arc, arc, 10, Color(0.25, 0.13, 0.08, remaining * 0.9), 5.0, true)
+		draw_arc(Vector2.ZERO, radius, -arc, arc, 10, copper, 2.7, true)
+		for side: float in [-1.0, 1.0]:
+			var chip := Vector2(radius + travel * 13.0, side * (5.0 + travel * 12.0))
+			draw_line(chip - Vector2(5.0, side * 2.0), chip, copper, 2.0, true)
 
 
 static func projectile_trace_length(projectile: Combat.Projectile) -> float:

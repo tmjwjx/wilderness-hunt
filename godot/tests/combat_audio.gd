@@ -30,6 +30,7 @@ func _verify() -> void:
 	root.add_child(_scene)
 	_scene.set_physics_process(false)
 	_bank = _scene.sound_bank
+	_verify_armor_cues()
 	_verify_combat_events()
 	_verify_priority_and_levels()
 	await _verify_peak_limit()
@@ -40,6 +41,32 @@ func _verify() -> void:
 	DirAccess.remove_absolute(folder)
 	print("Combat audio: %d failure(s)." % _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+func _verify_armor_cues() -> void:
+	var game: Combat = _scene.game
+	_setup_target(game, "sling")
+	game.enemies[0].angle = PI
+	game._fire(0.2)
+	game._update_projectiles(0.3)
+	var band := _bank._voices[&"armor_impact"]
+	_check(band.stream == _bank._sounds[&"armor_deflect"], "A real frontal sling hit selects the armor clack.")
+
+	_setup_target(game, "spear")
+	game.enemies[0].angle = PI
+	game._fire(0.2)
+	_check(band.stream == _bank._sounds[&"armor_pierce"], "A spear through frontal armor selects the crack.")
+	var blocked := _bank._sounds[&"armor_deflect"]
+	var pierced := _bank._sounds[&"armor_pierce"]
+	_check(blocked.data != pierced.data, "The two armor sounds use different PCM clips.")
+
+	_bank._last_played.clear()
+	_bank._play_at(&"armor_deflect", 1000)
+	_bank._play_at(&"armor_pierce", 1020)
+	_check(band.stream == blocked and _bank._last_played[&"armor_impact"] == 1000,
+		"Hits in the same burst share one bounded armor voice.")
+	_bank._play_at(&"armor_pierce", 1200)
+	_check(band.stream == pierced, "A new impact can play the other armor sound after the debounce.")
 
 
 func _verify_combat_events() -> void:

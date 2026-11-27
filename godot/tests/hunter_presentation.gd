@@ -236,6 +236,7 @@ func _verify_battle_feedback() -> void:
 	_verify_steps_and_recoil()
 	_verify_projectile_feedback()
 	_verify_beast_feedback_and_budget()
+	_verify_armor_feedback()
 	_verify_enemy_strikes()
 	_verify_leap_and_fissure_feedback()
 	for kind in ["sweep", "pierce", "strip", "slam", "aftershock"]:
@@ -245,6 +246,56 @@ func _verify_battle_feedback() -> void:
 			length += trace[index - 1].distance_to(trace[index])
 		_check(trace.size() >= 2 and length <= 36.0, "Each melee effect uses a short trace, including " + kind + ".")
 		_check(trace != Arena.swing_trace(kind, 240.0, 2.2, 0.2), "The short " + kind + " trace animates over the resolved strike.")
+
+
+func _verify_armor_feedback() -> void:
+	var arena := _new_arena("sling")
+	var game := arena.game
+	game._spawn_enemy(game.player.position + Vector2.RIGHT * 90.0, Combat.EnemyKind.ELITE_HORNBACK)
+	var beast := game.enemies[0]
+	beast.angle = PI
+	var sling_damage := int(game.weapon_passive_stats(0).damage)
+	game._fire(0.2)
+	game._update_projectiles(0.3)
+	var armor := arena._armor_impacts
+	_check(beast.max_hp - beast.hp == roundi(sling_damage * 0.48)
+		and armor.size() == 1 and not armor[0].pierced
+		and armor[0].direction.is_equal_approx(Vector2.LEFT)
+		and (armor[0].origin * game.size).is_equal_approx(beast.position),
+		"The reduced projectile hit marks the real side of frontal armor.")
+	var start_hp := beast.hp
+	game.weapons[0] = "spear"
+	game._weapon_cooldowns.fill(0.0)
+	game._fire(0.2)
+	_check(start_hp - beast.hp == int(game.weapon_passive_stats(0).damage)
+		and armor.size() == 2 and armor[1].pierced and armor[1].direction.is_equal_approx(Vector2.LEFT),
+		"The actual spear strike penetrates the guarded side and selects split fragments.")
+	game.toggle_pause()
+	arena.tick(Arena.ARMOR_IMPACT_TIME + STEP)
+	_check(armor.size() == 2, "Armor feedback stays still during pause.")
+	game.toggle_pause()
+	arena.tick(Arena.ARMOR_IMPACT_TIME + STEP)
+	_check(armor.is_empty(), "Armor feedback expires without accumulating.")
+
+	game.player.position = beast.position + Vector2.RIGHT * 90.0
+	game.weapons[0] = "sling"
+	game._weapon_cooldowns.fill(0.0)
+	start_hp = beast.hp
+	game._fire(0.2)
+	game._update_projectiles(0.3)
+	_check(start_hp - beast.hp == sling_damage and armor.is_empty(),
+		"An ordinary flank shot applies full damage with ordinary feedback.")
+	beast.burn_damage = 4
+	beast.burn_left = 1.0
+	game._update_burns(STEP)
+	_check(armor.is_empty(), "A persistent damage tick does not masquerade as a breaking strike.")
+
+	for _hit in range(Arena.MAX_ARMOR_IMPACTS + 3):
+		game._hit_enemy(beast, 1, beast.position + Vector2.LEFT * 30.0)
+	_check(armor.size() == Arena.MAX_ARMOR_IMPACTS, "Crowded armor effects stay within the draw budget.")
+	game._enter_camp()
+	_check(armor.is_empty(), "The next camp clears every remaining armor effect.")
+	arena.free()
 
 
 func _verify_steps_and_recoil() -> void:

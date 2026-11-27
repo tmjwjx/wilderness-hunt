@@ -139,8 +139,13 @@ func _verify() -> void:
 	home.get_node("%OpenJournal").pressed.emit()
 	_check(journal._list.get_item_text(0) == "Boar", "encounter appears localized in the journal")
 	scene.progress.discover_beast("turning_croc")
+	scene.progress.discover_beast("elite_hornback")
 	journal._tabs[0].pressed.emit()
 	for index in range(journal._list.item_count):
+		if journal._list.get_item_text(index) == "Twohorn":
+			journal._show_entry(index)
+			_check("frontal sweep warning" in journal._details.text and "pierce its front armor" in journal._details.text,
+				"the armor encounter teaches both dodging the sweep and piercing the guard")
 		if journal._list.get_item_text(index) == "Mudbreaker Croc":
 			journal._show_entry(index)
 			break

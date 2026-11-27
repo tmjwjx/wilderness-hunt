@@ -170,6 +170,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "hornback", "name": "角背兽", "behavior": "armor", "tier": "normal", "art": 2,
+		"advice": "铜色弧光表示正面护甲挡住了部分伤害。绕到侧腹，或用长矛、岩槌从正面破甲。",
 		"hp": 94, "speed": 65.0, "radius": 23.0, "damage": 22,
 		"color": Color("b78047"), "accent": Color("735130"),
 	},
@@ -186,6 +187,7 @@ const ENEMIES: Array[Dictionary] = [
 	},
 	{
 		"id": "elite_hornback", "name": "双角背", "behavior": "armor", "tier": "elite", "art": 5,
+		"advice": "看到正面的扇形预警就横移，趁它收招打侧腹。长矛、岩槌可以正面破甲。",
 		"hp": 255, "speed": 57.0, "radius": 29.0, "damage": 28,
 		"color": Color("bc934f"), "accent": Color("7b5137"),
 	},

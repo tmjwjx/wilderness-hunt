@@ -6,6 +6,7 @@ signal beast_encountered(id: String)
 signal hunt_challenge_changed
 signal cue_played(cue: StringName)
 signal impact(at: Vector2, kind: int, burst: bool)
+signal armor_struck(at: Vector2, radius: float, toward_source: Vector2, pierced: bool)
 signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String)
 signal hunter_attacked(family: StringName, direction: Vector2, slot: int)
 signal material_collected(at: Vector2, amount: int)
@@ -2376,7 +2377,7 @@ func _update_burns(delta: float) -> void:
 		if enemy.burn_tick <= 0.0:
 			enemy.burn_tick += 0.45
 			var previous_hp := enemy.hp
-			_hit_enemy(enemy, enemy.burn_damage, enemy.position, true)
+			_hit_enemy(enemy, enemy.burn_damage, enemy.position, true, false)
 			_credit_weapon(enemy.burn_weapon_slot, previous_hp - enemy.hp, enemy.hp == 0)
 		if enemy.burn_left <= 0.0:
 			enemy.burn_damage = 0
@@ -2428,21 +2429,29 @@ func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = 
 	if weapon_slot >= 0 and weapon_slot != enemy.fracture_slot and _wave_elapsed < enemy.fracture_until:
 		damage = roundi(float(power) * (1.0 + enemy.fracture))
 		_clear_fracture(enemy)
+	var guarded := enemy.behavior == "armor" and _blocks_armor_hit(enemy, origin)
 	if enemy.tier == "boss":
 		damage = roundi(damage * (1.5 if enemy.vulnerable else 0.32))
-	elif not breaks_armor and enemy.behavior == "armor" and _blocks_armor_hit(enemy, origin):
+	elif guarded and not breaks_armor:
 		damage = roundi(damage * 0.48)
 	var lost_hp := mini(enemy.hp, maxi(1, damage))
 	enemy.hp = maxi(0, enemy.hp - maxi(1, damage))
 	_credit_weapon(weapon_slot, lost_hp, enemy.hp == 0)
-	enemy.hit = 0.085
+	enemy.hit = 0.045 if guarded and direct and not breaks_armor else 0.085
 	enemy.visual_hit_direction = origin.direction_to(enemy.position)
 	if enemy.hp > 0 and enemy.tier != "boss" and (enemy.tier == "elite" or enemy.max_hp >= 90):
 		enemy.visual_status_left = BEAST_STATUS_TIME
 	if direct and not breaks_armor and damage >= SHELL_TRIGGER_DAMAGE and enemy.hp > 0 and enemy.shell_duration > 0.0 and enemy.shell_rearm <= 0.0:
 		enemy.shell_guard = enemy.shell_duration
 		enemy.shell_rearm = enemy.shell_duration + SHELL_OPEN_TIME
-	impact.emit(enemy.position, enemy.kind, enemy.hp == 0)
+	if guarded and direct:
+		var outward := -enemy.visual_hit_direction
+		if outward.is_zero_approx():
+			outward = Vector2.from_angle(enemy.angle + (PI if enemy.rear_swipe else 0.0))
+		armor_struck.emit(enemy.position, enemy.radius, outward, breaks_armor)
+		cue_played.emit(&"armor_pierce" if breaks_armor else &"armor_deflect")
+	if not guarded or not direct or enemy.hp == 0:
+		impact.emit(enemy.position, enemy.kind, enemy.hp == 0)
 
 
 func _clear_fracture(enemy: Enemy) -> void:

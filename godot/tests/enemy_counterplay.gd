@@ -149,24 +149,27 @@ func _verify_shell(kind: int, protects_rear: bool) -> void:
 	var front := enemy.position + Vector2.RIGHT * 80.0
 	var back := enemy.position + Vector2.LEFT * 80.0
 	var hit := 20
+	var feedback: Array[bool] = []
+	hunt.armor_struck.connect(func(_at: Vector2, _radius: float, _toward_source: Vector2, pierced: bool): feedback.append(pierced))
 	hunt._hit_enemy(enemy, hit, front)
-	_check(enemy.hp == enemy.max_hp - hit and enemy.shell_guard > 0.0,
-		"An open lizard takes the first hit at full power before its guard appears.")
+	_check(enemy.hp == enemy.max_hp - hit and enemy.shell_guard > 0.0 and feedback.is_empty(),
+		"An open lizard takes the first hit at full power without a deflection cue.")
 	_advance(hunt, 0.25)
 	var time_left := enemy.shell_guard
 	var old_hp := enemy.hp
 	front = enemy.position + Vector2.from_angle(enemy.angle) * 80.0
 	back = enemy.position - Vector2.from_angle(enemy.angle) * 80.0
 	hunt._hit_enemy(enemy, hit, front)
-	_check(old_hp - enemy.hp == 10 and time_left > 0.0 and is_equal_approx(enemy.shell_guard, time_left),
-		"Frontal guard reduces follow-up hits without refreshing its timer.")
+	_check(old_hp - enemy.hp == 10 and time_left > 0.0 and is_equal_approx(enemy.shell_guard, time_left) and feedback == [false],
+		"Frontal guard deflects follow-up hits without refreshing its timer.")
 	old_hp = enemy.hp
 	hunt._hit_enemy(enemy, hit, back)
-	_check(old_hp - enemy.hp == (10 if protects_rear else 20),
-		"Coppershell's full guard covers its rear while Molten Shell leaves the rear exposed.")
+	_check(old_hp - enemy.hp == (10 if protects_rear else 20) and feedback.size() == (2 if protects_rear else 1),
+		"Only Coppershell's full guard deflects damage in the rear.")
 	old_hp = enemy.hp
 	hunt._hit_enemy(enemy, hit, front, true)
-	_check(old_hp - enemy.hp == hit, "Armor-breaking hits pass through an active shell.")
+	_check(old_hp - enemy.hp == hit and feedback.size() == (3 if protects_rear else 2) and feedback.back(),
+		"An armor-breaking hit uses the penetration cue and passes through the active shell.")
 
 	_advance(hunt, time_left + STEP)
 	old_hp = enemy.hp

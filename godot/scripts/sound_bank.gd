@@ -15,10 +15,12 @@ const VOICE_GROUPS := {
 	&"enemy_leap": &"enemy_impact", &"enemy_drop": &"enemy_impact", &"enemy_sweep": &"enemy_impact",
 	&"trade": &"camp_feedback", &"heal": &"camp_feedback", &"upgrade": &"camp_feedback",
 	&"wave": &"milestone", &"win": &"milestone", &"lose": &"milestone",
+	&"armor_deflect": &"armor_impact", &"armor_pierce": &"armor_impact",
 }
 const REPEAT_MS := {
 	&"kill": 120, &"pickup": 95, &"beast_warning": 240, &"elite_warning": 150,
 	&"fissure_warning": 135, &"enemy_impact": 140, &"boss_warning": 120,
+	&"armor_impact": 145,
 }
 const DUCK_CUES := [&"damage", &"boss_warning", &"elite_warning", &"fissure_warning"]
 const DUCK_GAIN := 0.56
@@ -33,6 +35,8 @@ const SOUNDS := {
 	&"bramble": [[264.0, 349.0, 0.074, 0.10, 0.50, 0.0], [403.0, 315.0, 0.047, 0.07, 0.42, 0.029]],
 	&"bramble_land": [[303.0, 100.0, 0.095, 0.11, 0.83, 0.0], [461.0, 268.0, 0.064, 0.075, 0.86, 0.025]],
 	&"aftershock": [[87.0, 43.0, 0.144, 0.16, 0.40, 0.0]],
+	&"armor_deflect": [[980.0, 610.0, 0.056, 0.095, 0.65, 0.0], [522.0, 412.0, 0.032, 0.049, 0.81, 0.036]],
+	&"armor_pierce": [[600.0, 235.0, 0.065, 0.115, 0.83, 0.0], [198.0, 87.0, 0.095, 0.093, 0.51, 0.031]],
 	&"kill": [[118.0, 54.0, 0.09, 0.075, 0.38, 0.0]],
 	&"pickup": [[590.0, 440.0, 0.055, 0.083, 0.58, 0.0]],
 	&"damage": [[144.0, 57.0, 0.195, 0.23, 0.28, 0.0], [533.0, 219.0, 0.049, 0.12, 0.71, 0.009]],
