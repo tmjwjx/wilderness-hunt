@@ -95,11 +95,12 @@ func _quit_camp(scene: Control) -> Dictionary:
 	game._enter_camp()
 	var initial := Store.read(scene.hunt_path)
 	var buy := root.gui_get_focus_owner() as Button
-	if not _check(buy != null and not buy.disabled and Store.begin_update(scene.hunt_path) == OK,
+	var offer_index: int = scene.camp._offer_buttons.find(buy)
+	if not _check(offer_index >= 0 and not buy.disabled and Store.begin_update(scene.hunt_path) == OK,
 			"locks the save while the first camp purchase is available"):
 		return {}
 	buy.pressed.emit()
-	_check(game.offers[0].purchased and game.weapons[1] == game.offers[0].id and Store.read(scene.hunt_path) == initial,
+	_check(game.offers[offer_index].purchased and game.weapons[1] == game.offers[offer_index].id and Store.read(scene.hunt_path) == initial,
 		"the real Buy action changes equipment while the save stays blocked")
 	if OS.get_name() == "macOS":
 		_press_w(true)
@@ -116,9 +117,9 @@ func _quit_camp(scene: Control) -> Dictionary:
 	_close_window()
 	var durable := Store.read(scene.hunt_path)
 	_check(durable.get("weapons") == game.weapons and durable.get("materials") == game.materials
-		and durable.get("offers", [])[0].purchased and not scene._confirmation.visible,
+		and durable.get("offers", [])[offer_index].purchased and not scene._confirmation.visible,
 		"a new close saves the actual purchase before quitting")
-	return {"weapon": game.weapons[1], "materials": game.materials}
+	return {"weapon": game.weapons[1], "materials": game.materials, "offer_index": offer_index}
 
 
 func _quit_result(scene: Control, initial: Dictionary) -> Dictionary:
@@ -206,7 +207,8 @@ func _check_after_exit(folder: String, scenario: String, receipt: ConfigFile) ->
 	var stored := Store.read(path)
 	if scenario == "camp":
 		_check(Combat.is_valid_snapshot(stored) and stored.phase == Combat.Phase.CAMP
-			and stored.weapons[1] == expected.weapon and stored.materials == expected.materials and stored.offers[0].purchased,
+			and stored.weapons[1] == expected.weapon and stored.materials == expected.materials
+			and stored.offers[expected.offer_index].purchased and stored.offers[expected.offer_index].id == expected.weapon,
 			"the purchase can still be resumed after its window closes")
 	elif scenario == "result":
 		var reopened := Progress.new()

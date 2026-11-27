@@ -421,6 +421,20 @@ func _verify_opening_refresh_control(scene: Control) -> void:
 		var caption := scene.tr("刷新会保留%s · 至少持有 %d 材料") % [scene.tr(Catalog.WEAPONS[id].name), quote.minimum_balance]
 		_check(refresh.disabled and note.text == caption and note.get_visible_line_count() == note.get_line_count(),
 			language + " displays the protected weapon and required balance at the smallest window")
+		var companion: Button = camp._offer_buttons[quote.reserved_index]
+		var purchase := scene.tr("添置副武器 · %d 材料") % Combat.CAMP_SUPPLY
+		var guide := stock.get_child(2) as Label
+		_check(id == "axe" and model.materials == Combat.CAMP_SUPPLY
+			and companion.has_focus() and companion.text == purchase
+			and camp._stock_scroll.get_global_rect().encloses(companion.get_global_rect())
+			and guide != null and guide.text == scene.tr("添置副武器后，两把武器会各自出手。")
+			and camp._stock_scroll.get_global_rect().encloses(guide.get_global_rect()),
+			language + " a zero-pickup slinger can find the complementary weapon with the default focus")
+		model.materials = Combat.CAMP_SUPPLY - 1
+		camp.present(model)
+		companion = camp._offer_buttons[quote.reserved_index]
+		_check(companion.disabled and companion.text == scene.tr("需 %d 材料") % Combat.CAMP_SUPPLY,
+			language + " a short balance does not promote the offhand purchase")
 		model.materials = int(quote.minimum_balance)
 		camp.present(model)
 		await process_frame
@@ -433,6 +447,25 @@ func _verify_opening_refresh_control(scene: Control) -> void:
 		_check(model.materials == Combat.CAMP_SUPPLY and model.refresh_quote().is_empty()
 			and model.offers.any(func(offer: Dictionary): return offer.id == id and not offer.purchased),
 			language + " charges the fee once while leaving the protected purchase available")
+		companion = camp._offer_buttons[model.opening_companion_offer()]
+		_check(companion.has_focus() and companion.text == purchase,
+			language + " refresh keeps the second weapon discoverable")
+		var reopened := Combat.new()
+		_check(reopened.restore(model.snapshot()), language + " reloads the real refreshed camp")
+		model = reopened
+		camp.present(model)
+		companion = camp._offer_buttons[model.opening_companion_offer()]
+		_check(companion.has_focus() and companion.text == purchase,
+			language + " a resumed first camp keeps the second weapon discoverable")
+		_press_joy(JOY_BUTTON_A)
+		_check(model.weapons[0] == "sling" and model.weapons[1] == "axe" and model.materials == 0
+			and model.opening_companion_offer() == -1,
+			language + " the focused purchase equips the second weapon without replacing the starter")
+		_check(model.continue_hunt(), language + " both weapons are ready at the next wave")
+		model._spawn_enemy(model.player.position + Vector2.RIGHT * 84.0, Catalog.EnemyKind.ELITE_HORNBACK)
+		model._fire(0.2)
+		_check(model._weapon_cooldowns[0] > 0.0 and model._weapon_cooldowns[1] > 0.0,
+			language + " both weapons actually attack after leaving camp")
 	camp.hide()
 	scene.home.show()
 	root.size = previous_size

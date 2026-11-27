@@ -730,6 +730,15 @@ func _show_shop() -> Button:
 			note = tr("刷新会保留%s · 至少持有 %d 材料") % [weapon, int(refresh_quote.minimum_balance)]
 		var reserve := Ui.label(_stock, note, 14, MUTED)
 		reserve.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var free_slot := game.weapons.find("")
+	var companion := game.opening_companion_offer()
+	if companion >= 0:
+		var quote := game.weapon_purchase_cost(companion, free_slot)
+		if quote > game.materials or _weapon_requires_slot_choice(companion, free_slot, _lowest_weapon_quote(companion)):
+			companion = -1
+	if companion >= 0:
+		var guidance := Ui.label(_stock, tr("添置副武器后，两把武器会各自出手。"), 14, COPPER)
+		guidance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var grid := GridContainer.new()
 	grid.columns = OFFER_COLUMNS
 	grid.add_theme_constant_override(&"h_separation", 10)
@@ -737,7 +746,6 @@ func _show_shop() -> Button:
 	_stock.add_child(grid)
 	var first: Button
 	var armor_refit := game.armor_refit_offer()
-	var free_slot := game.weapons.find("")
 	for index in range(game.offers.size()):
 		var offer: Dictionary = game.offers[index]
 		var is_weapon: bool = offer["kind"] == "weapon"
@@ -792,9 +800,13 @@ func _show_shop() -> Button:
 			caption = tr("需 %d 材料") % required
 		elif chooses_slot:
 			caption = tr("选槽 · %d 材料起") % required
+		elif index == companion:
+			caption = tr("添置副武器 · %d 材料") % required
 		elif is_weapon and required < price:
 			caption = tr("原价 %d · 实付 %d") % [price, required]
-		var button := Ui.button(group, caption, _buy.bind(index))
+		var button := Ui.button(group, caption, _buy.bind(index), index == companion)
+		if index == companion:
+			button.accessibility_name = "%s · %s" % [tr(String(data.name)), caption]
 		Ui.set_button_icon(button, &"check" if offer["purchased"] else &"material")
 		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < required
 		if index >= grid.columns:
@@ -804,7 +816,7 @@ func _show_shop() -> Button:
 		_offer_buttons.append(button)
 		if not button.disabled and first == null:
 			first = button
-	return first
+	return _offer_buttons[companion] if companion >= 0 else first
 
 
 func _nearby_offer(index: int) -> Button:

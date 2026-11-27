@@ -817,7 +817,7 @@ func refresh_quote() -> Dictionary:
 	if not _can_trade() or _refresh_used:
 		return {}
 	var featured := _featured_weapon()
-	var reserved_index := _opening_refresh_reserve()
+	var reserved_index := opening_companion_offer()
 	var reserve_price := 0
 	if reserved_index >= 0:
 		reserve_price = _weapon_offer_cost(offers[reserved_index], false)
@@ -831,8 +831,8 @@ func refresh_quote() -> Dictionary:
 	return {}
 
 
-func _opening_refresh_reserve() -> int:
-	if wave != 0 or weapons.count("") != SLOT_COUNT - 1:
+func opening_companion_offer() -> int:
+	if not _can_trade() or wave != 0 or weapons.count("") != SLOT_COUNT - 1:
 		return -1
 	var equipped := weapons.filter(func(id: String): return not id.is_empty())
 	var family := Equipment.family_of(equipped[0])

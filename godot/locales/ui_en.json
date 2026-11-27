@@ -86,6 +86,8 @@
   "应对厚甲精英": "Counters armored elites",
   "基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d": "Base DMG %d  ·  %.2f s  ·  Range %d",
   "购买 · %d 材料": "Buy · %d Materials",
+  "添置副武器 · %d 材料": "Add weapon · %d",
+  "添置副武器后，两把武器会各自出手。": "Add a second weapon and both will attack on their own.",
   "选槽 · %d 材料起": "Pick slot · from %d",
   "已购": "Purchased",
   "需 %d 材料": "Need %d Materials",
