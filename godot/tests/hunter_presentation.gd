@@ -61,7 +61,7 @@ func _check(condition: bool, message: String) -> void:
 
 func _verify_profiles_and_atlas() -> void:
 	var texture := load(Arena.ATLAS_PATH) as Texture2D
-	var image := Image.load_from_file(ProjectSettings.globalize_path(Arena.ATLAS_PATH))
+	var image := texture.get_image() if texture != null else null
 	_check(texture != null and texture.get_size() == Vector2(Arena.atlas_size()), "Arena loads the rebuilt atlas.")
 	_check(image != null and not image.is_empty() and Catalog.HUNTERS.size() == HunterArt.PROFILES.size(), "Atlas and hunter profiles are present.")
 	if image == null or image.is_empty():
