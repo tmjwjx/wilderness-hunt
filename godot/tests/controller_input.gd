@@ -55,6 +55,7 @@ func verify() -> void:
 	_check(scene.game.phase == Combat.Phase.PLAY, "menu button resumes a hunt")
 	Input.joy_connection_changed.emit(DEVICE, false)
 	_check(scene.game.phase == Combat.Phase.PAUSE and scene._controller == -1, "disconnection pauses and restores keyboard hints")
+	await _verify_pause_settings(scene)
 	await _verify_camp_abilities(scene)
 	await _verify_confirmation_focus(scene)
 
@@ -65,6 +66,113 @@ func verify() -> void:
 		Store.clear(path)
 	print("Controller input checks: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _verify_pause_settings(scene: Control) -> void:
+	var previous_size := root.size
+	root.size = Vector2i(720, 450)
+	await process_frame
+	await process_frame
+	var game: Combat = scene.game
+	var home = scene.home
+	var settings := scene.get_node("%PauseSettings") as Button
+	var position := game.player.position
+	var time := game.seconds_left
+	var checkpoint := Store.read(scene.hunt_path)
+	scene.get_node("%PauseLoadout").grab_focus()
+	_button(JOY_BUTTON_DPAD_DOWN)
+	_check(settings.has_focus(), "the pause menu reaches Settings using the controller")
+	_button(JOY_BUTTON_A)
+	await process_frame
+	await process_frame
+	_check(home.pause_settings_open() and home._settings.is_visible_in_tree() and home._volume.has_focus()
+		and not scene.get_node("%Paused").visible and home._settings.anchor_left == 0.5
+		and is_equal_approx(home.get_global_rect().get_center().x, home._settings.get_global_rect().get_center().x)
+		and home.get_global_rect().encloses(home._settings.get_global_rect()),
+		"Settings opens as a centered, focusable overlay at the smallest window")
+	_click(scene.pause_button.get_global_rect().get_center())
+	_check(home.pause_settings_open() and game.phase == Combat.Phase.PAUSE, "clicking the dimmed header cannot resume play")
+
+	home._volume.grab_focus()
+	_button(JOY_BUTTON_DPAD_LEFT)
+	home._music_volume.grab_focus()
+	_button(JOY_BUTTON_DPAD_LEFT)
+	home.get_node("%Fullscreen").grab_focus()
+	_button(JOY_BUTTON_A)
+	home.get_node("%English").grab_focus()
+	_button(JOY_BUTTON_A)
+	_check(scene._sound_volume == 95 and scene._music_volume == 40 and scene._fullscreen
+		and TranslationServer.get_locale() == "en" and scene.pause_button.text == "Resume"
+		and home._settings_back.text == "Back to Pause",
+		"volume, window mode and language apply immediately to the paused game")
+	home.get_node("%Windowed").grab_focus()
+	_button(JOY_BUTTON_A)
+	var locked := Store.begin_update(scene.preferences_path) == OK
+	_check(locked, "test can simulate an unavailable settings file")
+	if locked:
+		home.get_node("%ScreenShake").grab_focus()
+		_button(JOY_BUTTON_A)
+		_check(home._settings_save_retry.is_visible_in_tree() and not scene._screen_shake, "unsaved shake changes show a retry within pause")
+		Store.end_update(scene.preferences_path)
+		home._settings_save_retry.grab_focus()
+		_button(JOY_BUTTON_A)
+		_check(not home._settings_save_retry.is_visible_in_tree() and home._settings_back.has_focus(),
+			"retry persists the setting and restores visible button focus")
+	var saved := ConfigFile.new()
+	_check(saved.load(scene.preferences_path) == OK and saved.get_value("audio", "volume") == 95
+		and saved.get_value("audio", "music_volume") == 40
+		and not saved.get_value("display", "fullscreen", true) and not saved.get_value("display", "screen_shake", true)
+		and saved.get_value("locale", "language") == "en", "all settings are saved through the existing preferences file")
+
+	scene._physics_process(1.0)
+	_check(game.seconds_left == time and game.player.position == position and Store.read(scene.hunt_path) == checkpoint,
+		"changing settings neither advances nor rewrites the active hunt")
+	_button(JOY_BUTTON_B)
+	_check(not home.visible and game.phase == Combat.Phase.PAUSE and settings.has_focus(),
+		"controller B dismisses settings and restores pause focus")
+	_button(JOY_BUTTON_A)
+	_press_escape()
+	_check(not home.visible and settings.has_focus() and game.phase == Combat.Phase.PAUSE,
+		"Escape only closes settings")
+	_button(JOY_BUTTON_A)
+	home._settings_back.pressed.emit()
+	_check(not home.visible and settings.has_focus() and home._settings.anchor_left == 0.0,
+		"the visible Back action restores pause and the ordinary title placement")
+	_button(JOY_BUTTON_START)
+	_check(game.phase == Combat.Phase.PLAY and game.seconds_left == time and game.player.position == position,
+		"resuming returns to the exact remaining battle time and position")
+
+	game.seconds_left = 0.001
+	scene._physics_process(1.0 / 60.0)
+	var collecting := game.seconds_left
+	_button(JOY_BUTTON_START)
+	settings.grab_focus()
+	_button(JOY_BUTTON_A)
+	_button(JOY_BUTTON_START)
+	_check(not home.visible and game.phase == Combat.Phase.PAUSE and settings.has_focus(),
+		"menu button leaves settings without resuming pickup")
+	_button(JOY_BUTTON_START)
+	_check(game.phase == Combat.Phase.COLLECT and game.seconds_left == collecting, "the pickup window is restored with its original timer")
+	_button(JOY_BUTTON_START)
+	settings.grab_focus()
+	_button(JOY_BUTTON_A)
+	game.toggle_pause()
+	_check(not home.pause_settings_open() and not home.visible
+		and scene.get_node("%Shell").focus_behavior_recursive == Control.FOCUS_BEHAVIOR_INHERITED,
+		"a phase transition clears the overlay and releases the battle input lock")
+	_button(JOY_BUTTON_START)
+	game.seconds_left = time
+	root.size = previous_size
+	await process_frame
+
+
+func _press_escape() -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_ESCAPE
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
 
 
 func _verify_camp_abilities(scene: Control) -> void:

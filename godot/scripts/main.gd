@@ -31,7 +31,7 @@ const BATTLE_MARKS := {
 	&"GuideMaterialsMark": &"material",
 }
 const BATTLE_ACTIONS := {
-	&"Resume": &"resume", &"PauseGuide": &"guide", &"SaveReturn": &"camp", &"SaveQuit": &"save",
+	&"Resume": &"resume", &"PauseGuide": &"guide", &"PauseSettings": &"settings", &"SaveReturn": &"camp", &"SaveQuit": &"save",
 	&"EndRun": &"exit", &"RetryResultSave": &"save", &"Retry": &"reroll", &"ChooseHunter": &"hunt",
 	&"ReturnHome": &"camp", &"GuideSkip": &"right",
 }
@@ -139,6 +139,7 @@ func _ready() -> void:
 	home.language_changed.connect(_set_language)
 	home.fullscreen_changed.connect(_set_fullscreen)
 	home.settings_save_retry_requested.connect(_save_preferences)
+	home.pause_settings_dismissed.connect(_close_pause_settings)
 	retry_button.pressed.connect(func(): _confirm_start(game.selected_hunter, game.region_index, game.difficulty_index))
 	choose_hunter_button.pressed.connect(_choose_hunter_after_result)
 	%RetryResultSave.pressed.connect(_retry_result_save)
@@ -148,6 +149,7 @@ func _ready() -> void:
 	pause_button.pressed.connect(game.toggle_pause)
 	resume_button.pressed.connect(game.toggle_pause)
 	%PauseGuide.pressed.connect(_show_hunt_guide.bind(false))
+	%PauseSettings.pressed.connect(_open_pause_settings)
 	%GuideAction.pressed.connect(_dismiss_hunt_guide)
 	%GuideSkip.pressed.connect(_dismiss_hunt_guide)
 	%SaveReturn.pressed.connect(_save_and_return)
@@ -269,6 +271,11 @@ func _input(event: InputEvent) -> void:
 		_set_controller(event.device)
 	elif (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed():
 		_set_controller(-1)
+	if home.pause_settings_open():
+		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"pause_run"):
+			get_viewport().set_input_as_handled()
+			_close_pause_settings()
+		return
 	if %ResultDetails.is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_toggle_result_report()
@@ -494,6 +501,22 @@ func _dismiss_hunt_guide() -> void:
 		%Paused.show()
 		pause_button.disabled = false
 		%PauseGuide.grab_focus()
+
+
+func _open_pause_settings() -> void:
+	if game.phase != Combat.Phase.PAUSE or %HuntGuide.visible or _loadout.visible or home.pause_settings_open():
+		return
+	%Paused.hide()
+	%Shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	home.show_pause_settings()
+
+
+func _close_pause_settings() -> void:
+	home.close_pause_settings()
+	%Shell.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	if game.phase == Combat.Phase.PAUSE:
+		%Paused.show()
+		%PauseSettings.grab_focus()
 
 
 func _choose_hunter_after_result() -> void:
@@ -805,6 +828,9 @@ func _set_language(code: String) -> void:
 	_sync_preferences()
 	_sync_input_hints()
 	_sync_challenge_hint()
+	if game.phase == Combat.Phase.PAUSE:
+		pause_button.text = tr("继续")
+		_sync_pause_labels()
 	_sync_hud()
 	_save_preferences()
 
@@ -835,6 +861,8 @@ func _sync_preferences() -> void:
 
 func _on_phase_changed() -> void:
 	var phase := game.phase
+	if phase != Combat.Phase.PAUSE and home.pause_settings_open():
+		_close_pause_settings()
 	if phase != Combat.Phase.PAUSE and _loadout.visible:
 		_loadout.hide()
 		_loadout_paused_hunt = false
@@ -862,9 +890,7 @@ func _on_phase_changed() -> void:
 		Combat.Phase.PLAY, Combat.Phase.COLLECT:
 			arena.grab_focus()
 		Combat.Phase.PAUSE:
-			%PauseChallenge.text = progress.hunt_challenge_line(game)
-			%PauseChallenge.visible = not %PauseChallenge.text.is_empty()
-			%PauseStatus.visible = not _checkpoint_error.is_empty()
+			_sync_pause_labels()
 			resume_button.grab_focus()
 		Combat.Phase.CAMP:
 			camp.present(game, progress)
@@ -899,6 +925,13 @@ func _on_phase_changed() -> void:
 			retry_button.grab_focus()
 	_sync_challenge_hint()
 	_sync_hud()
+
+
+func _sync_pause_labels() -> void:
+	%PauseChallenge.text = progress.hunt_challenge_line(game)
+	%PauseChallenge.visible = not %PauseChallenge.text.is_empty()
+	%PauseStatus.text = tr(_checkpoint_error)
+	%PauseStatus.visible = not _checkpoint_error.is_empty()
 
 
 func _remaining_boss_health(won: bool) -> String:
@@ -1053,7 +1086,7 @@ func _sync_materials() -> void:
 
 
 func _open_loadout(slot: int) -> void:
-	if _loadout.visible or %HuntGuide.visible or game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]:
+	if _loadout.visible or %HuntGuide.visible or home.pause_settings_open() or game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]:
 		return
 	if game.weapons.count("") == game.weapons.size():
 		return

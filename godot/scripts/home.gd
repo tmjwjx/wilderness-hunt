@@ -12,10 +12,12 @@ signal screen_shake_changed(enabled: bool)
 signal language_changed(code: String)
 signal fullscreen_changed(enabled: bool)
 signal settings_save_retry_requested
+signal pause_settings_dismissed
 signal quit_requested
 
 @onready var _menu: Control = %Menu
 @onready var _settings: Control = %Settings
+@onready var _settings_title_offsets := Vector2(_settings.offset_left, _settings.offset_right)
 @onready var _guide: Control = %Guide
 @onready var _journal: HuntJournal = %Journal
 @onready var _start: Button = %Start
@@ -37,6 +39,7 @@ var _best_score := 0
 var _progress: HuntProgress
 var _run_message := ""
 var _controller_hints := false
+var _pause_settings_open := false
 var _settings_save_status: VBoxContainer
 var _settings_save_retry: Button
 
@@ -88,6 +91,34 @@ func show_menu(best_score: int, can_continue: bool, progress: HuntProgress) -> v
 	show_run_status("")
 	_show_panel(_menu, _continue if can_continue else _start)
 	_refresh_language()
+
+
+func show_pause_settings() -> void:
+	_set_pause_settings_mode(true)
+	show()
+	_show_settings()
+
+
+func close_pause_settings() -> void:
+	_set_pause_settings_mode(false)
+	_settings.hide()
+	hide()
+
+
+func pause_settings_open() -> bool:
+	return _pause_settings_open
+
+
+func _set_pause_settings_mode(in_hunt: bool) -> void:
+	_pause_settings_open = in_hunt
+	$CampArt.visible = not in_hunt
+	$Contrast.visible = not in_hunt
+	$PauseSettingsShade.visible = in_hunt
+	var anchor := 0.5 if in_hunt else 0.0
+	var half_width := (_settings_title_offsets.y - _settings_title_offsets.x) * 0.5
+	_settings.set_anchor_and_offset(SIDE_LEFT, anchor, -half_width if in_hunt else _settings_title_offsets.x, true)
+	_settings.set_anchor_and_offset(SIDE_RIGHT, anchor, half_width if in_hunt else _settings_title_offsets.y, true)
+	_refresh_settings_back_text()
 
 
 func show_run_status(message: String) -> void:
@@ -145,8 +176,13 @@ func _refresh_language() -> void:
 	_music_volume.accessibility_name = tr("音乐音量")
 	$Menu/Navigation.text = tr("方向键或左摇杆  选择     A  确认" if _controller_hints else "↑ ↓  选择     Enter  确认")
 	$Settings/SettingsKeys.text = tr("B  返回" if _controller_hints else "Esc  返回")
+	_refresh_settings_back_text()
 	$Guide/Rule1/Detail.text = tr("用左摇杆或方向键移动，绕开兽群。" if _controller_hints else "WASD 或方向键移动，绕开兽群。")
 	$Guide/Rule4/Detail.text = tr("按手柄菜单键暂停战斗。" if _controller_hints else "按 Esc 或 P 暂停战斗。")
+
+
+func _refresh_settings_back_text() -> void:
+	_settings_back.text = tr("返回暂停" if _pause_settings_open else "返回主页")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -169,6 +205,9 @@ func _show_journal() -> void:
 
 
 func _back() -> void:
+	if _pause_settings_open:
+		pause_settings_dismissed.emit()
+		return
 	var previous := _open_guide
 	if _journal.visible:
 		previous = _open_journal
