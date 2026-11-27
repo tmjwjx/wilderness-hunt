@@ -101,7 +101,10 @@ func _quit_camp(scene: Control) -> Dictionary:
 	buy.pressed.emit()
 	_check(game.offers[0].purchased and game.weapons[1] == game.offers[0].id and Store.read(scene.hunt_path) == initial,
 		"the real Buy action changes equipment while the save stays blocked")
-	_close_window()
+	if OS.get_name() == "macOS":
+		_press_w(true)
+	else:
+		_close_window()
 	await process_frame
 	_check_quit_prompt(scene, HUNT_WARNING)
 	_check(Store.read(scene.hunt_path) == initial, "failed close cannot publish the blocked purchase")
@@ -169,6 +172,8 @@ func _quit_clean_wave(scene: Control, initial: Dictionary) -> Dictionary:
 	_check(game.player.position != original_position and game.trial_summary().battle_seconds > 0,
 		"an ordinary wave has advanced beyond its displayed start")
 	var before := Store.checkpoint_fingerprints(scene.hunt_path)
+	_press_w(false)
+	_check(not scene._quitting and not scene._confirmation.visible, "W by itself cannot close the hunt")
 	_close_window()
 	_check(not scene._confirmation.visible and Store.read(scene.hunt_path) == initial
 		and Store.checkpoint_fingerprints(scene.hunt_path) == before, "clean window close leaves the wave-start bytes untouched")
@@ -256,6 +261,16 @@ func _press_enter() -> void:
 	for pressed: bool in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = KEY_ENTER
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+func _press_w(command: bool) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_W
+		event.meta_pressed = command
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		Input.flush_buffered_events()

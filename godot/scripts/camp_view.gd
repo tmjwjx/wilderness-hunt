@@ -11,6 +11,7 @@ const OFFER := Color("382a21")
 const EDGE := Color("755846")
 const LIGHT := Color("f4e4cc")
 const COPPER := Color("df9c59")
+const OFFER_COLUMNS := 2
 
 signal exit_requested
 
@@ -29,11 +30,14 @@ var _route_reward: Label
 var _ember_balance: Label
 var _gear: VBoxContainer
 var _inventory: VBoxContainer
+var _equipment_scroll: ScrollContainer
 var _stock: VBoxContainer
+var _stock_scroll: ScrollContainer
 var _footer: HBoxContainer
 var _status: Label
 var _save_status: Label
 var _slots: Array[Button] = []
+var _offer_buttons: Array[Button] = []
 var _upgrade_buttons: Array[Button] = []
 var _resource_sell_buttons: Dictionary[String, Button] = {}
 var _camp_layout: MarginContainer
@@ -114,24 +118,25 @@ func _ready() -> void:
 	_abilities_button = Ui.button(gear_header, "本局能力", _show_abilities)
 	_abilities_button.custom_minimum_size.y = 32.0
 	Ui.set_button_icon(_abilities_button, &"info")
-	_gear = Ui.column(inventory_layout, 5)
-	_label_with_icon(inventory_layout, "营地物品", &"material", 18, LIGHT)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inventory_layout.add_child(scroll)
-	_inventory = Ui.column(scroll, 5)
-	_inventory.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_equipment_scroll = ScrollContainer.new()
+	_equipment_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_equipment_scroll.follow_focus = true
+	_equipment_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inventory_layout.add_child(_equipment_scroll)
+	var equipment := Ui.column(_equipment_scroll, 10)
+	equipment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear = Ui.column(equipment, 5)
+	_label_with_icon(equipment, "营地物品", &"material", 18, LIGHT)
+	_inventory = Ui.column(equipment, 5)
 
 	var shop_card := _panel(SURFACE, EDGE)
 	shop_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(shop_card)
-	var stock_scroll := ScrollContainer.new()
-	stock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	stock_scroll.follow_focus = true
-	shop_card.add_child(stock_scroll)
-	_stock = Ui.column(stock_scroll, 10)
+	_stock_scroll = ScrollContainer.new()
+	_stock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_stock_scroll.follow_focus = true
+	shop_card.add_child(_stock_scroll)
+	_stock = Ui.column(_stock_scroll, 10)
 	_stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status = Ui.label(layout, "", 16, LIGHT)
 	_status.custom_minimum_size.y = 28.0
@@ -206,7 +211,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cancel_replacement()
 
 
-func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void:
+func _refresh(preferred_slot: int = -1, preferred_resource: String = "", preferred_offer: int = -1) -> void:
 	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
 	var objectives := PackedStringArray()
@@ -243,6 +248,7 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	_refresh_inventory()
 	Ui.clear(_stock)
 	Ui.clear(_footer)
+	_offer_buttons.clear()
 	var first_available: Button
 	if _replacement >= 0:
 		_show_swap_comparison()
@@ -250,6 +256,7 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 		first_available = _show_routes()
 	else:
 		first_available = _show_shop()
+	var nearby_offer := _nearby_offer(preferred_offer)
 
 	var missing_hp := game.player.max_hp - game.player.hp
 	var recovery_text := tr("补给 +%d 生命 · %d 材料") % [mini(game.recovery_amount(), missing_hp), Combat.HEAL_PRICE]
@@ -290,15 +297,17 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	if _replacement >= 0:
 		for slot_button in _slots:
 			if not slot_button.disabled:
-				slot_button.grab_focus()
+				_focus_in_scroll(slot_button, _equipment_scroll)
 				break
 	elif preferred_slot >= 0 and preferred_slot < _upgrade_buttons.size() and _upgrade_buttons[preferred_slot] != null and not _upgrade_buttons[preferred_slot].disabled:
-		_upgrade_buttons[preferred_slot].grab_focus()
+		_focus_in_scroll(_upgrade_buttons[preferred_slot], _equipment_scroll)
 	elif not preferred_resource.is_empty() and not _resource_sell_buttons.is_empty():
 		var sell_button: Button = _resource_sell_buttons.get(preferred_resource, _resource_sell_buttons.values()[0])
-		sell_button.grab_focus()
+		_focus_in_scroll(sell_button, _equipment_scroll)
+	elif nearby_offer != null:
+		_focus_in_scroll(nearby_offer, _stock_scroll)
 	elif first_available != null:
-		first_available.grab_focus()
+		_focus_in_scroll(first_available, _stock_scroll)
 	elif not continue_button.disabled:
 		continue_button.grab_focus()
 
@@ -646,12 +655,11 @@ func _show_shop() -> Button:
 	Ui.set_button_icon(refresh, &"reroll")
 	refresh.disabled = _replacement >= 0 or refresh_cost < 0 or game.materials < refresh_cost
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = OFFER_COLUMNS
 	grid.add_theme_constant_override(&"h_separation", 10)
 	grid.add_theme_constant_override(&"v_separation", 10)
 	_stock.add_child(grid)
 	var first: Button
-	var buy_buttons: Array[Button] = []
 	for index in range(game.offers.size()):
 		var offer: Dictionary = game.offers[index]
 		var is_weapon: bool = offer["kind"] == "weapon"
@@ -702,13 +710,33 @@ func _show_shop() -> Button:
 		Ui.set_button_icon(button, &"check" if offer["purchased"] else &"material")
 		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < required
 		if index >= grid.columns:
-			var above := buy_buttons[index - grid.columns]
+			var above := _offer_buttons[index - grid.columns]
 			above.focus_neighbor_bottom = above.get_path_to(button)
 			button.focus_neighbor_top = button.get_path_to(above)
-		buy_buttons.append(button)
+		_offer_buttons.append(button)
 		if not button.disabled and first == null:
 			first = button
 	return first
+
+
+func _nearby_offer(index: int) -> Button:
+	if index < 0 or index >= _offer_buttons.size():
+		return null
+	if not _offer_buttons[index].disabled:
+		return _offer_buttons[index]
+	var row_start := index - index % OFFER_COLUMNS
+	for neighbor in range(row_start, mini(row_start + OFFER_COLUMNS, _offer_buttons.size())):
+		if not _offer_buttons[neighbor].disabled:
+			return _offer_buttons[neighbor]
+	return null
+
+
+func _focus_in_scroll(button: Button, scroll: ScrollContainer) -> void:
+	button.grab_focus()
+	# Focus arrives before the rebuilt controls have been laid out.
+	await get_tree().process_frame
+	if is_instance_valid(button) and button.has_focus():
+		scroll.ensure_control_visible(button)
 
 
 func _choose_route(index: int) -> void:
@@ -750,13 +778,14 @@ func _complete_buy(index: int, slot: int) -> void:
 	else:
 		_message = "当前无法购买，请确认材料与装备槽。"
 	_replacement = -1
-	_refresh()
+	_refresh(-1, "", index)
 
 
 func _cancel_replacement() -> void:
+	var previous_offer := _replacement
 	_replacement = -1
 	_message = "已取消换装。"
-	_refresh()
+	_refresh(-1, "", previous_offer)
 
 
 func _heal() -> void:

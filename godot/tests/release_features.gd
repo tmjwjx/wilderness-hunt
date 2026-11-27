@@ -68,6 +68,7 @@ func _verify() -> void:
 	await _verify_settings_retry(scene)
 	home.get_node("%SettingsBack").pressed.emit()
 	await _verify_route_cache_layout(scene)
+	await _verify_shop_focus_layout(scene)
 	await _verify_hunter_previews(scene)
 	home.get_node("%OpenJournal").pressed.emit()
 	_check(journal.visible and journal._tabs[0].has_focus(), "journal opens and focuses beast tab")
@@ -437,6 +438,84 @@ func _verify_route_cache_layout(scene: Control) -> void:
 	root.size = previous_size
 
 
+func _verify_shop_focus_layout(scene: Control) -> void:
+	var previous_size := root.size
+	var previous_language := TranslationServer.get_locale()
+	scene.home.hide()
+	var camp = scene.camp
+	for fixture in [
+		[Vector2i(720, 450), "en"], [Vector2i(720, 450), "zh_CN"],
+		[Vector2i(1200, 750), "zh_CN"], [Vector2i(1280, 720), "en"],
+	]:
+		root.size = fixture[0]
+		scene._set_language(fixture[1])
+		var context := "%s %s" % [str(fixture[0]), fixture[1]]
+		var model := Combat.new()
+		model.rng.seed = 8621
+		model.start(0, 3, 2)
+		model.wave = 14
+		model.weapons.fill("bramble_root")
+		model.weapon_levels.fill(1)
+		model.owned_items.assign(["thorn_knot", "honey_pouch", "rock_salt", "bone_edge", "binding", "ember_purse", "trail_stone"])
+		model._rebuild_stats()
+		model.materials = 200
+		model._enter_camp()
+		model.offers.assign([
+			{"id": "hammer_ripple", "kind": "weapon", "price": 24, "purchased": false},
+			{"id": "axe_twin", "kind": "weapon", "price": 19, "purchased": false},
+			{"id": "spear_heavy", "kind": "weapon", "price": 22, "purchased": false},
+			{"id": "bitter_leaves", "kind": "item", "price": 13, "purchased": false},
+		])
+		camp.present(model)
+		camp.show_save_error("进度未保存，请重试保存。")
+		await process_frame
+		await process_frame
+		var equipment: ScrollContainer = camp._equipment_scroll
+		var stock: ScrollContainer = camp._stock_scroll
+		_check(equipment.is_ancestor_of(camp._gear) and equipment.is_ancestor_of(camp._inventory)
+			and equipment.size.y >= 220 and camp.get_global_rect().encloses(camp._footer.get_global_rect()),
+			context + " keeps the equipment and items in one usable scroll, with the footer reachable")
+		_press_joy(JOY_BUTTON_DPAD_DOWN)
+		_check(camp._offer_buttons[2].has_focus(), context + " reaches the second row with a controller")
+		_press_joy(JOY_BUTTON_A)
+		_check(camp._replacement == 2 and not model.offers[2].purchased, context + " opens replacement without spending")
+		_press_joy(JOY_BUTTON_B)
+		await process_frame
+		await process_frame
+		var offer: Button = camp._offer_buttons[2]
+		_check(offer.has_focus() and stock.get_global_rect().encloses(offer.get_global_rect()),
+			context + " cancel returns to the original offer and reveals the entire button")
+		_press_joy(JOY_BUTTON_DPAD_RIGHT)
+		await process_frame
+		var item: Button = camp._offer_buttons[3]
+		var balance := model.materials
+		_click_control(item)
+		await process_frame
+		await process_frame
+		offer = camp._offer_buttons[2]
+		_check(model.offers[3].purchased and model.materials == balance - 13 and camp._offer_buttons[3].disabled
+			and offer.has_focus() and stock.get_global_rect().encloses(offer.get_global_rect()),
+			context + " a mouse click buys the item once and keeps the next purchase on the same row")
+	camp.show_save_error("")
+	camp.hide()
+	scene.home.show()
+	root.size = previous_size
+	scene._set_language(previous_language)
+	await process_frame
+
+
+func _click_control(control: Control) -> void:
+	var position := root.get_final_transform() * control.get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = position
+		event.global_position = position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
 func _verify_hunter_previews(scene: Control) -> void:
 	var picker = scene.hunter_select
 	scene.home.get_node("%Start").pressed.emit()
@@ -492,7 +571,7 @@ func _verify_resource_sale(scene: Control) -> void:
 	if sale_btn == null or second_sale == null:
 		camp.hide()
 		return
-	var scroll := camp._inventory.get_parent() as ScrollContainer
+	var scroll: ScrollContainer = camp._equipment_scroll
 	_check(sale_btn.get_global_rect().position.y >= scroll.get_global_rect().end.y, "initial resource sale is below the inventory viewport")
 	_press_joy(JOY_BUTTON_DPAD_LEFT)
 	await process_frame

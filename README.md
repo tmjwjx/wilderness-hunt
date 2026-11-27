@@ -65,6 +65,8 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 安装与编辑器版本匹配的 Godot 导出模板。在 Mac 运行 `python3 tools/package_release.py --godot <编辑器可执行文件>`。双击 `build/Wilderness Hunt.app` 试玩。每次验证通过后，新包会替换这个固定入口。同版本重打包会同步更新对应的 ZIP 和构建清单，历史版本通过各自的 ZIP 留档。脚本从实际引擎和项目生成第三方说明，并验证应用签名、架构和载荷。候选包的实机流程见[实机试玩验收表](docs/洪荒猎场-实机试玩验收表.md)。
 
+Mac 上可以按 `⌘W` 关闭游戏窗口。营地会保存当前进度。战斗中退出后，继续狩猎会从本波开局恢复。
+
 构建清单记录 Mac 导出程序的独立启动证明，以及两个游戏载荷在 Mac 上的加载结果。Mac ZIP 还会单独解压并验证应用签名、载荷和可执行文件的指纹，再直接启动。对于已有的 0.7.1 应用，运行 `python3 tools/package_release.py --archive-existing-macos "<构建清单>"` 即可在原目录生成 Mac ZIP 和对应的 `Portable Manifest.json`，原清单可继续用于查验裸应用。
 
 将测试 ZIP 与清单放在同一目录，在目标系统用 `python3 tools/verify_desktop_launch.py "<构建清单>"` 复跑独立启动检查。Windows 可用 `py -3` 替换 `python3`。两端都使用新建的隔离档案，结果标明无窗口模式。当前 Mac 候选包采用本地临时签名，按对外发行渠道另行验收签名、公证和安装。

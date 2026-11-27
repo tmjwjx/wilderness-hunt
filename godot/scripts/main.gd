@@ -251,6 +251,11 @@ func _physics_process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if (OS.get_name() == "macOS" and event is InputEventKey and event.pressed and not event.echo
+		and event.keycode == KEY_W and event.meta_pressed and not (event.ctrl_pressed or event.alt_pressed or event.shift_pressed)):
+		get_viewport().set_input_as_handled()
+		_request_quit()
+		return
 	if event is InputEventJoypadButton and event.pressed:
 		_set_controller(event.device)
 	elif event is InputEventJoypadMotion and absf(event.axis_value) >= 0.35:
