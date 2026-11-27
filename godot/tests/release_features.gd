@@ -180,6 +180,7 @@ func _verify() -> void:
 	_verify_result_recovery(scene, test_path + "-recovery")
 	_verify_finished_checkpoint(scene)
 	await _verify_result_report(scene)
+	await _verify_opening_refresh_control(scene)
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -388,6 +389,47 @@ func _verify_result_report(scene: Control) -> void:
 	_check(not boss_health.is_visible_in_tree() and scene.get_node("%NextDifficulty").is_visible_in_tree(),
 		"a victory has no remaining boss health and unlocks the next difficulty")
 	return_home.pressed.emit()
+
+
+func _verify_opening_refresh_control(scene: Control) -> void:
+	var previous_size := root.size
+	var previous_language := TranslationServer.get_locale()
+	var camp = scene.camp
+	root.size = Vector2i(720, 450)
+	scene.home.hide()
+	for language in ["zh_CN", "en"]:
+		scene._set_language(language)
+		var model := Combat.new()
+		model.rng.seed = 46512
+		model.start(0)
+		model._enter_camp()
+		camp.present(model)
+		await process_frame
+		await process_frame
+		var stock := camp._stock as Control
+		var refresh := stock.get_child(0).get_child(-1) as Button
+		var note := stock.get_child(1) as Label
+		var quote := model.refresh_quote()
+		var id: String = model.offers[quote.reserved_index].id
+		var caption := scene.tr("刷新会保留%s · 至少持有 %d 材料") % [scene.tr(Catalog.WEAPONS[id].name), quote.minimum_balance]
+		_check(refresh.disabled and note.text == caption and note.get_visible_line_count() == note.get_line_count(),
+			language + " displays the protected weapon and required balance at the smallest window")
+		model.materials = int(quote.minimum_balance)
+		camp.present(model)
+		await process_frame
+		await process_frame
+		refresh = stock.get_child(0).get_child(-1) as Button
+		_check(not refresh.disabled, language + " allows refresh at the quoted balance")
+		_click_control(refresh)
+		await process_frame
+		await process_frame
+		_check(model.materials == Combat.CAMP_SUPPLY and model.refresh_quote().is_empty()
+			and model.offers.any(func(offer: Dictionary): return offer.id == id and not offer.purchased),
+			language + " charges the fee once while leaving the protected purchase available")
+	camp.hide()
+	scene.home.show()
+	root.size = previous_size
+	scene._set_language(previous_language)
 
 
 func _verify_catalog() -> void:

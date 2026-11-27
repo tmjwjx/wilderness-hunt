@@ -2,7 +2,7 @@ extends SceneTree
 
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
-const Policy = preload("res://tests/hunt_test_policy.gd")
+const Policy = preload("hunt_test_policy.gd")
 const DT := 1.0 / 60.0
 const MAX_BOSS_TICKS := 240 * 60
 const MAX_HUNT_TICKS := 1200 * 60
@@ -39,6 +39,17 @@ const RUN_PROFILES := [
 	},
 ]
 
+const VARIETY_PROFILES := [
+	{
+		"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [4, 4, 4, 9],
+		"families": ["axe", "spear", "hammer"],
+	},
+	{
+		"difficulty": 0, "seeds": [97001, 97002, 97003, 97004], "hunters": [2, 2, 2, 2],
+		"families": ["sling", "dart", "bramble"],
+	},
+]
+
 var _policy := Policy.new()
 
 
@@ -57,7 +68,9 @@ func _run() -> void:
 	if args.has("--roster"):
 		_verify_roster(adaptive)
 		return
-	for profile in RUN_PROFILES:
+	var profiles := VARIETY_PROFILES if args.has("--build-variety") else RUN_PROFILES
+	for profile in profiles:
+		_policy.allowed_weapon_families.assign(profile.get("families", []))
 		if profile.difficulty > 0 and not all_difficulties:
 			continue
 		if profile.seeds.size() != region_count or profile.hunters.size() != region_count:
@@ -150,6 +163,7 @@ func _hunt(region: int, seed_number: int, hunter_index: int, difficulty: int, pl
 		"camps": camp_count, "routes": routes, "camp_hp_before_supplies": camp_hp, "route_decisions": route_decisions,
 		"hp": combat.player.hp, "materials": combat.materials, "kills": combat.kills,
 		"weapons": combat.weapons, "levels": combat.weapon_levels, "purchases": purchase_log, "damage_taken": combat.damage_taken,
+		"weapon_families": _policy.allowed_weapon_families,
 	}))
 	return complete
 

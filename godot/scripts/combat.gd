@@ -796,29 +796,57 @@ func sell_resource(id: String, expected_refund: int = -1) -> bool:
 
 
 func refresh_price() -> int:
+	return int(refresh_quote().get("price", -1))
+
+
+func refresh_quote() -> Dictionary:
+	if not _can_trade() or _refresh_used:
+		return {}
 	var featured := _featured_weapon()
-	if not _can_trade() or _refresh_used or not offers.any(func(offer: Dictionary): return not offer.purchased and offer.id != featured):
+	var reserved_index := _opening_refresh_reserve()
+	for index in range(offers.size()):
+		var offer := offers[index]
+		if not offer.purchased and offer.id != featured and index != reserved_index:
+			var price := 4 + wave
+			var reserve_price := _weapon_offer_cost(offers[reserved_index], false) if reserved_index >= 0 else 0
+			return {"price": price, "minimum_balance": price + reserve_price, "reserved_index": reserved_index}
+	return {}
+
+
+func _opening_refresh_reserve() -> int:
+	if wave != 0 or weapons.count("") != SLOT_COUNT - 1:
 		return -1
-	return 4 + wave
+	var equipped := weapons.filter(func(id: String): return not id.is_empty())
+	var family := Equipment.family_of(equipped[0])
+	var reserved := -1
+	var price := MAX_OFFER_PRICE + 1
+	for index in range(offers.size()):
+		var offer := offers[index]
+		if offer.kind != "weapon" or offer.purchased or Equipment.family_of(String(offer.id)) == family:
+			continue
+		var cost := _weapon_offer_cost(offer, false)
+		if cost < price:
+			reserved = index
+			price = cost
+	return reserved
 
 
 func refresh_offers() -> bool:
-	var price := refresh_price()
-	if price < 0 or materials < price:
+	var quote := refresh_quote()
+	if quote.is_empty() or materials < int(quote.minimum_balance):
 		return false
 	var featured := _featured_weapon()
-	var available := 0
+	var removed: Array[String] = []
 	for index in range(offers.size() - 1, -1, -1):
 		var offer := offers[index]
-		if not offer.purchased and offer.id != featured:
+		if not offer.purchased and offer.id != featured and index != int(quote.reserved_index):
+			removed.append(String(offer.id))
 			offers.remove_at(index)
-			available += 1
-	if available == 0:
-		return false
-	_spend_camp_materials(price)
+	_spend_camp_materials(int(quote.price))
 	_refresh_used = true
-	_add_random_offers(Catalog.WEAPONS, "weapon", mini(2, available))
-	_add_random_offers(Catalog.ITEMS, "item", OFFER_COUNT - offers.size())
+	_add_random_offers(Catalog.WEAPONS, "weapon", mini(2, removed.size()), removed)
+	_add_random_offers(Catalog.ITEMS, "item", OFFER_COUNT - offers.size(), removed)
+	_add_random_offers(Catalog.WEAPONS, "weapon", OFFER_COUNT - offers.size(), removed)
 	_write_checkpoint()
 	cue_played.emit(&"trade")
 	return true
@@ -1095,8 +1123,12 @@ func _count_initial_stock() -> void:
 		_trial.unaffordable_stocks += 1
 
 
-func _add_random_offers(catalog: Dictionary, type: String, count: int) -> void:
+func _add_random_offers(catalog: Dictionary, type: String, count: int, excluded: Array[String] = []) -> void:
+	if count <= 0:
+		return
 	var pool := catalog.keys()
+	for id in excluded:
+		pool.erase(id)
 	if type == "item":
 		var has_mud: bool = region().terrain == "mud"
 		pool = pool.filter(func(id: String):

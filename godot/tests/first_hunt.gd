@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Combat = preload("res://scripts/combat.gd")
+const Equipment = preload("res://scripts/hunt_equipment.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const RunStore = preload("res://scripts/run_store.gd")
 const DT := 1.0 / 60.0
@@ -13,6 +14,7 @@ func _initialize() -> void:
 	_verify_checkpoint_store()
 	_verify_weapon_hits()
 	_verify_first_camp_stock()
+	_verify_opening_refresh()
 	_verify_run()
 	print("First hunt checks: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -123,6 +125,43 @@ func _verify_first_camp_stock() -> void:
 	_check(opening_choices.size() > 1, "first-camp weapon selection varies across hunters")
 	_check(Catalog.opening_weapons(4) == ["sling", "spear", "axe_twin"],
 		"Hide Worker can complement the starting axe with a piercing weapon.")
+
+
+func _verify_opening_refresh() -> void:
+	var checked := 0
+	for hunter in range(Catalog.HUNTERS.size()):
+		for region in range(Catalog.REGIONS.size()):
+			for difficulty in range(Combat.DIFFICULTY_COUNT):
+				for seed_number in range(16):
+					var context := "%s / %s / %d / %d" % [Catalog.HUNTERS[hunter].id, Catalog.REGIONS[region].id, difficulty, seed_number]
+					var run := Combat.new()
+					run.rng.seed = 46000 + seed_number
+					run.start(hunter, region, difficulty)
+					run.seconds_left = 0.001
+					run.step(DT, Vector2.ZERO)
+					run.step(Combat.COLLECT_TIME, Vector2.ZERO)
+					var quote := run.refresh_quote()
+					if not _check(not quote.is_empty() and quote.reserved_index >= 0, context + " quotes a complementary weapon"):
+						continue
+					var held := run.offers[int(quote.reserved_index)]
+					var id := String(held.id)
+					var before := run.snapshot()
+					_check(not run.refresh_offers() and run.snapshot() == before and run.materials == Combat.CAMP_SUPPLY,
+						context + " a low balance cannot spend the reserve")
+					run.materials = int(quote.minimum_balance)
+					var old_ids := run.offers.map(func(offer: Dictionary): return String(offer.id))
+					if not _check(run.refresh_offers() and run.offers.size() == Combat.OFFER_COUNT, context + " refresh fills the stock"):
+						continue
+					var index := run.offers.find(held)
+					var overlap := run.offers.filter(func(offer: Dictionary): return String(offer.id) in old_ids)
+					_check(overlap == [held] and index >= 0
+						and Equipment.family_of(id) != Equipment.family_of(run.weapons[0]),
+						context + " only the complementary weapon is retained")
+					if index >= 0:
+						_check(run.materials == run.weapon_purchase_cost(index, 1) and run.buy_offer(index)
+							and run.materials == 0 and run.weapons[1] == id, context + " the quoted reserve pays for the second weapon")
+					checked += 1
+	print("Opening refresh cases: %d" % checked)
 
 
 func _verify_run() -> void:

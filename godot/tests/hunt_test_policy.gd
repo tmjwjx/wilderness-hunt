@@ -2,10 +2,12 @@ extends RefCounted
 
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Equipment = preload("res://scripts/hunt_equipment.gd")
 const PREDICT := 0.30
 const STEERING_DIRECTIONS := 16
 const STARTER_DRY_ROUTES := [1, 1, 0]
 
+var allowed_weapon_families: Array[String] = []
 var _directions: Array[Vector2] = []
 
 
@@ -162,6 +164,8 @@ func _fissure_escape_span(combat: Combat, route_index: int, cross_room: bool) ->
 
 func _route_stock_value(combat: Combat, route: Dictionary, pool: Array[int], terrain: String, kit: Dictionary) -> float:
 	var id := String(route.feature_weapon)
+	if not _weapon_allowed(id):
+		return 0.0
 	var spec: Dictionary = Catalog.WEAPONS[id]
 	var price := roundi(float(spec.price) * (1.0 + Combat.CAMP_PRICE_GROWTH * combat.wave))
 	if combat.materials < price:
@@ -213,8 +217,13 @@ func shop(combat: Combat, purchases: Array[String], consider_field := false) -> 
 		var score := -INF
 		for index in range(combat.offers.size()):
 			var offer := combat.offers[index]
-			if offer.kind != "weapon" or offer.purchased:
+			if offer.kind != "weapon" or offer.purchased or not _weapon_allowed(String(offer.id)):
 				continue
+			if not allowed_weapon_families.is_empty():
+				var family := Equipment.family_of(String(offer.id))
+				var matching := combat.weapons.filter(func(id: String): return not id.is_empty() and Equipment.family_of(id) == family)
+				if matching.size() >= 2:
+					continue
 			var price := combat.weapon_purchase_cost(index, empty) if consider_field else int(offer.price)
 			if price < 0 or price > combat.materials:
 				continue
@@ -283,7 +292,7 @@ func _refit_armor_pressure(combat: Combat, pool: Array[int], purchases: Array[St
 			continue
 		var offered_id := String(offer.id)
 		var offered: Dictionary = Catalog.WEAPONS[offered_id]
-		if String(offered.mode) not in ["slam", "strip"]:
+		if String(offered.mode) not in ["slam", "strip"] or not _weapon_allowed(offered_id):
 			continue
 		for slot in range(1, combat.weapons.size()):
 			var price := combat.weapon_purchase_cost(index, slot)
@@ -301,6 +310,10 @@ func _refit_armor_pressure(combat: Combat, pool: Array[int], purchases: Array[St
 				best_slot = slot
 	if best_offer >= 0 and combat.buy_offer(best_offer, best_slot):
 		purchases.append("refit:%d:%s@%d" % [best_slot, combat.weapons[best_slot], combat.wave + 1])
+
+
+func _weapon_allowed(id: String) -> bool:
+	return allowed_weapon_families.is_empty() or Equipment.family_of(id) in allowed_weapon_families
 
 
 func _weapon_score(data: Dictionary, price: int) -> float:

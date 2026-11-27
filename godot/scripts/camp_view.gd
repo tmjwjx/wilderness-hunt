@@ -673,11 +673,16 @@ func _show_shop() -> Button:
 	_stock.add_child(actions)
 	var title := _label_with_icon(actions, "营地商店", &"camp", 23, LIGHT, 23)
 	title.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var refresh_cost := game.refresh_price()
-	var refresh_text := tr("刷新 · %d 材料") % refresh_cost if refresh_cost >= 0 else "刷新已用"
+	var refresh_quote := game.refresh_quote()
+	var refresh_text := tr("刷新 · %d 材料") % int(refresh_quote.price) if not refresh_quote.is_empty() else "刷新不可用"
 	var refresh := Ui.button(actions, refresh_text, _refresh_shop)
 	Ui.set_button_icon(refresh, &"reroll")
-	refresh.disabled = _replacement >= 0 or refresh_cost < 0 or game.materials < refresh_cost
+	refresh.disabled = refresh_quote.is_empty() or game.materials < int(refresh_quote.minimum_balance)
+	if not refresh_quote.is_empty() and int(refresh_quote.reserved_index) >= 0:
+		var id: String = game.offers[refresh_quote.reserved_index].id
+		var weapon := tr(String(Catalog.WEAPONS[id].name))
+		var reserve := Ui.label(_stock, tr("刷新会保留%s · 至少持有 %d 材料") % [weapon, int(refresh_quote.minimum_balance)], 14, MUTED)
+		reserve.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var grid := GridContainer.new()
 	grid.columns = OFFER_COLUMNS
 	grid.add_theme_constant_override(&"h_separation", 10)

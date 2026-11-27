@@ -466,9 +466,12 @@ func verify_equipment() -> void:
 	check(hunt.upgrade_weapon(0) and hunt.weapon_levels[0] == 3 and not hunt.upgrade_weapon(0), "three-level limit")
 	check(hunt.buy_offer(0), "second weapon")
 	var bought_id: String = hunt.offers[0].id
+	var unsold := hunt.offers.filter(func(offer: Dictionary): return not offer.purchased)
+	var retired := unsold.map(func(offer: Dictionary): return offer.id)
 	var refresh := hunt.refresh_price()
 	var before := hunt.materials
 	check(hunt.refresh_offers() and hunt.refresh_price() < 0 and hunt.materials == before - refresh, "refresh is charged once")
+	check(not hunt.offers.any(func(offer: Dictionary): return offer.id in retired), "replaced offers do not immediately reappear")
 	check(hunt.offers.any(func(offer: Dictionary): return offer.id == bought_id and offer.purchased), "refresh keeps bought stock")
 	var sale := hunt.sell_value(1)
 	before = hunt.materials
