@@ -382,5 +382,6 @@ const REGIONS: Array[Dictionary] = [
 		"id": "volcano", "name": "火山", "terrain": "fissure",
 		"description": "看清发亮的裂隙，提早为下一次喷发留出撤离路线。",
 		"waves": VOLCANO_WAVES, "routes": VOLCANO_ROUTES, "boss": Kind.ASH_GIANT,
+		"normal_spawn_limits": {Kind.COPPER_LIZARD: 4},
 	},
 ]

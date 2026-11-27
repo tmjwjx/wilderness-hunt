@@ -1501,13 +1501,33 @@ func _mouse_pack_spawn(original: Vector2, selected_edge: int, preferred_edges: i
 	return original
 
 
+func spawn_limits() -> Dictionary:
+	return region().get("normal_spawn_limits", {}) if difficulty_index == 0 else {}
+
+
 func _pick_spawn_kind(pool: Array, slots: int) -> int:
+	var limits := spawn_limits()
+	if not limits.is_empty():
+		pool = _pool_with_spawn_limits(pool, limits)
+	if pool.is_empty():
+		return -1
 	var first := rng.randi_range(0, pool.size() - 1)
 	for offset in range(pool.size()):
 		var kind: int = pool[(first + offset) % pool.size()]
 		if _spawn_footprint(kind) <= slots:
 			return kind
 	return -1
+
+
+func _pool_with_spawn_limits(pool: Array, limits: Dictionary) -> Array:
+	var remaining := limits.duplicate()
+	for enemy in enemies:
+		if enemy.hp > 0 and remaining.has(enemy.kind):
+			remaining[enemy.kind] -= 1
+	for spawn in spawns:
+		if remaining.has(spawn.kind):
+			remaining[spawn.kind] -= 1
+	return pool.filter(func(kind: int): return int(remaining.get(kind, 1)) > 0)
 
 
 func _preferred_spawn_edges() -> int:

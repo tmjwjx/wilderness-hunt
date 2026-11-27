@@ -18,6 +18,7 @@ func _verify() -> void:
 	_verify_herd_charge()
 	_verify_herd_leader_loss()
 	_verify_herd_capacity()
+	_verify_copper_reinforcements()
 	print("First-release content mechanics: %s." % ("passed" if failures == 0 else "%d failures" % failures))
 	quit(0 if failures == 0 else 1)
 
@@ -243,3 +244,30 @@ func _verify_herd_capacity() -> void:
 	check(hunt.enemies.size() == 5 and hunt.spawns.is_empty(), "A full leader group can use the final two free boss-wave slots.")
 	hunt._spawn_enemy(Vector2(160, 120), Regions.Kind.ROCK_SHEEP)
 	check(hunt.enemies.size() == 5, "The boss wave retains its five-beast cap.")
+
+
+func _verify_copper_reinforcements() -> void:
+	var hunt := _hunt(9, 3)
+	hunt.wave = 11
+	hunt._enter_camp()
+	if not hunt.choose_route(1) or not hunt.continue_hunt():
+		check(false, "Copper cap fixture enters the chosen Volcano route.")
+		return
+	var copper := int(Regions.Kind.COPPER_LIZARD)
+	var sheep := int(Regions.Kind.ROCK_SHEEP)
+	check(hunt._spawn_pool(hunt.wave).count(copper) == 4, "Hold the Vent still gives Copper Lizards higher spawn weight.")
+	for index in range(3):
+		hunt._spawn_enemy(Vector2(100 + index * 72, 80), copper)
+	hunt.spawns.append(Combat.Spawn.new(Vector2(360, 80), copper))
+	var only_copper := [copper]
+	var rng_before := hunt.rng.state
+	check(hunt._pick_spawn_kind(only_copper, 6) == -1 and hunt.rng.state == rng_before,
+		"Three living Copper Lizards and one marker fill the species cap before drawing.")
+	check(hunt._pick_spawn_kind([copper, sheep, copper], 6) == sheep,
+		"A full Copper group leaves the rest of the wave free to reinforce.")
+	hunt.enemies[0].hp = 0
+	check(hunt._pick_spawn_kind(only_copper, 6) == copper, "A defeated Copper Lizard frees a reinforcement slot.")
+	hunt.enemies[0].hp = 1
+	for difficulty in [1, 2]:
+		hunt.difficulty_index = difficulty
+		check(hunt._pick_spawn_kind(only_copper, 6) == copper, "Hard and Primal keep their Copper Lizard pressure.")

@@ -75,6 +75,7 @@
   "决定后两波的敌群和当前营地供货。": "Affects the next two herds and this camp's stock.",
   "选择这条路线": "Choose Route",
   "随后两波 · %s增多 · 每波补给 +%d": "Next two waves · More %s · +%d supplies per wave",
+  "%s分批入场 · 同时最多 %d 只": "%s arrive in groups · Up to %d at once",
   "本次供货 · %s · %d 材料起": "Camp stock · %s · From %d materials",
   "还差 %d 材料": "Need %d more materials",
   "营地商店": "Camp Shop",

@@ -569,6 +569,7 @@ func _show_routes() -> Button:
 	cards.add_theme_constant_override(&"separation", 10)
 	_stock.add_child(cards)
 	var first: Button
+	var limits := game.spawn_limits()
 	for index in range(game.route_options.size()):
 		var route: Dictionary = game.route_options[index]
 		var card := _panel(OFFER, EDGE, 10)
@@ -583,6 +584,8 @@ func _show_routes() -> Button:
 		var kind := int(route.bonus_kind)
 		var beast := tr(String(Catalog.enemy(kind).name))
 		var briefing := tr("随后两波 · %s增多 · 每波补给 +%d") % [beast, int(route.loot_bonus)]
+		if limits.has(kind):
+			briefing += "\n" + tr("%s分批入场 · 同时最多 %d 只") % [beast, limits[kind]]
 		var approach := String(route.get("approach", ""))
 		if not approach.is_empty():
 			briefing += "\n" + tr(approach)

@@ -92,6 +92,10 @@ func _verify_choice(camp: Control, language: String, region: int, completed: int
 		key + " route title and approach")
 	_require(preview.contains(animal) and preview.contains(weapon) and preview.contains("+%d" % route.loot_bonus),
 		key + " route text disagrees with catalog effects")
+	var limits: Dictionary = game.region().get("normal_spawn_limits", {})
+	var limit_caption := camp.tr("%s分批入场 · 同时最多 %d 只") % [animal, limits.get(int(route.bonus_kind), 0)]
+	_require(preview.contains(limit_caption) == limits.has(int(route.bonus_kind)),
+		key + " route text explains the ordinary-difficulty species limit when applicable")
 	_require(preview.contains(camp.tr("路标石 · 击倒 %d 只%s") % [Combat.ROUTE_CHALLENGE_KILLS, animal]),
 		key + " route challenge text")
 	_require(camp.get_global_rect().encloses(camp._footer.get_global_rect()), key + " footer stays reachable")
