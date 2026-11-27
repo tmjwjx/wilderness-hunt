@@ -85,6 +85,7 @@ func _run() -> void:
 	legacy.erase("last_weapon_wave")
 	legacy.trial.erase("weapon_output")
 	legacy.trial.erase("weapon_output_start_wave")
+	legacy.trial.erase("weapon_output_through_wave")
 	var compatible := Combat.new()
 	_check(compatible.restore(legacy) and compatible.last_weapon_wave().is_empty() and compatible.continue_hunt(),
 		"Older saves without a report can continue normally.")
@@ -93,6 +94,7 @@ func _run() -> void:
 	compatible._enter_camp()
 	_check(compatible.weapon_output_start_wave() == 2 and compatible.weapon_output().spear.damage == 9,
 		"Recording started from an older save cites its actual starting wave.")
+	_verify_rollback_coverage(saved)
 
 	_check(game.continue_hunt(), "The second wave opens after replacing.")
 	var spear_target := _boar(game, Vector2(50, 0), 9)
@@ -113,6 +115,10 @@ func _run() -> void:
 	journal._show_entry(journal._list.item_count - 1)
 	_check(Readout.output_line(40, 1) in journal._details.text and Readout.output_line(12, 1) in journal._details.text,
 		"The historical hunt lists contributions from both the active and replaced weapons.")
+	var historical: Dictionary = history.front().playtest.duplicate(true)
+	historical.weapon_output_through_wave = 1
+	_check(scene.tr("武器实战贡献 · 已记录波次") in journal._run_details(historical, "dry_valley", 2),
+		"An old build's journal entry identifies missing trailing waves from its saved statistics.")
 
 	root.remove_child(scene)
 	scene.free()
@@ -123,6 +129,41 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))
 	print("Weapon report checks: %d failure(s)" % _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+func _verify_rollback_coverage(saved: Dictionary) -> void:
+	var previous := saved.duplicate(true)
+	previous.erase("last_weapon_wave")
+	var resumed := Combat.new()
+	_check(resumed.restore(previous) and not Combat.has_weapon_output_gaps(resumed.trial_summary(), 1),
+		"An older build saving the same camp does not mark a missing wave.")
+	if not resumed.continue_hunt():
+		_check(false, "The fixture can advance one wave before rolling forward.")
+		return
+	resumed._enter_camp()
+	var rolled_back := resumed.snapshot()
+	rolled_back.erase("last_weapon_wave")
+	rolled_back.trial = saved.trial.duplicate(true)
+	_check(resumed.restore(rolled_back) and Combat.has_weapon_output_gaps(resumed.trial_summary(), 2),
+		"A checkpoint advanced by an older build retains earlier totals and exposes the missing wave.")
+	var legacy_rollback := rolled_back.duplicate(true)
+	legacy_rollback.trial.erase("weapon_output_through_wave")
+	var legacy := Combat.new()
+	_check(legacy.restore(legacy_rollback) and Combat.has_weapon_output_gaps(legacy.trial_summary(), 2),
+		"Legacy aggregates without a last-wave report are marked as incomplete.")
+	var malformed := rolled_back.duplicate(true)
+	malformed.trial.weapon_output_through_wave = 3
+	_check(not Combat.is_valid_snapshot(malformed), "The reported range cannot extend past the finished wave.")
+	if not resumed.continue_hunt():
+		_check(false, "The resumed hunt can continue to the next recorded wave.")
+		return
+	var target := _boar(resumed, Vector2(50, 0), 9)
+	resumed._hit_enemy(target, 100, resumed.player.position, false, true, 0)
+	resumed._enter_camp()
+	var report := resumed.trial_summary()
+	_check(report.weapon_output_through_wave == 3 and report.weapon_output_has_gaps
+		and report.weapon_output.bramble.damage == 12 and report.weapon_output.spear.damage == 9,
+		"Later reporting includes new contributions while retaining the earlier totals and the missing-wave marker.")
 
 
 func _boar(game: Combat, offset: Vector2, hp: int) -> Combat.Enemy:

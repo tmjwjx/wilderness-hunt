@@ -2965,8 +2965,11 @@ func _credit_weapon_slow(enemy: Enemy, slot: int) -> void:
 
 func _seal_weapon_wave() -> void:
 	_last_weapon_wave.clear()
+	if has_weapon_output_gaps(_trial, wave):
+		_trial["weapon_output_has_gaps"] = true
 	if not _trial.has("weapon_output_start_wave"):
 		_trial["weapon_output_start_wave"] = wave + 1
+	_trial["weapon_output_through_wave"] = wave + 1
 	var totals: Dictionary = _trial.get("weapon_output", {})
 	for slot in range(SLOT_COUNT):
 		var id := weapons[slot]
@@ -2998,6 +3001,10 @@ func weapon_output() -> Dictionary:
 
 func weapon_output_start_wave() -> int:
 	return int(_trial.get("weapon_output_start_wave", 1))
+
+
+static func has_weapon_output_gaps(stats: Dictionary, completed_waves: int) -> bool:
+	return bool(stats.get("weapon_output_has_gaps", false)) or int(stats.get("weapon_output_through_wave", completed_waves)) < completed_waves
 
 
 func _finish(outcome: Phase, cue: StringName) -> void:
@@ -3081,6 +3088,9 @@ func restore(data: Dictionary) -> bool:
 	damage_taken.assign(data.get("damage_taken", {}))
 	var saved_trial: Dictionary = data.get("trial", _new_trial_summary(false))
 	_trial = saved_trial.duplicate(true)
+	if _trial.has("weapon_output_start_wave") and not _trial.has("weapon_output_through_wave") and not data.has("last_weapon_wave"):
+		# Older builds preserve aggregate trial data but can omit the latest wave report.
+		_trial["weapon_output_has_gaps"] = true
 	_last_weapon_wave.assign(data.get("last_weapon_wave", []).duplicate(true))
 	_wave_weapon_damage.fill(0)
 	_wave_weapon_kills.fill(0)
@@ -3301,11 +3311,17 @@ static func _valid_trial_checkpoint(data: Dictionary, routes: Dictionary) -> boo
 	return valid_trial_summary(data.trial, routes, completed_waves)
 
 
-static func valid_trial_summary(value: Variant, routes: Dictionary, completed_waves: int) -> bool:
+static func valid_trial_summary(value: Variant, routes: Dictionary, completed_waves: int, includes_final_wave := false) -> bool:
 	if not value is Dictionary or not value.get("complete_clock") is bool or not _valid_weapon_output(value.get("weapon_output", {})):
 		return false
 	var first_wave: Variant = value.get("weapon_output_start_wave", 1)
 	if not first_wave is int or first_wave < 1 or first_wave > completed_waves + 1:
+		return false
+	if value.has("weapon_output_through_wave"):
+		var through: Variant = value.weapon_output_through_wave
+		if not through is int or through < first_wave or through > completed_waves + int(includes_final_wave):
+			return false
+	if not value.get("weapon_output_has_gaps", false) is bool:
 		return false
 	for field in ["battle_seconds", "shop_seconds", "route_seconds"]:
 		var seconds: Variant = value.get(field)

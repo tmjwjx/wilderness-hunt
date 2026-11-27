@@ -3,6 +3,7 @@ extends VBoxContainer
 signal back_requested
 
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Combat = preload("res://scripts/combat.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
@@ -237,7 +238,7 @@ func _list_records() -> void:
 			difficulty, hunter, result, tr("击倒 %d 只野兽") % int(entry.kills),
 		]
 		if entry.get("playtest") is Dictionary:
-			detail += "\n\n" + _run_details(entry.playtest, String(entry.region))
+			detail += "\n\n" + _run_details(entry.playtest, String(entry.region), int(entry.wave))
 		_add_entry(title, detail, true, &"trophy" if bool(entry.won) else &"route")
 
 
@@ -279,7 +280,7 @@ func _route_reference(route: Dictionary) -> String:
 	return "\n".join(lines)
 
 
-func _run_details(stats: Dictionary, region_id: String) -> String:
+func _run_details(stats: Dictionary, region_id: String, completed_waves: int) -> String:
 	var clock := tr("战斗 %s · 商店 %s · 选路线 %s") % [
 		_clock_text(stats.battle_seconds), _clock_text(stats.shop_seconds), _clock_text(stats.route_seconds),
 	]
@@ -312,6 +313,8 @@ func _run_details(stats: Dictionary, region_id: String) -> String:
 	if not totals.is_empty():
 		var first_wave := int(stats.get("weapon_output_start_wave", 1))
 		var heading := tr("武器实战贡献") if first_wave == 1 else tr("武器实战贡献 · 自第 %d 波起") % first_wave
+		if Combat.has_weapon_output_gaps(stats, completed_waves):
+			heading = tr("武器实战贡献 · 已记录波次")
 		var rows := PackedStringArray([heading])
 		for id in Readout.ranked_ids(totals):
 			var title := tr(String(Catalog.WEAPONS[id].name))

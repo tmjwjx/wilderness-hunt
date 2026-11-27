@@ -191,7 +191,7 @@ static func _valid_playtest(data: Variant, region_id: String, completed_waves: i
 
 	for region in Catalog.REGIONS:
 		if region.id == region_id:
-			return Combat.valid_trial_summary(data, region.routes, completed_waves)
+			return Combat.valid_trial_summary(data, region.routes, completed_waves, true)
 	return false
 
 

@@ -884,6 +884,8 @@ func _result_weapon_output() -> String:
 	var best_weapon := ids[0]
 	var name_text := tr(String(Catalog.WEAPONS[best_weapon].name))
 	var numbers := Readout.output_line(totals[best_weapon].damage, totals[best_weapon].kills)
+	if Combat.has_weapon_output_gaps(game.trial_summary(), game.wave + 1):
+		return tr("已记录波次最高伤害 · %s · %s") % [name_text, numbers]
 	var first_wave := game.weapon_output_start_wave()
 	if first_wave > 1:
 		return tr("第 %d 波起最高伤害 · %s · %s") % [first_wave, name_text, numbers]
