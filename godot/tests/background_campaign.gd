@@ -94,7 +94,10 @@ func _verify_restart(folder: String) -> void:
 	checks.passed = checks.complete and _scene.game.phase == Combat.Phase.TITLE and not resume.is_visible_in_tree()
 	if checks.passed and _full_campaign:
 		checks.roster_started = await _verify_earned_hunters()
-		checks.passed = checks.roster_started.size() == Catalog.HUNTERS.size() - Progress.STARTING_HUNTERS +			and _profile_checks().complete
+		checks.passed = (
+			checks.roster_started.size() == Catalog.HUNTERS.size() - Progress.STARTING_HUNTERS
+			and _profile_checks().complete
+		)
 	var report := FileAccess.open(folder.path_join("profile-restart.json"), FileAccess.WRITE)
 	if report == null or not report.store_string(JSON.stringify(checks)):
 		_fail("Unable to write the cold restart results.")
