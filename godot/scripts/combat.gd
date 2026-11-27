@@ -2455,8 +2455,13 @@ func _update_enemies(delta: float) -> void:
 			continue
 		var radius := body_radius + HUNTER_CONTACT_RADIUS
 		if at.distance_squared_to(player.position) <= radius * radius:
-			var away := at.direction_to(player.position)
-			_damage_player(enemy, Vector2.from_angle(enemy.angle) if away.is_zero_approx() else away)
+			var impact_direction := Vector2.from_angle(enemy.angle)
+			if enemy.shell_duration > 0.0:
+				# Shells keep a separate facing for armor, which can lag behind body contact.
+				var away := at.direction_to(player.position)
+				if impact_direction.dot(away) < 0.0:
+					impact_direction = away
+			_damage_player(enemy, impact_direction)
 			if phase != Phase.PLAY:
 				return
 

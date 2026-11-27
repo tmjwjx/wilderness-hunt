@@ -295,6 +295,15 @@ func _verify_steps_and_recoil() -> void:
 	_check(game.player.position.is_equal_approx(start + Vector2.RIGHT * 22.0)
 		and arena._hunter_pose.hurt_direction == Vector2.RIGHT,
 		"A side collision knocks the hunter away from the beast's body and animates in that direction.")
+
+	game.player.invincible = 0.0
+	game.player.position = start
+	armor.position = enemy_at
+	armor.angle = 0.62
+	game._update_enemies(STEP)
+	var expected := start + Vector2.from_angle(armor.angle) * 22.0
+	_check(game.player.position.is_equal_approx(expected),
+		"An outward impact keeps the attacking beast's momentum and the matching hurt pose.")
 	arena.free()
 
 
