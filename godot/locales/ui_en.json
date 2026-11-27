@@ -82,6 +82,8 @@
   "刷新 · %d 材料": "Refresh · %d Materials",
   "刷新不可用": "Refresh Unavailable",
   "刷新会保留%s · 至少持有 %d 材料": "Refresh keeps %s · Hold at least %d materials",
+  "刷新会保留%s": "Refresh keeps %s",
+  "应对厚甲精英": "Counters armored elites",
   "基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d": "Base DMG %d  ·  %.2f s  ·  Range %d",
   "购买 · %d 材料": "Buy · %d Materials",
   "已购": "Purchased",

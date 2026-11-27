@@ -486,6 +486,25 @@ func _verify_wave_briefing(scene: Control) -> void:
 		_check(camp.get_global_rect().encloses(camp._footer.get_global_rect())
 			and camp._wave_tactic.get_line_count() == camp._wave_tactic.get_visible_line_count(),
 			language + " the full briefing and purchase footer fit the smallest window")
+
+		var refit := Combat.new()
+		refit.rng.seed = 97504
+		refit.start(0, 3)
+		refit.wave = 13
+		refit.materials = 160
+		refit._enter_camp()
+		camp.present(refit)
+		await process_frame
+		await process_frame
+		var counter_index := refit.armor_refit_offer()
+		_check(counter_index >= 0, language + " late volcano stock offers a real armor counter")
+		if counter_index >= 0:
+			var counter_button: Button = camp._offer_buttons[counter_index]
+			var labels := counter_button.get_parent().find_children("*", "Label", true, false)
+			var marker := "Counters armored elites" if language == "en" else "应对厚甲精英"
+			_check(labels.any(func(label: Label): return label.text == marker and label.is_visible_in_tree())
+				and not counter_button.disabled and camp.get_global_rect().encloses(camp._footer.get_global_rect()),
+				language + " the purchasable card names its purpose and fits the smallest window")
 		game.wave = 14
 		camp.present(game)
 		_check(camp._summary.text == scene.tr("首领 · %s") % boss and not camp._wave_tactic.visible,

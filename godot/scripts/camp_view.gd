@@ -717,7 +717,10 @@ func _show_shop() -> Button:
 	if not refresh_quote.is_empty() and int(refresh_quote.reserved_index) >= 0:
 		var id: String = game.offers[refresh_quote.reserved_index].id
 		var weapon := tr(String(Catalog.WEAPONS[id].name))
-		var reserve := Ui.label(_stock, tr("刷新会保留%s · 至少持有 %d 材料") % [weapon, int(refresh_quote.minimum_balance)], 14, MUTED)
+		var note := tr("刷新会保留%s") % weapon
+		if refresh_quote.minimum_balance > refresh_quote.price:
+			note = tr("刷新会保留%s · 至少持有 %d 材料") % [weapon, int(refresh_quote.minimum_balance)]
+		var reserve := Ui.label(_stock, note, 14, MUTED)
 		reserve.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var grid := GridContainer.new()
 	grid.columns = OFFER_COLUMNS
@@ -725,6 +728,7 @@ func _show_shop() -> Button:
 	grid.add_theme_constant_override(&"v_separation", 10)
 	_stock.add_child(grid)
 	var first: Button
+	var armor_refit := game.armor_refit_offer()
 	for index in range(game.offers.size()):
 		var offer: Dictionary = game.offers[index]
 		var is_weapon: bool = offer["kind"] == "weapon"
@@ -743,6 +747,9 @@ func _show_shop() -> Button:
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		if is_weapon:
+			if index == armor_refit:
+				var recommendation := _label_with_icon(group, tr("应对厚甲精英"), &"shield", 13, COPPER, 14)
+				recommendation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			var free_slot := game.weapons.find("")
 			var stats := game.weapon_preview(id, 1, free_slot)
 			var numbers := Ui.label(group, Readout.stats_line(stats, free_slot >= 0), 13, MUTED)

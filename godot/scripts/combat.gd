@@ -29,6 +29,7 @@ const EMBER_BANK_LIMIT := 8
 const ROUTE_CHALLENGE_KILLS := 3
 const CAMP_INVESTMENT_MINIMUM_RETURN := 2
 const CAMP_PRICE_GROWTH := 0.42
+const ARMOR_BREAK_FAMILIES := ["spear", "hammer"]
 const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
@@ -816,11 +817,15 @@ func refresh_quote() -> Dictionary:
 		return {}
 	var featured := _featured_weapon()
 	var reserved_index := _opening_refresh_reserve()
+	var reserve_price := 0
+	if reserved_index >= 0:
+		reserve_price = _weapon_offer_cost(offers[reserved_index], false)
+	else:
+		reserved_index = armor_refit_offer()
 	for index in range(offers.size()):
 		var offer := offers[index]
 		if not offer.purchased and offer.id != featured and index != reserved_index:
 			var price := 4 + wave
-			var reserve_price := _weapon_offer_cost(offers[reserved_index], false) if reserved_index >= 0 else 0
 			return {"price": price, "minimum_balance": price + reserve_price, "reserved_index": reserved_index}
 	return {}
 
@@ -870,6 +875,37 @@ func _can_trade() -> bool:
 
 func _featured_weapon() -> String:
 	return String(_routes()[_route_chosen_after][_chosen_route].feature_weapon) if _route_chosen_after == wave + 1 else ""
+
+
+func _needs_armor_refit() -> bool:
+	var next := wave + 1
+	if next <= _last_route_wave() or next >= wave_count() - 1 or weapons.any(_is_armor_breaker):
+		return false
+	return _spawn_pool(next).any(func(kind: int):
+		var beast := Catalog.enemy(kind)
+		return beast.behavior == "armor" and beast.tier == "elite"
+	)
+
+
+func _is_armor_breaker(id: String) -> bool:
+	return not id.is_empty() and Equipment.family_of(id) in ARMOR_BREAK_FAMILIES
+
+
+func armor_refit_offer() -> int:
+	if not _needs_armor_refit():
+		return -1
+	var selected := -1
+	var lowest_price := MAX_OFFER_PRICE + 1
+	var replacing := weapons.count("") == 0
+	for index in range(offers.size()):
+		var offer := offers[index]
+		if offer.kind != "weapon" or offer.purchased or not _is_armor_breaker(offer.id):
+			continue
+		var price := _weapon_offer_cost(offer, replacing)
+		if price < lowest_price:
+			selected = index
+			lowest_price = price
+	return selected
 
 
 func _equipped(slot: int) -> bool:
@@ -1113,6 +1149,10 @@ func _stock_offers() -> void:
 			_add_offer(String(starter_prices[rng.randi_range(0, starter_prices.size() - 1)]), "weapon", true)
 	if offers.size() < 2:
 		_add_random_offers(Catalog.WEAPONS, "weapon", 2 - offers.size())
+	if _needs_armor_refit() and armor_refit_offer() < 0:
+		# Keep the fallback supply weapon and use the regular priced slot for the refit.
+		offers.pop_back()
+		_add_offer("spear", "weapon")
 	_add_random_offers(Catalog.ITEMS, "item", OFFER_COUNT - offers.size())
 	_count_initial_stock()
 
@@ -2168,7 +2208,7 @@ func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
 	var aftershock := mode == "aftershock"
 	var perk := _hunter_perk()
 	var forging := not aftershock and family == "hammer" and perk == "hammer_shove"
-	var armor_breaking := not aftershock and family in ["spear", "hammer"]
+	var armor_breaking := not aftershock and family in ARMOR_BREAK_FAMILIES
 	var shatter := 0.0 if aftershock else _gear.amount("shatter", family)
 	var rear_bonus := _gear.family_amount("rear_damage", family) if mode == "pierce" else 0.0
 	var armor_bonus := 0.0 if aftershock else _gear.family_amount("first_armor_damage", family)

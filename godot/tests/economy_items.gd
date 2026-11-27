@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_verify_ember_purse()
 	_verify_route_reward()
 	_verify_late_stock()
+	_verify_armor_refits()
 	print("Economy item checks: %d failure(s)." % _failures)
 	quit(0 if _failures == 0 else 1)
 
@@ -220,6 +221,48 @@ func _verify_late_stock() -> void:
 		legacy_stock.owned_items.append("ember_purse")
 	_check(restored.restore(legacy_stock) and restored.snapshot() == legacy_stock and "ember_purse" in restored.owned_items,
 		"an already purchased late item and its receipt remain intact")
+
+
+func _verify_armor_refits() -> void:
+	for region in [0, 3]:
+		var hunt := Combat.new()
+		hunt.rng.seed = 97501 + region
+		hunt.start(0, region)
+		hunt.wave = 13
+		hunt.weapons.assign(["sling", "sling_pair", "dart", "axe"])
+		hunt.weapon_levels.fill(3)
+		hunt.materials = 160
+		_finish_wave(hunt)
+		var index := hunt.armor_refit_offer()
+		_check(index >= 0 and hunt.offers.size() == Combat.OFFER_COUNT and hunt.offers[0].price == Combat.CAMP_SUPPLY,
+			"late armored elite waves keep the cheap fallback and offer a counter to the current loadout")
+		if index < 0:
+			continue
+		var weapon: String = hunt.offers[index].id
+		var cost := hunt.weapon_purchase_cost(index, 3)
+		var refresh := hunt.refresh_quote()
+		_check(refresh.reserved_index == index and refresh.minimum_balance == refresh.price,
+			"late refresh holds the counter without imposing the opening-camp balance requirement")
+		var reopened := Combat.new()
+		_check(reopened.restore(hunt.snapshot()) and reopened.armor_refit_offer() == index,
+			"resuming the camp identifies the same counter without changing its stock")
+		_check(reopened.refresh_offers(), "other stock can be refreshed")
+		index = reopened.offers.find_custom(func(offer: Dictionary): return offer.id == weapon)
+		_check(index >= 0 and reopened.weapon_purchase_cost(index, 3) == cost,
+			"the same counter stays available at the quoted replacement price")
+		var before := reopened.materials
+		_check(reopened.buy_offer(index, 3) and reopened.weapons[3] == weapon and reopened.materials == before - cost,
+			"the normal transaction can replace a fully upgraded weapon with the advertised counter")
+		_check(reopened.armor_refit_offer() == -1, "the recommendation clears once a counter is equipped")
+		_check(reopened.continue_hunt(), "the late setup can start the next wave normally")
+		_finish_wave(reopened)
+		_check(reopened.armor_refit_offer() == -1, "the boss camp does not recommend an elite counter")
+
+	var forest := Combat.new()
+	forest.start(0, 1)
+	forest.wave = 13
+	_finish_wave(forest)
+	_check(forest.armor_refit_offer() == -1, "ordinary armored enemies do not impose a late equipment recommendation")
 
 
 func _late_stock_matches(hunt: Combat, ember: bool, trail: bool) -> bool:
