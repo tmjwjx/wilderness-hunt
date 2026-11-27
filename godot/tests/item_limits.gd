@@ -154,6 +154,12 @@ func _verify_stock_replacement() -> void:
 			else:
 				_check(ids[index] == picked[index], "A legal card stays in its original slot.")
 	_check(repaired > 0, "The sample actually exercises substitutions.")
+	var stock: Array[String] = ["reed_coat"]
+	hunt._fill_item_context(stock, ["thorn_bunch", "material_bag"])
+	_check(stock == ["material_bag"], "Replacement prefers an item usable by the equipped hunter.")
+	stock.assign(["reed_coat"])
+	hunt._fill_item_context(stock, ["thorn_bunch"])
+	_check(stock == ["thorn_bunch"], "An eligible item for a future weapon remains a valid fallback.")
 
 
 func _verify_old_inventory() -> void:

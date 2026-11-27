@@ -1165,14 +1165,23 @@ func _fill_item_context(stock: Array[String], pool: Array) -> void:
 	if blocked.is_empty():
 		return
 	var replacements := pool.filter(func(id: String): return _item_context_block(Catalog.item_data(id)).is_empty())
+	var equipped := weapons.filter(func(id: String): return not id.is_empty()).map(Equipment.family_of)
+	var compatible := replacements.filter(func(id: String):
+		var item := Catalog.item_data(id)
+		var families: Array = item.get("families", [item.get("family", "")])
+		return families.any(func(family: String): return family.is_empty() or family in equipped)
+	)
 	# Replace unusable cards without moving the other offers or advancing the encounter RNG.
 	var replacement_rng := RandomNumberGenerator.new()
 	replacement_rng.seed = rng.state
 	for id in blocked:
 		var replacement := ""
-		if not replacements.is_empty():
-			var pick := replacement_rng.randi_range(0, replacements.size() - 1)
-			replacement = String(replacements.pop_at(pick))
+		var candidates := compatible if not compatible.is_empty() else replacements
+		if not candidates.is_empty():
+			var pick := replacement_rng.randi_range(0, candidates.size() - 1)
+			replacement = String(candidates[pick])
+			replacements.erase(replacement)
+			compatible.erase(replacement)
 		stock[stock.find(id)] = replacement
 
 
