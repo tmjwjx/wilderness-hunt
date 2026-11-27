@@ -14,6 +14,10 @@ const MAX_SWINGS := 8
 const MAX_PICKUP_FLIGHTS := 12
 const MAX_PROJECTILE_TRACES := 24
 const MAX_BEAST_STATUS := 10
+const MAX_ENEMY_STRIKES := 10
+const ENEMY_STRIKE_TIME := 0.26
+const THROW_RELEASE := 0.66
+const HURT_MARK_TIME := 0.52
 const PEBBLE_CORE_FRAME := Vector2(16, 15)
 const FOOT_DUST := Color("b39a745e")
 const WATER_STEP := Color("a5c2ae75")
@@ -83,9 +87,26 @@ class Swing:
 		kind = mode
 
 
+class EnemyStrike:
+	var origin: Vector2
+	var angle: float
+	var radius: float
+	var arc: float
+	var leaped: bool
+	var left := ENEMY_STRIKE_TIME
+
+	func _init(at: Vector2, facing: float, reach: float, spread: float, leap: bool) -> void:
+		origin = at
+		angle = facing
+		radius = reach
+		arc = spread
+		leaped = leap
+
+
 var game: Combat
 var _sparks: Array[Spark] = []
 var _swings: Array[Swing] = []
+var _enemy_strikes: Array[EnemyStrike] = []
 var _rng := RandomNumberGenerator.new()
 var _scale := 1.0
 var _sprite := Transform2D.IDENTITY
@@ -99,13 +120,17 @@ var _pickup_flights: Array[PickupFlight] = []
 var _weapon_recoil := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _weapon_aim: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _float_clock := 0.0
+var _hurt_left := 0.0
+var _hurt_amount := 0
+var _hurt_origin := Vector2.ZERO
 
 
 func attach(round: Combat) -> void:
 	game = round
 	load_sprite_atlas()
 	game.impact.connect(_on_impact)
-	game.hunter_recoiled.connect(_hunter_pose.hurt)
+	game.hunter_hurt.connect(_on_hunter_hurt)
+	game.enemy_area_struck.connect(_on_enemy_struck)
 	game.beast_pushed.connect(_on_beast_pushed)
 	game.melee_swing.connect(_on_swing)
 	game.hunter_attacked.connect(_on_weapon_fired)
@@ -126,6 +151,8 @@ func load_sprite_atlas() -> void:
 func reset_effects() -> void:
 	_sparks.clear()
 	_swings.clear()
+	_enemy_strikes.clear()
+	_hurt_left = 0.0
 	_pickup_flights.clear()
 	_weapon_recoil.fill(0.0)
 	_float_clock = 0.0
@@ -156,6 +183,8 @@ func _on_phase_changed() -> void:
 	if game.phase in [Combat.Phase.TITLE, Combat.Phase.CAMP]:
 		_sparks.clear()
 		_swings.clear()
+		_enemy_strikes.clear()
+		_hurt_left = 0.0
 	queue_redraw()
 
 
@@ -192,6 +221,11 @@ func tick(delta: float) -> void:
 		_swings[index].left -= delta
 		if _swings[index].left <= 0.0:
 			_swings.remove_at(index)
+	for index in range(_enemy_strikes.size() - 1, -1, -1):
+		_enemy_strikes[index].left -= delta
+		if _enemy_strikes[index].left <= 0.0:
+			_enemy_strikes.remove_at(index)
+	_hurt_left = maxf(0.0, _hurt_left - delta)
 	queue_redraw()
 
 
@@ -250,6 +284,19 @@ func _on_swing(at: Vector2, angle: float, radius: float, arc: float, kind: Strin
 	_swings.append(Swing.new(at, angle, radius, arc, kind))
 
 
+func _on_enemy_struck(at: Vector2, angle: float, radius: float, arc: float, leaped: bool) -> void:
+	if _enemy_strikes.size() == MAX_ENEMY_STRIKES:
+		_enemy_strikes.pop_front()
+	_enemy_strikes.append(EnemyStrike.new(at / game.size, angle, radius, arc, leaped))
+
+
+func _on_hunter_hurt(direction: Vector2, amount: int) -> void:
+	_hunter_pose.hurt(direction)
+	_hurt_amount = amount
+	_hurt_origin = game.player.position / game.size
+	_hurt_left = HURT_MARK_TIME
+
+
 func _on_weapon_fired(family: StringName, direction: Vector2, slot: int) -> void:
 	if slot < 0 or _starter_held(slot):
 		_hunter_pose.attack(family, direction)
@@ -274,6 +321,8 @@ func _draw() -> void:
 	for zone in game.zones:
 		if zone.flight_left <= 0.0:
 			_draw_thorn_patch(zone)
+	for strike in _enemy_strikes:
+		_draw_enemy_strike(strike)
 	for drop in game.drops:
 		if drop.route_cache:
 			_draw_route_cache(drop.position, drop.healing > 0)
@@ -285,8 +334,11 @@ func _draw() -> void:
 	for enemy in game.enemies:
 		if enemy.attack_progress > 0.0:
 			_draw_warning(enemy)
-		elif (enemy.attack_bite or enemy.lane_attack == "mud_lunge") and enemy.attack == Combat.Attack.STRIKE:
-			_draw_water_lane(enemy)
+		elif enemy.attack == Combat.Attack.STRIKE and enemy.uses_locked_lane():
+			if _is_water_lane(enemy):
+				_draw_water_lane(enemy)
+			else:
+				_draw_active_lane(enemy)
 	var dusted := game.hunter_in_dust()
 	var status_marks := 0
 	for enemy in game.enemies:
@@ -296,6 +348,8 @@ func _draw() -> void:
 			_draw_boss_windup(enemy, facing, tint)
 		else:
 			_draw_beast_motion(enemy, facing, tint)
+		if _throw_in_flight(enemy):
+			_draw_incoming_throw(enemy)
 		if enemy.shell_guard > 0.0:
 			_place(enemy.position, 1.0, false, enemy.angle)
 			var half_arc := PI if enemy.tier == "elite" else acos(Combat.ARMOR_FACING_DOT)
@@ -349,6 +403,8 @@ func _draw() -> void:
 		else:
 			_place(spark.position, sqrt(color.a))
 			_draw_sprite(material_cell() + 2, SPARK_FRAME, color)
+	if _hurt_left > 0.0:
+		_draw_hurt_mark()
 
 
 static func projectile_trace_length(projectile: Combat.Projectile) -> float:
@@ -628,7 +684,7 @@ func _draw_hazard(hazard: Dictionary) -> void:
 func _draw_warning(enemy: Combat.Enemy) -> void:
 	if enemy.warns_with_fissures():
 		return
-	if enemy.attack_bite or enemy.lane_attack == "mud_lunge":
+	if _is_water_lane(enemy):
 		_draw_water_lane(enemy)
 		return
 	var angle := enemy.attack_direction.angle()
@@ -640,12 +696,13 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 	if enemy.attack_is_ground:
 		_place(enemy.attack_target)
 		draw_circle(Vector2.ZERO, enemy.attack_range, fill, true, -1.0, true)
-		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 32, border, 2.8, true)
-		if enemy.tier != "normal" and imminent > 0.0:
-			draw_arc(Vector2.ZERO, enemy.attack_range * 0.91, -PI * 0.5, -PI * 0.5 + TAU * imminent, 18, Color("ffc48bad"), 1.6, true)
-		var mark := enemy.attack_range * 0.31
-		draw_line(Vector2(-mark, -mark), Vector2(mark, mark), border, 2.5, true)
-		draw_line(Vector2(-mark, mark), Vector2(mark, -mark), border, 2.5, true)
+		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 40, Color("462619cd"), 4.8, true)
+		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 40, border, 2.5, true)
+		draw_arc(Vector2.ZERO, enemy.attack_range * 0.9, -PI * 0.5, -PI * 0.5 + TAU * enemy.attack_progress,
+			32, Color("ffd595dd"), 2.0, true)
+		var mark := enemy.attack_range * 0.26
+		for side: float in [-1.0, 1.0]:
+			draw_line(Vector2(-mark, -mark * side), Vector2(mark, mark * side), border, 2.2, true)
 	elif enemy.attack_arc > 0.0:
 		var ends := _fan(enemy.attack_range, enemy.attack_arc)
 		var boundary := ends.duplicate()
@@ -653,6 +710,7 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 		draw_colored_polygon(ends, fill)
 		boundary.insert(0, Vector2.ZERO)
 		boundary.append(Vector2.ZERO)
+		draw_polyline(boundary, Color("462619bf"), 4.6, true)
 		draw_polyline(boundary, border, 2.5, true)
 	else:
 		var frames := _lane_outline(enemy.attack_range, enemy.lane_half_width()) if enemy.uses_locked_lane() or enemy.fissure_return else PackedVector2Array([
@@ -662,6 +720,7 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 		])
 		draw_colored_polygon(frames, fill)
 		frames.append(frames[0])
+		draw_polyline(frames, Color("462619bf"), 4.4, true)
 		draw_polyline(frames, border, 2.5, true)
 		var arrows := clampi(floori(enemy.attack_range / 38.0), 1, 5)
 		for index in range(arrows):
@@ -669,6 +728,85 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 			draw_polyline(PackedVector2Array([
 				Vector2(x - 5.0, -6.0), Vector2(x + 2.0, 0), Vector2(x - 5.0, 6.0)
 			]), border, 1.8, true)
+
+
+func _is_water_lane(enemy: Combat.Enemy) -> bool:
+	return enemy.attack_bite or enemy.lane_attack == "mud_lunge"
+
+
+func _draw_active_lane(enemy: Combat.Enemy) -> void:
+	_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
+	var path := _lane_outline(enemy.attack_range, enemy.lane_half_width())
+	draw_colored_polygon(path, Color("cc562f36"))
+	path.append(path[0])
+	draw_polyline(path, Color("4f281cbf"), 4.0, true)
+	draw_polyline(path, Color("ffbb7ebd"), 2.0, true)
+
+
+static func _throw_in_flight(enemy: Combat.Enemy) -> bool:
+	return (enemy.attack == Combat.Attack.WINDUP and enemy.attack_is_ground and not enemy.attack_lands
+		and not enemy.warns_with_fissures() and enemy.attack_progress >= THROW_RELEASE)
+
+
+static func _throw_point(enemy: Combat.Enemy, progress: float) -> Vector2:
+	var travel := clampf((progress - THROW_RELEASE) / (1.0 - THROW_RELEASE), 0.0, 1.0)
+	var offset := enemy.attack_direction * enemy.radius * 0.45 + Vector2.UP * enemy.radius
+	if enemy.tier == "boss":
+		offset = Vector2(-23.0 if cos(enemy.angle) < 0.0 else 23.0, _raised_stone_height(enemy))
+	var hand := enemy.position + offset
+	var lift := minf(74.0, 21.0 + hand.distance_to(enemy.attack_target) * 0.17)
+	return hand.lerp(enemy.attack_target, travel) + Vector2.UP * sin(PI * travel) * lift
+
+
+func _draw_incoming_throw(enemy: Combat.Enemy) -> void:
+	var at := _throw_point(enemy, enemy.attack_progress)
+	var prior := _throw_point(enemy, enemy.attack_progress - 0.035)
+	var radius := 8.8 if enemy.tier == "boss" else 5.4
+	var mud: bool = Catalog.enemy(enemy.kind).id in ["mud_frog", "cheek_frog"]
+	_place(Vector2.ZERO)
+	draw_line(prior, at, Color("bdd5b281") if mud else Color("f7cf956e"), radius, true)
+	_place(at, 1.0, false, prior.angle_to_point(at))
+	if mud:
+		_oval(Vector2.ZERO, Vector2(radius * 1.25, radius), Color("759b73"), 1.8)
+		draw_line(Vector2(-radius * 0.48, -1.5), Vector2(radius * 0.36, -2.5), Color("c4d6a1"), 1.4, true)
+	else:
+		_shape(PackedVector2Array([
+			Vector2(-radius, -radius * 0.24), Vector2(-radius * 0.48, -radius * 0.85),
+			Vector2(radius * 0.54, -radius * 0.68), Vector2(radius, radius * 0.12),
+			Vector2(radius * 0.35, radius * 0.68), Vector2(-radius * 0.64, radius * 0.62),
+		]), Color("c5a275"), 2.0)
+
+
+func _draw_enemy_strike(strike: EnemyStrike) -> void:
+	var remaining := strike.left / ENEMY_STRIKE_TIME
+	var opacity := remaining * remaining
+	var reach := strike.radius * lerpf(1.0, 0.56, opacity)
+	_place(strike.origin * game.size, 1.0, false, strike.angle)
+	var edge := Color(1.0, 0.66, 0.38, opacity * 0.88)
+	if strike.arc > 0.0:
+		var fan := _fan(strike.radius, strike.arc)
+		draw_polyline(fan, Color(0.44, 0.17, 0.10, opacity * 0.85), 9.0, true)
+		draw_polyline(fan, edge, 3.2, true)
+		return
+	draw_circle(Vector2.ZERO, reach, Color(0.76, 0.38, 0.19, opacity * 0.25), true, -1.0, true)
+	draw_arc(Vector2.ZERO, strike.radius, 0.0, TAU, 32, edge, 3.0, true)
+	for index in range(7 if strike.leaped else 5):
+		var direction := Vector2.from_angle(float(index) * 2.4)
+		var tip := reach * (0.5 + float(index % 3) * 0.16)
+		draw_line(direction * tip, direction * (tip + 8.0), edge, 2.6, true)
+
+
+func _draw_hurt_mark() -> void:
+	var remaining := _hurt_left / HURT_MARK_TIME
+	var opacity := smoothstep(0.0, 0.53, remaining)
+	var label := "−%d" % _hurt_amount
+	var font := get_theme_default_font()
+	var point := _hurt_origin * game.size + Vector2(0, lerpf(-66.0, -37.0, remaining))
+	point = point.clamp(Vector2(25, 25), game.size - Vector2(25, 16))
+	point.x -= font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x * 0.5
+	_place(point)
+	draw_string_outline(font, Vector2.ZERO, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 5, Color(0.24, 0.10, 0.08, opacity))
+	draw_string(font, Vector2.ZERO, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.83, 0.63, opacity))
 
 
 func _draw_water_lane(enemy: Combat.Enemy) -> void:
@@ -686,6 +824,7 @@ func _draw_water_lane(enemy: Combat.Enemy) -> void:
 	var outline := _lane_outline(length, width)
 	draw_colored_polygon(outline, fill)
 	outline.append(outline[0])
+	draw_polyline(outline, Color("243d36ca"), 5.0, true)
 	draw_polyline(outline, border, 2.8, true)
 	var bubbles := clampi(ceili(length / 40.0), 1, 6)
 	for index in range(bubbles):
@@ -1063,9 +1202,10 @@ func _draw_boss_windup(enemy: Combat.Enemy, facing: float, tint: Color) -> void:
 	else:
 		_place(body, 1.0, facing < 0.0, 0.0, pose)
 		_draw_sprite(beast_cell(enemy.kind, enemy.hit > 0.0), beast_frame(enemy.kind), tint)
-	if enemy.boss_pattern == "stones" and enemy.attack_is_ground:
-		_place(body, 1.0, facing < 0.0)
-		var stone := Vector2(23.0, maxf(lerpf(10.0, -enemy.radius - 9.0, tension), 13.0 - body.y))
+	if enemy.boss_pattern == "stones" and enemy.attack_is_ground and not _throw_in_flight(enemy):
+		_place(enemy.position, 1.0, facing < 0.0)
+		var raised := smoothstep(0.0, THROW_RELEASE, enemy.attack_progress)
+		var stone := Vector2(23.0, lerpf(10.0, _raised_stone_height(enemy), raised))
 		draw_line(Vector2(25.0, 7.0), stone + Vector2(-5.0, 5.0), OUTLINE, 12.0, true)
 		draw_line(Vector2(25.0, 7.0), stone + Vector2(-5.0, 5.0), Color("9f7956"), 8.0, true)
 		_shape(PackedVector2Array([
@@ -1078,6 +1218,10 @@ func _draw_boss_windup(enemy: Combat.Enemy, facing: float, tint: Color) -> void:
 		for side: float in [-1.0, 1.0]:
 			var foot := Vector2(enemy.radius * 0.46, side * enemy.radius * 0.5)
 			draw_line(foot + Vector2(-15.0 * tension, 4.0 * side), foot, scuff, 3.2, true)
+
+
+static func _raised_stone_height(enemy: Combat.Enemy) -> float:
+	return maxf(-enemy.radius - 8.0, 13.0 - enemy.position.y)
 
 
 func _draw_boss(pattern: String, hit: bool, body: Color, accent: Color) -> void:

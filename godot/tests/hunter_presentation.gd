@@ -3,6 +3,7 @@ extends SceneTree
 const Arena = preload("res://scripts/arena.gd")
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Regions = preload("res://scripts/region_catalog.gd")
 const HunterArt = preload("res://scripts/hunter_art.gd")
 const STEP := 1.0 / 60.0
 
@@ -235,6 +236,8 @@ func _verify_battle_feedback() -> void:
 	_verify_steps_and_recoil()
 	_verify_projectile_feedback()
 	_verify_beast_feedback_and_budget()
+	_verify_enemy_strikes()
+	_verify_leap_and_fissure_feedback()
 	for kind in ["sweep", "pierce", "strip", "slam", "aftershock"]:
 		var trace := Arena.swing_trace(kind, 240.0, 2.2, 0.7)
 		var length := 0.0
@@ -257,17 +260,27 @@ func _verify_steps_and_recoil() -> void:
 	_check(planted.has(0) and planted.has(1) and not arena._sparks.is_empty(), "Real motion alternates planted feet and emits local dust.")
 	arena.set_screen_shake(false)
 	var start := game.player.position
+	var health := game.player.hp
+	game.player.armor = 3
 	game._injure(7, Vector2.DOWN, -1)
 	var moved := game.player.position - start
 	var torso := arena._hunter_torso_transform(game.player.position, arena._hunter_pose, 1.0, 0.0, 1.0)
 	_check(moved.is_equal_approx(Vector2.DOWN * 22.0) and arena._hunter_pose.hurt_direction == Vector2.DOWN
 		and torso.origin.y > game.player.position.y and is_zero_approx(arena._shake_left),
 		"Damage keeps the simulation displacement and leans in the actual direction independently of settings.")
+	_check(arena._hurt_amount == 4 and arena._hurt_amount == health - game.player.hp
+		and arena._hurt_left > 0.0 and (arena._hurt_origin * game.size).is_equal_approx(game.player.position),
+		"Damage feedback shows the actual amount after armor even with screen shake disabled.")
+	game._injure(100, Vector2.RIGHT, -1)
+	_check(arena._hurt_amount == 4 and game.player.hp == health - 4,
+		"Invulnerability prevents false damage numbers.")
 	game.player.invincible = 0.0
 	game.player.position.x = Combat.EDGE
 	game._injure(4, Vector2.LEFT, -1)
 	_check(is_equal_approx(game.player.position.x, Combat.EDGE) and arena._hunter_pose.hurt_direction == Vector2.LEFT,
 		"A wall blocks physical recoil but preserves the incoming cue direction.")
+	arena.tick(Arena.HURT_MARK_TIME + STEP)
+	_check(is_zero_approx(arena._hurt_left), "The damage number expires while the hunt plays.")
 	arena.free()
 
 
@@ -330,11 +343,95 @@ func _verify_beast_feedback_and_budget() -> void:
 		arena._on_impact(point, Combat.EnemyKind.BOAR, index % 2 != 0)
 		arena._on_material_collected(point, 1)
 		arena._on_swing(point, 0.1 * index, 100.0, 2.2, "sweep")
+		arena._on_enemy_struck(point + Vector2(index, 0), 0.0, 45.0, 0.0, false)
 	_check(arena._sparks.size() == Arena.MAX_SPARKS and arena._pickup_flights.size() == Arena.MAX_PICKUP_FLIGHTS
-		and arena._swings.size() == Arena.MAX_SWINGS, "Jammed events remain in fixed visual budgets.")
+		and arena._swings.size() == Arena.MAX_SWINGS and arena._enemy_strikes.size() == Arena.MAX_ENEMY_STRIKES
+		and (arena._enemy_strikes[-1].origin * game.size).is_equal_approx(point + Vector2(119, 0)),
+		"Crowded effects stay within budget and retain the latest resolved enemy strike.")
 	game.return_to_title()
-	_check(arena._sparks.is_empty() and arena._swings.is_empty() and arena._pickup_flights.is_empty(),
+	_check(arena._sparks.is_empty() and arena._swings.is_empty() and arena._pickup_flights.is_empty()
+		and arena._enemy_strikes.is_empty(),
 		"Leaving the arena retires transient effects.")
+	arena.free()
+
+
+func _verify_enemy_strikes() -> void:
+	var arena := _new_arena("sling")
+	var game := arena.game
+	game.start(0, 1)
+	game.hazards.clear()
+	var target := game.player.position
+	game._spawn_enemy(target - Vector2(260, 0), int(game.region().boss))
+	var ape := game.enemies[0]
+	game._start_windup(ape, Vector2.RIGHT)
+	_check(not Arena._throw_in_flight(ape) and arena._enemy_strikes.is_empty(), "A windup begins before the stone is released.")
+	var duration := ape.attack_time
+	game._move_enemy(ape, duration * 0.75)
+	var launch := Arena._throw_point(ape, Arena.THROW_RELEASE)
+	var midair := Arena._throw_point(ape, (Arena.THROW_RELEASE + 1.0) * 0.5)
+	_check(Arena._throw_in_flight(ape) and midair.y < launch.y and Arena._throw_point(ape, 1.0).is_equal_approx(target),
+		"The Ancient Ape's stone starts at the raised hand and curves into the exact locked target.")
+	game.set_size(Vector2(1350.0, 620.0))
+	target = ape.attack_target
+	_check(Arena._throw_point(ape, 1.0).is_equal_approx(target), "The flight keeps the target after an arena resize.")
+	game.player.position = target + Vector2(0, ape.attack_range + 5.0)
+	game._move_enemy(ape, duration * 0.26)
+	_check(game.player.hp == game.player.max_hp and not Arena._throw_in_flight(ape)
+		and arena._enemy_strikes.size() == 1, "Dodging a real throw leaves its landing effect without deducting health.")
+	if not arena._enemy_strikes.is_empty():
+		var landed := arena._enemy_strikes[0]
+		_check((landed.origin * game.size).is_equal_approx(target) and landed.radius == ape.attack_range
+			and is_zero_approx(landed.arc) and not landed.leaped,
+			"The stone impact uses the same center and radius as its windup and actual damage.")
+	game.toggle_pause()
+	arena.tick(Arena.ENEMY_STRIKE_TIME + STEP)
+	_check(arena._enemy_strikes.size() == 1, "An open pause freezes a landed attack.")
+	game.toggle_pause()
+	arena.tick(Arena.ENEMY_STRIKE_TIME + STEP)
+	_check(arena._enemy_strikes.is_empty(), "Resuming retires the elapsed attack effect.")
+
+	ape.attack_count = 2
+	game.player.position = ape.position + Vector2(60, 0)
+	game._start_windup(ape, Vector2.RIGHT)
+	var health := game.player.hp
+	game._move_enemy(ape, ape.attack_time + STEP)
+	_check(arena._enemy_strikes.size() == 1 and game.player.hp < health and arena._hurt_amount == health - game.player.hp,
+		"A real sweep produces visible impact and the matching damage number in one step.")
+	if not arena._enemy_strikes.is_empty():
+		var swept := arena._enemy_strikes[0]
+		_check((swept.origin * game.size).is_equal_approx(ape.position) and swept.arc == ape.attack_arc
+			and swept.radius == ape.attack_range and is_equal_approx(swept.angle, ape.attack_direction.angle()),
+			"The sweep reflects the attacking beast's exact fan, reach and direction.")
+	arena.free()
+
+
+func _verify_leap_and_fissure_feedback() -> void:
+	var arena := _new_arena("sling")
+	var game := arena.game
+	game.start(0, 1)
+	game.hazards.clear()
+	game._spawn_enemy(game.player.position - Vector2(140, 0), Regions.Kind.LEOPARD)
+	var leopard := game.enemies[0]
+	game._start_windup(leopard, Vector2.RIGHT)
+	var duration := leopard.attack_time
+	var landing := leopard.attack_target
+	game.player.position += Vector2.DOWN * 135.0
+	game._move_enemy(leopard, duration * 0.75)
+	_check(leopard.attack_lands and not Arena._throw_in_flight(leopard), "A leopard winds up for a leap without drawing a projectile.")
+	game._move_enemy(leopard, duration * 0.26)
+	_check(leopard.position.is_equal_approx(landing) and arena._enemy_strikes.size() == 1
+		and arena._enemy_strikes[0].leaped and (arena._enemy_strikes[0].origin * game.size).is_equal_approx(landing),
+		"A leaping beast marks its actual landing even when the hunter has moved away.")
+	game.return_to_title()
+	game.start(0, 3)
+	game._spawn_enemy(game.player.position - Vector2(200, 0), int(game.region().boss))
+	var ashback := game.enemies[0]
+	game._start_windup(ashback, Vector2.RIGHT)
+	duration = ashback.attack_time
+	game._move_enemy(ashback, duration * 0.75)
+	_check(ashback.warns_with_fissures() and not Arena._throw_in_flight(ashback), "Ashback's eruption keeps its terrain-only warning.")
+	game._move_enemy(ashback, duration * 0.26)
+	_check(arena._enemy_strikes.is_empty(), "The eruption does not draw a false circular landing marker.")
 	arena.free()
 
 

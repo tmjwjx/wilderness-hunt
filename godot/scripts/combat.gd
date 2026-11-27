@@ -9,7 +9,8 @@ signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: S
 signal hunter_attacked(family: StringName, direction: Vector2, slot: int)
 signal material_collected(at: Vector2, amount: int)
 signal zone_cast(zone: Zone, direction: Vector2)
-signal hunter_recoiled(direction: Vector2)
+signal hunter_hurt(direction: Vector2, amount: int)
+signal enemy_area_struck(at: Vector2, angle: float, radius: float, arc: float, leaped: bool)
 signal beast_pushed(at: Vector2, motion: Vector2, kind: int)
 
 enum Phase { TITLE, PLAY, PAUSE, COLLECT, CAMP, WON, LOST }
@@ -2852,6 +2853,7 @@ func _flood_warned_marsh_bank() -> void:
 func _ground_attack(enemy: Enemy) -> void:
 	if enemy.warns_with_fissures():
 		return
+	enemy_area_struck.emit(enemy.attack_target, enemy.attack_direction.angle(), enemy.attack_range, 0.0, enemy.attack_lands)
 	if enemy.attack_target.distance_squared_to(player.position) <= enemy.attack_range * enemy.attack_range:
 		if enemy.elite_follow_up == "short_leap":
 			enemy.charge_remaining = 0
@@ -2861,6 +2863,7 @@ func _ground_attack(enemy: Enemy) -> void:
 
 
 func _sweep_enemy(enemy: Enemy) -> void:
+	enemy_area_struck.emit(enemy.position, enemy.attack_direction.angle(), enemy.attack_range, enemy.attack_arc, false)
 	var relative := player.position - enemy.position
 	if relative.length_squared() <= enemy.attack_range * enemy.attack_range and (relative.is_zero_approx() or relative.normalized().dot(enemy.attack_direction) >= cos(enemy.attack_arc * 0.5)):
 		_damage_player(enemy, enemy.attack_direction, false)
@@ -2902,7 +2905,7 @@ func _injure(damage: int, direction: Vector2, kind: int, contact: bool = true) -
 	var before := player.position
 	player.position = _move_around_roots(before, direction * 22.0, HUNTER_CONTACT_RADIUS)
 	var moved := player.position - before
-	hunter_recoiled.emit(moved.normalized() if not moved.is_zero_approx() else direction.normalized())
+	hunter_hurt.emit(moved.normalized() if not moved.is_zero_approx() else direction.normalized(), lost)
 	impact.emit(player.position, -1, true)
 	cue_played.emit(&"damage")
 	if player.hp == 0:
