@@ -31,9 +31,9 @@ static func read(path: String) -> Dictionary:
 
 
 static func _read_snapshot(file: ConfigFile) -> Dictionary:
-	if file.get_value("hunt", "version", 0) != VERSION:
+	if file.get_value("hunt", "version", 0) != VERSION or not file.has_section_key("hunt", "snapshot"):
 		return {}
-	var data: Variant = file.get_value("hunt", "snapshot", null)
+	var data: Variant = file.get_value("hunt", "snapshot")
 	return data if data is Dictionary else {}
 
 
@@ -222,7 +222,11 @@ static func _load_file(path: String, file: ConfigFile) -> Error:
 			return ERR_FILE_CORRUPT
 	elif SAVE_HEADER.begins_with(contents):
 		return ERR_FILE_CORRUPT
-	return file.parse(contents)
+	var parse_error := file.parse(contents)
+	# A truncated legacy file can still parse successfully after its version line.
+	if parse_error == OK and file.get_value("hunt", "version", 0) == VERSION and _read_snapshot(file).is_empty():
+		return ERR_FILE_CORRUPT
+	return parse_error
 
 
 static func _publish(path: String, file: ConfigFile, decoded: ConfigFile = null) -> Error:

@@ -4,6 +4,7 @@ extends SceneTree
 const Main = preload("res://main.tscn")
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Progress = preload("res://scripts/hunt_progress.gd")
 const Store = preload("res://scripts/run_store.gd")
 const DT := 1.0 / 60.0
 const MAX_TICKS := 1200 * 60
@@ -14,6 +15,8 @@ var _scene: Control
 var _save_dir := ""
 var _report: FileAccess
 var _restored_camps := 0
+var _full_campaign := false
+var _difficulty_actions := 0
 
 
 func _initialize() -> void:
@@ -22,11 +25,15 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if DisplayServer.get_name() != "headless" or args.size() != 2:
+	if DisplayServer.get_name() != "headless" or args.size() < 2:
 		_fail("A background campaign requires headless mode, a fresh report directory and a policy path.")
 		return
 	var folder := args[0]
+	_full_campaign = args.has("--all-difficulties")
 	_save_dir = folder.path_join("saves")
+	if args.has("--verify-restart"):
+		await _verify_restart(folder)
+		return
 	var report_path := folder.path_join("events.jsonl")
 	if not folder.is_absolute_path() or not args[1].is_absolute_path() or FileAccess.file_exists(report_path) or DirAccess.make_dir_absolute(_save_dir) != OK:
 		_fail("Use a fresh absolute report directory and an absolute policy path.")
@@ -49,26 +56,72 @@ func _run() -> void:
 		return
 	_event("background", {
 		"version": ProjectSettings.get_setting("application/config/version"), "driver": DisplayServer.get_name(),
-		"os": OS.get_name(), "simulation_step": DT,
+		"os": OS.get_name(), "simulation_step": DT, "all_difficulties": _full_campaign,
 	})
+	var rounds := Progress.DIFFICULTIES.size() if _full_campaign else 1
 	for region in range(Catalog.REGIONS.size()):
-		if not await _hunt(region):
-			_fail("The campaign failed in " + String(Catalog.REGIONS[region].id))
+		for difficulty in range(rounds):
+			if not await _hunt(region, difficulty):
+				_fail("The campaign failed in %s at difficulty %d" % [Catalog.REGIONS[region].id, difficulty])
+				return
+		_scene.get_node("%ReturnHome").pressed.emit()
+		if _scene.game.phase != Combat.Phase.TITLE:
+			_fail("Returning from the final result did not open the title.")
 			return
 	await _reopen_scene()
-	var profile = _scene.progress
-	var total := Catalog.REGIONS.size()
-	var hard_unlocked := 0
-	for region in range(total):
-		if profile.difficulty_available(region, 1):
-			hard_unlocked += 1
-	var passed: bool = profile.run_count == total and profile.clear_count == total and hard_unlocked == total 		and profile.recent_hunts().size() == total and _restored_camps == total and _checkpoint_gone()
+	var checks := _profile_checks()
+	var expected_runs := Catalog.REGIONS.size() * rounds
+	var passed: bool = checks.complete and _restored_camps == expected_runs \
+		and _difficulty_actions == (_restored_camps - Catalog.REGIONS.size())
 	_event("terminal", {
-		"passed": passed, "clear": profile.clear_count, "attempts": profile.run_count,
-		"restored_camps": _restored_camps, "hard_unlocked": hard_unlocked, "checkpoint_cleared": _checkpoint_gone(),
+		"passed": passed, "clear": checks.clears, "attempts": checks.attempts,
+		"restored_camps": _restored_camps, "hard_unlocked": checks.hard_unlocked,
+		"primal_unlocked": checks.primal_unlocked, "difficulty_actions": _difficulty_actions,
+		"checkpoint_cleared": _checkpoint_gone(),
 	})
 	_clear_input()
 	quit(0 if passed else 1)
+
+
+func _verify_restart(folder: String) -> void:
+	if not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(_save_dir):
+		_fail("The restart check needs the campaign's existing isolated saves.")
+		return
+	await _reopen_scene()
+	var checks := _profile_checks()
+	var resume := _scene.home.get_node("%Continue") as Button
+	checks.passed = checks.complete and _scene.game.phase == Combat.Phase.TITLE and not resume.is_visible_in_tree()
+	var report := FileAccess.open(folder.path_join("profile-restart.json"), FileAccess.WRITE)
+	if report == null or not report.store_string(JSON.stringify(checks)):
+		_fail("Unable to write the cold restart results.")
+		return
+	report.close()
+	quit(0 if checks.passed else 1)
+
+
+func _profile_checks() -> Dictionary:
+	var profile = _scene.progress
+	var rounds := Progress.DIFFICULTIES.size() if _full_campaign else 1
+	var expected := Catalog.REGIONS.size() * rounds
+	var cleared_combinations := 0
+	var hard_unlocked := 0
+	var primal_unlocked := 0
+	for region in range(Catalog.REGIONS.size()):
+		hard_unlocked += int(profile.difficulty_available(region, 1))
+		primal_unlocked += int(profile.difficulty_available(region, 2))
+		for difficulty in range(rounds):
+			cleared_combinations += int(profile.has_cleared(region, difficulty))
+	var history: Array[Dictionary] = profile.recent_hunts()
+	var recorded := 0
+	for entry in history:
+		if not entry.get("playtest", {}).get("weapon_output", {}).is_empty():
+			recorded += 1
+	return {
+		"complete": profile.run_count == expected and profile.clear_count == expected and cleared_combinations == expected
+			and history.size() == expected and recorded == expected and _checkpoint_gone(),
+		"attempts": profile.run_count, "clears": profile.clear_count, "tracked_hunts": recorded,
+		"cleared_combinations": cleared_combinations, "hard_unlocked": hard_unlocked, "primal_unlocked": primal_unlocked,
+	}
 
 
 func _reopen_scene() -> void:
@@ -86,16 +139,29 @@ func _reopen_scene() -> void:
 	await process_frame
 
 
-func _hunt(region: int) -> bool:
+func _hunt(region: int, difficulty: int) -> bool:
 	var game: Combat = _scene.game
-	game.rng.seed = FIRST_SEED + region
-	_scene.home.get_node("%Start").pressed.emit()
-	_scene.hunter_select._select_region(region)
-	_scene.hunter_select._start.pressed.emit()
+	var hunter := int([1, 2, 1, 2][region]) if _full_campaign else 0
+	var seed_number := FIRST_SEED + region if not _full_campaign else 97601 + region
+	if difficulty == 2 and region == 1:
+		seed_number = 98003
+	game.rng.seed = seed_number
+	if difficulty == 0:
+		_scene.home.get_node("%Start").pressed.emit()
+		_scene.hunter_select._select_region(region)
+		_scene.hunter_select._select_hunter(hunter)
+		_scene.hunter_select._start.pressed.emit()
+	else:
+		var next := _scene.get_node("%NextDifficulty") as Button
+		if not next.is_visible_in_tree() or next.disabled:
+			return false
+		next.pressed.emit()
+		_difficulty_actions += 1
 	if _scene.get_node("%HuntGuide").visible:
 		_scene.get_node("%GuideAction").pressed.emit()
-	if game.phase != Combat.Phase.PLAY or not _checkpoint_matches():
-		_event("start_failed", {"phase": game.phase, "region": region})
+	if game.phase != Combat.Phase.PLAY or game.region_index != region or game.selected_hunter != hunter \
+		or game.difficulty_index != difficulty or not _checkpoint_matches():
+		_event("start_failed", {"phase": game.phase, "region": region, "difficulty": difficulty})
 		return false
 	var region_id := String(Catalog.REGIONS[region].id)
 	var ticks := 0
@@ -146,15 +212,16 @@ func _hunt(region: int) -> bool:
 			_:
 				break
 	_clear_input()
-	var complete := game.phase == Combat.Phase.WON and camps == game.wave_count() - 1 and routes.size() == 3 		and resumed and _checkpoint_gone() and not game.weapon_output().is_empty()
+	var complete := (
+		game.phase == Combat.Phase.WON and camps == game.wave_count() - 1 and routes.size() == 3
+		and resumed and _checkpoint_gone() and not game.weapon_output().is_empty()
+	)
 	_event("result", {
-		"region": region_id, "complete": complete, "wave": game.wave + 1, "camps": camps,
+		"region": region_id, "difficulty": difficulty, "hunter": hunter, "seed": seed_number,
+		"complete": complete, "wave": game.wave + 1, "camps": camps,
 		"phase": game.phase, "simulated_seconds": snappedf(ticks * DT, 0.01), "routes": Array(routes),
 		"purchases": shopping, "weapon_output": game.weapon_output(), "hp": game.player.hp,
 	})
-	if complete:
-		_scene.get_node("%ReturnHome").pressed.emit()
-		complete = game.phase == Combat.Phase.TITLE
 	return complete
 
 

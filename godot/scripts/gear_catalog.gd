@@ -4,46 +4,55 @@ const HUNTERS: Array[Dictionary] = [
 	{
 		"id": "ridge_roamer", "name": "砾坡游猎者",
 		"description": "保持移动并连续两次变向后，投射武器短暂加快 20%。", "weapon": "dart", "hp": 95,
+		"opening_weapon": "sling_pair",
 		"speed": 224.0, "pickup": 43.0, "damage_scale": 1.0, "perk": "moving_shot",
 	},
 	{
 		"id": "hide_worker", "name": "兽皮工",
 		"description": "短时间内用石斧击倒三只野兽，获得短暂防护，每次受伤减 4 点。", "weapon": "axe", "hp": 116,
+		"opening_weapon": "axe_twin",
 		"speed": 202.0, "pickup": 36.0, "damage_scale": 1.0, "perk": "cleave_guard",
 	},
 	{
 		"id": "trail_guard", "name": "林径巡守",
 		"description": "沿同一片树根绕过转角后，下一次石斧横扫更宽。", "weapon": "axe_wide", "hp": 108,
+		"opening_weapon": "dart",
 		"speed": 211.0, "pickup": 40.0, "damage_scale": 1.0, "perk": "gap_sweep",
 	},
 	{
 		"id": "reed_tracker", "name": "芦荡追踪者",
 		"description": "后撤时骨镖额外穿透一只目标。", "weapon": "dart_return", "hp": 99,
+		"opening_weapon": "dart_feather",
 		"speed": 222.0, "pickup": 45.0, "damage_scale": 1.0, "perk": "retreat_darts",
 	},
 	{
 		"id": "bank_hunter", "name": "泥岸采猎者",
 		"description": "踩进浅泥受到的减速更轻，离开湿地后短时加速。", "weapon": "spear_reed", "hp": 105,
+		"opening_weapon": "spear_heavy",
 		"speed": 209.0, "pickup": 48.0, "damage_scale": 1.0, "perk": "mud_stride",
 	},
 	{
 		"id": "herbalist", "name": "苦叶草药师",
 		"description": "在营地补给后，下一波首次普通接触受伤减少 35%。", "weapon": "bramble_root", "hp": 112,
+		"opening_weapon": "bramble_pod",
 		"speed": 207.0, "pickup": 54.0, "damage_scale": 0.96, "perk": "heal_guard",
 	},
 	{
 		"id": "stone_forger", "name": "火山锻石人",
 		"description": "岩槌把野兽推得更远。重击厚甲目标时伤害额外增加 25%。", "weapon": "hammer_shove", "hp": 112,
+		"opening_weapon": "bramble_root",
 		"speed": 205.0, "pickup": 39.0, "damage_scale": 1.03, "perk": "hammer_shove",
 	},
 	{
 		"id": "ash_runner", "name": "踏灰者",
 		"description": "离开危险地带或躲开裂隙喷发后，下一次攻击更强。", "weapon": "sling_ember", "hp": 94,
+		"opening_weapon": "sling_sharp",
 		"speed": 231.0, "pickup": 43.0, "damage_scale": 0.98, "perk": "hazard_burst",
 	},
 	{
 		"id": "elder_tracker", "name": "逐兽长者",
 		"description": "不同类型的武器同时装备时，出手频率增加。", "weapon": "spear_fast", "hp": 104,
+		"opening_weapon": "bramble_berry",
 		"speed": 216.0, "pickup": 48.0, "damage_scale": 1.0, "perk": "varied_kit",
 	},
 ]

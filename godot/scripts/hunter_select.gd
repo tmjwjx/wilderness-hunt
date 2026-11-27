@@ -255,7 +255,7 @@ func _tile_style(border: Color, fill: Color, width: int) -> StyleBoxFlat:
 	return style
 
 
-func present(profile: HuntProgress) -> void:
+func present(profile: HuntProgress, focus_hunter := false) -> void:
 	_progress = profile
 	if not _progress.hunter_available(selected_hunter):
 		selected_hunter = 0
@@ -263,7 +263,10 @@ func present(profile: HuntProgress) -> void:
 		selected_difficulty = 0
 	_sync()
 	show()
-	_regions[selected_region].grab_focus()
+	if focus_hunter:
+		_choices[selected_hunter].grab_focus()
+	else:
+		_regions[selected_region].grab_focus()
 
 
 func _select_hunter(index: int) -> void:
@@ -272,8 +275,9 @@ func _select_hunter(index: int) -> void:
 
 
 func _select_region(index: int) -> void:
-	selected_region = index
-	selected_difficulty = 0
+	if selected_region != index:
+		selected_region = index
+		selected_difficulty = 0
 	_sync()
 
 

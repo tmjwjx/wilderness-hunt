@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_verify_catalog()
 	_verify_checkpoint_store()
 	_verify_weapon_hits()
+	_verify_first_camp_stock()
 	_verify_run()
 	print("First hunt checks: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -48,7 +49,7 @@ func _verify_catalog() -> void:
 
 
 func _verify_checkpoint_store() -> void:
-	var path := "user://first-hunt-test-%d.cfg" % OS.get_process_id()
+	var path := OS.get_temp_dir().path_join("first-hunt-test-%d.cfg" % OS.get_process_id())
 	_check(RunStore.clear(path) == OK and RunStore.read(path).is_empty(), "absent checkpoint")
 	var initial := {"rng_state": 9007199254740993, "wave": 3, "weapons": ["example", "", "", ""]}
 	var updated := {"rng_state": -7749420375830920751, "wave": 4, "materials": 9}
@@ -77,6 +78,46 @@ func _verify_weapon_hits() -> void:
 		for i in range(35):
 			run.step(DT, Vector2.ZERO)
 		_check(target.hp < 500, "%s uses a working damage path" % id)
+
+
+func _verify_first_camp_stock() -> void:
+	var opening_choices := {}
+	for hunter_index in range(Catalog.HUNTERS.size()):
+		var hunter: Dictionary = Catalog.HUNTERS[hunter_index]
+		var opening := String(hunter.get("opening_weapon", "spear"))
+		var context := "opening stock for %s" % hunter.id
+		if not _check(Catalog.WEAPONS.has(opening) and opening not in ["sling", "axe"], context + " uses a valid catalog weapon"):
+			continue
+		opening_choices[opening] = true
+		var run := Combat.new()
+		run.rng.seed = 271
+		run.start(hunter_index, hunter_index % Catalog.REGIONS.size(), hunter_index % Combat.DIFFICULTY_COUNT)
+		run.seconds_left = 0.001
+		run.step(DT, Vector2.ZERO)
+		run.step(Combat.COLLECT_TIME, Vector2.ZERO)
+		if not _check(run.phase == Combat.Phase.CAMP and run.offers.size() == Combat.OFFER_COUNT, context + " opens with four offers"):
+			continue
+		var weapons: Array = run.offers.filter(func(offer: Dictionary): return offer.kind == "weapon")
+		_check(weapons.map(func(offer: Dictionary): return offer.id) == ["sling", "axe", opening],
+			context + " guarantees a signature option and two budget options")
+		_check(run.materials == Combat.CAMP_SUPPLY
+			and run.weapon_purchase_cost(0, 1) == Combat.CAMP_SUPPLY
+			and run.weapon_purchase_cost(1, 1) == Combat.CAMP_SUPPLY,
+			context + " retains a first purchase even without gathering materials")
+		var quote := run.weapon_purchase_cost(2, 1)
+		_check(quote == int(Catalog.WEAPONS[opening].price), context + " uses the ordinary catalog price")
+		var checkpoint := run.snapshot()
+		var resumed := Combat.new()
+		_check(resumed.restore(checkpoint) and resumed.offers == run.offers, context + " restores without changing stock")
+		if hunter.has("opening_weapon"):
+			var original_stock := checkpoint.duplicate(true)
+			original_stock.offers[2].id = "spear"
+			original_stock.offers[2].price = int(Catalog.WEAPONS.spear.price)
+			_check(resumed.restore(original_stock) and resumed.offers[2].id == "spear", context + " retains older stock")
+		run.materials = quote
+		_check(run.buy_offer(2) and run.weapons[0] == hunter.weapon and run.weapons[1] == opening and run.materials == 0,
+			context + " can buy the companion and keeps the starting weapon")
+	_check(opening_choices.size() > 1, "first-camp weapon selection varies across hunters")
 
 
 func _verify_run() -> void:

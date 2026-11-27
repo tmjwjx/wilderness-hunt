@@ -50,6 +50,7 @@ var _checkpoint_error := ""
 var _saved_hunt: Dictionary = {}
 var _controller := -1
 var _result_recorded := false
+var _result_new_hunter := -1
 var _tutorial_seen := false
 var _first_wave_guide := false
 var _unlocks := PackedStringArray()
@@ -377,6 +378,7 @@ func _start_game(index: int = 0, region: int = 0, difficulty: int = 0, expected:
 	hunter_select.hide()
 	arena.reset_effects()
 	_result_recorded = false
+	_result_new_hunter = -1
 	_unlocks.clear()
 	game.start(index, region, difficulty)
 	if show_briefing and game.phase == Combat.Phase.PLAY:
@@ -392,6 +394,7 @@ func _resume_hunt() -> void:
 		return
 	arena.reset_effects()
 	_result_recorded = false
+	_result_new_hunter = -1
 	_unlocks.clear()
 	if not game.restore(saved):
 		_show_home()
@@ -468,8 +471,15 @@ func _dismiss_hunt_guide() -> void:
 
 func _choose_hunter_after_result() -> void:
 	if game.phase in [Combat.Phase.WON, Combat.Phase.LOST] and _checkpoint_error.is_empty():
+		var hunter := _result_new_hunter if _result_new_hunter >= 0 else game.selected_hunter
+		var region := game.region_index
+		var difficulty := game.difficulty_index
 		game.return_to_title()
-		_open_hunter_selection()
+		home.hide()
+		hunter_select.selected_hunter = hunter
+		hunter_select.selected_region = region
+		hunter_select.selected_difficulty = difficulty
+		hunter_select.present(progress, true)
 
 
 func _has_checkpoint() -> bool:
@@ -647,9 +657,18 @@ func _return_home_after_result() -> void:
 
 
 func _record_result_unlocks() -> void:
+	var locked: Array[int] = []
+	for index in range(Catalog.HUNTERS.size()):
+		if not progress.hunter_available(index):
+			locked.append(index)
 	var newly_unlocked := progress.record_result(game)
 	if not newly_unlocked.is_empty():
 		_unlocks = newly_unlocked
+		for index in locked:
+			var title := tr(String(Catalog.HUNTERS[index].name))
+			if title in newly_unlocked and progress.hunter_available(index):
+				_result_new_hunter = index
+				break
 	%ResultUnlocks.text = tr("新解锁 · %s") % tr("、").join(_unlocks)
 	%ResultUnlocks.visible = not _unlocks.is_empty()
 

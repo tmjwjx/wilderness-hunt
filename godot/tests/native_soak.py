@@ -5,10 +5,11 @@ Windows: py -3 native_soak.py --godot C:/Godot/Godot_v4.7.2-stable_win64.exe --p
 
 Use the matching official editor executable, and extract the Windows zip first.
 Pass --source instead of --pack to test the repo after an editor import.
-Pass --probe for a short headless resource and isolation check. Pass --background
-for a fixed-step walkthrough of all four maps and disk-backed camp reloads. The native soak
-opens a window and typically needs 45–60 minutes. Each invocation creates a fresh
-report directory and retains its logs, events, memory samples, and test saves.
+The default run walks all four maps at fixed steps without opening a window.
+Pass --probe for a short headless resource and isolation check. Pass --window
+to run the native soak, which opens a window and typically needs 45–60 minutes.
+Each invocation creates a fresh report directory with logs, events, memory samples,
+and test saves.
 """
 
 import argparse
@@ -72,10 +73,15 @@ def main():
     target.add_argument("--source", action="store_true", help="Run against the imported Godot project in this repo")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe", action="store_true", help="Check the selected resources headlessly, without playing")
-    mode.add_argument("--background", action="store_true", help="Play all four maps headlessly at fixed simulation steps")
+    mode.add_argument("--background", action="store_true", help="Play all four maps headlessly at fixed simulation steps (default)")
+    mode.add_argument("--window", action="store_true", help="Open the game window for the real-time native soak")
+    parser.add_argument("--all-difficulties", action="store_true", help="Extend the background run through all difficulty unlocks")
     parser.add_argument("--output", type=Path, help="Parent for a new isolated report directory (defaults to the OS temp directory)")
     parser.add_argument("--timeout-minutes", type=int, default=90, help="Native process deadline (default 90 minutes)")
     config = parser.parse_args()
+    background = not (config.probe or config.window)
+    if config.all_difficulties and not background:
+        parser.error("--all-difficulties requires a background campaign")
     if config.timeout_minutes < 1:
         parser.error("The timeout must be at least one minute.")
     engine = file_path(parser, config.godot)
@@ -87,19 +93,26 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="wilderness-soak-", dir=output)).resolve()
     command = [str(engine)]
-    if config.probe or config.background:
+    if not config.window:
         command.extend(["--headless", "--audio-driver", "Dummy"])
     command.extend(["--main-pack", str(pack)] if pack else ["--path", str(scripts.parent)])
     command.extend([
-        "--script", str(scripts / ("background_campaign.gd" if config.background else "native_soak.gd")), "--log-file", str(scratch / "engine.log"),
+        "--script", str(scripts / ("background_campaign.gd" if background else "native_soak.gd")), "--log-file", str(scratch / "engine.log"),
         "--", str(scratch), str(scripts / "hunt_test_policy.gd"),
     ])
     if config.probe:
         command.append("--probe")
+    if config.all_difficulties:
+        command.append("--all-difficulties")
     deadline = 60 if config.probe else config.timeout_minutes * 60
     manifest = {
-        "command": command, "pack_sha256": sha256(pack) if pack else None,
-        "timeout_seconds": deadline, "probe": config.probe, "background": config.background,
+        "command": command,
+        "pack_sha256": sha256(pack) if pack else None,
+        "timeout_seconds": deadline,
+        "probe": config.probe,
+        "background": background,
+        "all_difficulties": config.all_difficulties,
+        "window": config.window,
     }
     (scratch / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Report directory: {scratch}", flush=True)
@@ -151,13 +164,29 @@ def main():
         isinstance(last_event, dict) and last_event.get("event") == expected_event
         and last_event.get("ok" if config.probe else "passed") and not script_errors and report_error is None
     )
-    if not config.probe and not config.background:
+    if config.window:
         passed = passed and len(steady_rss) >= 2
+    restart = None
+    if background and passed and child.returncode == 0:
+        restart_path = scratch / "profile-restart.json"
+        restart_log = scratch / "restart-engine.log"
+        restart_command = [*command, "--verify-restart"]
+        restart_command[restart_command.index("--log-file") + 1] = str(restart_log)
+        with (scratch / "restart.out").open("w", encoding="utf-8") as console:
+            try:
+                reopened = subprocess.run(restart_command, cwd=scratch, stdout=console, stderr=subprocess.STDOUT, timeout=20)
+                restart = json.loads(restart_path.read_text(encoding="utf-8")) if restart_path.is_file() else None
+                restart_errors = restart_log.read_text(encoding="utf-8", errors="replace").splitlines()
+                script_errors.extend(line for line in restart_errors if line.startswith("SCRIPT ERROR:"))
+                passed = reopened.returncode == 0 and isinstance(restart, dict) and restart.get("passed") is True and not script_errors
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                report_error = str(error)
+                passed = False
     result = 124 if timed_out else 130 if interrupted else 0 if passed and child.returncode == 0 else 1
     summary = {
         "exit_code": result, "engine_exit_code": child.returncode, "elapsed_s": round(time.monotonic() - started, 2),
         "timed_out": timed_out, "interrupted": interrupted, "last_event": last_event,
-        "report_error": report_error, "script_errors": script_errors,
+        "report_error": report_error, "script_errors": script_errors, "profile_restart": restart,
         "rss": {
             "samples_after_first_minute": len(steady_rss),
             "minimum_kib": min(steady_rss, default=None),

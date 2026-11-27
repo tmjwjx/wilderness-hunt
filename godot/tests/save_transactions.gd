@@ -25,6 +25,7 @@ func _verify() -> void:
 		quit(1)
 		return
 	_verify_interruption(folder)
+	_verify_legacy_interruption(folder)
 	_verify_checkpoint_receipt(folder)
 	_verify_checkpoint_archival(folder)
 	await _verify_processes(folder)
@@ -70,6 +71,26 @@ func _verify_interruption(folder: String) -> void:
 		_check(false, "open the fixture for truncation")
 	_check(Store.read(path) == initial, "checksum rejects the truncated file and recovers the previous checkpoint")
 	_check(Store.replace_checkpoint(path, initial, {}) == OK and Store.read(path).is_empty(), "successful clear retires the recovery copy")
+
+
+func _verify_legacy_interruption(folder: String) -> void:
+	var path := folder.path_join("legacy-interruption.cfg")
+	var initial := {"wave": 1, "materials": 20}
+	var newer := {"wave": 2, "materials": 12}
+	_check(Store.save(path, initial) == OK and Store.replace_checkpoint(path, initial, newer) == OK,
+		"prepare a valid backup for older checksum-free saves")
+	var backup := FileAccess.get_file_as_bytes(path + ".previous")
+	for incomplete in ["[hunt]\nversion=1\n", "[hunt]\nversion=1\nsnapshot=[]\n", "[hunt]\nversion=1\nsnapshot={}\n"]:
+		_check(_write_bytes(path, incomplete.to_utf8_buffer()) and Store.read(path) == initial,
+			"a parseable checkpoint missing its snapshot falls back to the previous copy")
+	_check(Store.replace_checkpoint(path, initial, newer) == OK and Store.read(path) == newer
+		and FileAccess.get_file_as_bytes(path + ".previous") == backup,
+		"a recovered checkpoint can publish without replacing its valid backup with the damaged file")
+	var unknown := "[hunt]\nversion=90\nsnapshot={\"wave\":3}\n".to_utf8_buffer()
+	_check(_write_bytes(path, unknown) and Store.read(path).is_empty()
+		and Store.replace_checkpoint(path, initial, newer) == ERR_FILE_UNRECOGNIZED
+		and FileAccess.get_file_as_bytes(path) == unknown,
+		"a newer outer version remains protected even with a valid older backup")
 
 
 func _verify_checkpoint_receipt(folder: String) -> void:

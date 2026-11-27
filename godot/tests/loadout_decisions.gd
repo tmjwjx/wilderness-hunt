@@ -125,6 +125,24 @@ func _verify() -> void:
 	_check(game.weapons[0] == "axe" and game.weapons[1].is_empty() and game.materials == 0,
 		"The discounted choice spends exactly the quoted balance.")
 
+	_check(game.continue_hunt(), "The modified Hard build can start its next wave.")
+	scene.hunter_select.selected_region = 3
+	scene.hunter_select.selected_difficulty = 0
+	game._injure(game.player.hp + 100, Vector2.ZERO, 0)
+	scene.get_node("%ChooseHunter").pressed.emit()
+	var picker = scene.hunter_select
+	_check(picker.visible and picker.selected_hunter == 2 and picker.selected_region == 0 and picker.selected_difficulty == 1
+		and picker._choices[2].has_focus(), "Choosing another hunter keeps the just-played ground and difficulty.")
+	picker._regions[0].pressed.emit()
+	_check(picker.selected_difficulty == 1, "Confirming the same ground keeps Hard selected.")
+	picker._select_region(1)
+	picker._start.pressed.emit()
+	game._finish(Combat.Phase.WON, &"win")
+	_check(scene.progress.hunter_available(5), "Clearing Forest unlocks its hunter.")
+	scene.get_node("%ChooseHunter").pressed.emit()
+	_check(picker.selected_region == 1 and picker.selected_difficulty == 0 and picker.selected_hunter == 5
+		and picker._choices[5].has_focus(), "The hunter picker highlights the newly earned hunter on the same ground.")
+
 	root.remove_child(scene)
 	scene.free()
 	await process_frame

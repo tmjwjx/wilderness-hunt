@@ -1031,7 +1031,8 @@ func _stock_offers() -> void:
 	if not featured.is_empty():
 		_add_offer(featured, "weapon")
 	elif wave == 0:
-		for id in ["sling", "axe", "spear"]:
+		var specialty := String(Catalog.HUNTERS[selected_hunter].get("opening_weapon", "spear"))
+		for id in ["sling", "axe", specialty]:
 			_add_offer(id, "weapon")
 	if not offers.any(func(offer: Dictionary): return int(offer.price) <= CAMP_SUPPLY):
 		var starter_prices := Catalog.WEAPONS.keys().filter(func(id: String): return int(Catalog.WEAPONS[id].price) <= CAMP_SUPPLY)
