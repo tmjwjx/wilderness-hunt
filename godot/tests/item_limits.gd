@@ -12,12 +12,19 @@ const CUMULATIVE_LIMITS := {
 	"running_sandals": 3, "woven_wrap": 3, "rock_salt": 4, "material_bag": 5,
 }
 
+const TERRAIN_REQUIREMENTS := {
+	"heavy_boots": ["mud"], "reed_coat": ["mud"], "climbing_rope": ["mud"], "reed_root": ["mud"],
+	"ginger_pill": ["mud"], "branch_knot": ["roots", "fissure"], "dried_greaves": ["fissure"],
+}
+
 var _failures := 0
 
 
 func _initialize() -> void:
 	_verify_catalog()
 	_verify_purchase_and_refresh()
+	_verify_item_context()
+	_verify_stock_replacement()
 	_verify_old_inventory()
 	print("Item limits: %d failure(s)." % _failures)
 	quit(0 if _failures == 0 else 1)
@@ -71,6 +78,82 @@ func _verify_purchase_and_refresh() -> void:
 	resumed._add_random_offers(Catalog.ITEMS, "item", Catalog.ITEMS.size())
 	_check(not resumed.offers.any(func(offer: Dictionary): return offer.id == "hard_stone"),
 		"The full random-stock pool excludes capped items.")
+
+
+func _verify_item_context() -> void:
+	for region in range(Catalog.REGIONS.size()):
+		var hunt := Combat.new()
+		hunt.rng.seed = 95214 + region
+		hunt.start(0, region)
+		_open_camp(hunt)
+		hunt.materials = 100
+		hunt.offers.clear()
+		hunt._add_random_offers(Catalog.ITEMS, "item", Catalog.ITEMS.size())
+		var eligible := hunt.offers.map(func(offer: Dictionary): return String(offer.id))
+		var terrain := String(hunt.region().terrain)
+		for id in TERRAIN_REQUIREMENTS:
+			var expected: Array = TERRAIN_REQUIREMENTS[id]
+			var allowed := terrain in expected
+			_check(Catalog.ITEMS[id].terrains == expected and (id in eligible) == allowed,
+				"%s appears only in the intended terrain at %s." % [id, terrain])
+			_stock(hunt, id)
+			var previous := hunt.snapshot()
+			var reopened := Combat.new()
+			_check(reopened.restore(previous) and reopened.snapshot() == previous, "An old shelf keeps every original offer.")
+			if allowed:
+				_check(reopened.buy_offer(0), "%s can still be purchased at %s." % [id, terrain])
+			else:
+				_check(reopened.item_purchase_block(id) == "需要对应地形" and not reopened.buy_offer(0) and reopened.snapshot() == previous,
+					"An unusable saved offer has an explanation and cannot spend materials.")
+			_check(reopened.refresh_offers() and reopened.offers.all(func(offer: Dictionary):
+				return offer.kind == "weapon" or terrain in TERRAIN_REQUIREMENTS.get(String(offer.id), [terrain])),
+				"Refreshed inventory uses the same terrain rules.")
+
+	var hunt := _camp()
+	_stock(hunt, "jerky")
+	_check(hunt.buy_offer(0), "Dried Meat can be bought while ordinary waves remain.")
+	hunt = _camp()
+	hunt.wave = hunt.wave_count() - 2
+	_stock(hunt, "jerky")
+	var before := hunt.snapshot()
+	var reopened := Combat.new()
+	_check(reopened.restore(before) and reopened.item_purchase_block("jerky") == "需要普通波结算"
+		and not reopened.buy_offer(0) and reopened.snapshot() == before,
+		"The boss camp retains a legacy Dried Meat offer while blocking a purchase without an eligible wave.")
+	reopened.offers.clear()
+	reopened._add_random_offers(Catalog.ITEMS, "item", Catalog.ITEMS.size())
+	_check(reopened.offers.all(func(offer: Dictionary): return offer.id != "jerky"),
+		"New final-wave inventory excludes Dried Meat.")
+
+
+func _verify_stock_replacement() -> void:
+	var hunt := _camp()
+	var catalog := {}
+	for id in ["heavy_boots", "hard_stone", "branch_knot", "material_bag", "running_sandals", "reed_coat", "wrapped_hide"]:
+		catalog[id] = Catalog.item_data(id)
+	var repaired := 0
+	for sample_seed in range(16):
+		var original_draw := RandomNumberGenerator.new()
+		original_draw.seed = 95100 + sample_seed
+		var candidates := catalog.keys()
+		var picked: Array[String] = []
+		for _index in range(3):
+			picked.append(String(candidates.pop_at(original_draw.randi_range(0, candidates.size() - 1))))
+		hunt.rng.seed = original_draw.seed
+		hunt.offers.clear()
+		hunt._add_random_offers(catalog, "item", 3)
+		var ids := hunt.offers.map(func(offer: Dictionary): return String(offer.id))
+		_check(hunt.rng.state == original_draw.state and ids.size() == 3 and ids[0] not in [ids[1], ids[2]] and ids[1] != ids[2],
+			"Substitution draws the original number of tickets and produces three distinct offers.")
+		if ids.size() != picked.size():
+			continue
+		for index in range(picked.size()):
+			if TERRAIN_REQUIREMENTS.has(picked[index]):
+				_check(not TERRAIN_REQUIREMENTS.has(ids[index]), "An unusable ticket is filled in the same slot with an eligible item.")
+				repaired += 1
+			else:
+				_check(ids[index] == picked[index], "A legal card stays in its original slot.")
+	_check(repaired > 0, "The sample actually exercises substitutions.")
 
 
 func _verify_old_inventory() -> void:

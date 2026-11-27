@@ -605,6 +605,9 @@ func buy_offer(index: int, slot: int = -1) -> bool:
 
 func item_purchase_block(id: String, price: int = -1) -> String:
 	var item := Catalog.item_data(id)
+	var context_block := _item_context_block(item)
+	if not context_block.is_empty():
+		return context_block
 	var stat := String(item.get("stat", ""))
 	var route_block := _route_item_block(stat)
 	if not route_block.is_empty():
@@ -618,6 +621,15 @@ func item_purchase_block(id: String, price: int = -1) -> String:
 		"mud_ward":
 			return "姜草丸已备好" if mud_ward_prepared else ""
 	return "" if _gear.can_add(id, owned_items) else "已达上限"
+
+
+func _item_context_block(item: Dictionary) -> String:
+	var terrains: Array = item.get("terrains", [])
+	if not terrains.is_empty() and region().terrain not in terrains:
+		return "需要对应地形"
+	if item.get("stat") == "wave_heal" and wave >= wave_count() - 2:
+		return "需要普通波结算"
+	return ""
 
 
 func _route_item_block(stat: String) -> String:
@@ -1131,17 +1143,37 @@ func _add_random_offers(catalog: Dictionary, type: String, count: int, excluded:
 	for id in excluded:
 		pool.erase(id)
 	if type == "item":
-		var has_mud: bool = region().terrain == "mud"
 		pool = pool.filter(func(id: String):
 			var item := Catalog.item_data(id)
-			return _gear.can_add(id, owned_items) and _economy_price_limit(item) != 0 and (item.stat != "mud_ward" or has_mud)
+			return _gear.can_add(id, owned_items) and _economy_price_limit(item) != 0 \
+				and (not is_consumable_item(id) or _item_context_block(item).is_empty())
 		)
 	for offer in offers:
 		pool.erase(offer.id)
-	for i in range(mini(count, pool.size())):
-		var index := rng.randi_range(0, pool.size() - 1)
-		_add_offer(String(pool[index]), type)
-		pool.remove_at(index)
+	var stock: Array[String] = []
+	for _slot in range(mini(count, pool.size())):
+		stock.append(String(pool.pop_at(rng.randi_range(0, pool.size() - 1))))
+	if type == "item":
+		_fill_item_context(stock, pool)
+	for id in stock:
+		if not id.is_empty():
+			_add_offer(id, type)
+
+
+func _fill_item_context(stock: Array[String], pool: Array) -> void:
+	var blocked := stock.filter(func(id: String): return not _item_context_block(Catalog.item_data(id)).is_empty())
+	if blocked.is_empty():
+		return
+	var replacements := pool.filter(func(id: String): return _item_context_block(Catalog.item_data(id)).is_empty())
+	# Replace unusable cards without moving the other offers or advancing the encounter RNG.
+	var replacement_rng := RandomNumberGenerator.new()
+	replacement_rng.seed = rng.state
+	for id in blocked:
+		var replacement := ""
+		if not replacements.is_empty():
+			var pick := replacement_rng.randi_range(0, replacements.size() - 1)
+			replacement = String(replacements.pop_at(pick))
+		stock[stock.find(id)] = replacement
 
 
 func _add_offer(id: String, type: String, starter_price: bool = false) -> void:

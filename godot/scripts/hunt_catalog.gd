@@ -113,12 +113,12 @@ const BASE_ITEMS: Dictionary[String, Dictionary] = {
 		"price": 13, "stat": "turn_stride", "value": 26.0, "max_stacks": 3,
 	},
 	"thorn_knot": {
-		"name": "冻湿草结", "description": "武器造成的减速延长 0.35 秒。",
+		"name": "冻湿草结", "description": "刺果造成的减速延长 0.35 秒。",
 		"price": 9, "stat": "slow", "value": 0.35, "max_stacks": 4,
 	},
 	"ginger_pill": {
 		"name": "姜草丸", "description": "抵消下一波第一次泥地减速，离开营地后生效。",
-		"price": 6, "stat": "mud_ward", "value": 1,
+		"price": 6, "stat": "mud_ward", "value": 1, "terrains": ["mud"],
 	},
 	"bone_ward": {
 		"name": "旧骨护符", "description": "每波首次受到至少 20 点基础伤害时，额外减伤 6 点。",

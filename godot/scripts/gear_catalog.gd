@@ -213,11 +213,13 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"branch_knot": {
 		"name": "结绳挡枝", "description": "沿同一片树根或裂口连续绕过转角后，下一次刺果覆盖半径增加。",
 		"price": 11, "stat": "edge_area", "value": 24,
+		"terrains": ["roots", "fissure"],
 		"family": "bramble", "max_stacks": 1,
 	},
 	"heavy_boots": {
 		"name": "厚靴纹", "description": "进入浅泥后只在前一小段时间减速。每件再缩短 0.45 秒。",
 		"price": 8, "stat": "mud_time", "value": 0.45, "max_stacks": 3,
+		"terrains": ["mud"],
 	},
 	"armor_grit": {
 		"name": "碎甲砾", "description": "岩槌命中厚甲兽后短暂留下破甲，另一件武器命中时消耗破甲并提高伤害。",
@@ -231,6 +233,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"dried_greaves": {
 		"name": "干泥护腿", "description": "受到地形伤害时减伤 4 点。",
 		"price": 9, "stat": "terrain_armor", "value": 4, "max_stacks": 3,
+		"terrains": ["fissure"],
 	},
 	"shield_shard": {
 		"name": "盾骨残片", "description": "生命不超过三分之一时，每波首次受伤开启 3 秒防护，最多挡 3 次伤害，每次减 3 点。",
@@ -240,6 +243,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"reed_coat": {
 		"name": "芦衣", "description": "离开浅泥后 2 秒内，首次受到的普通接触伤害减少。",
 		"price": 10, "stat": "exit_armor", "value": 5,
+		"terrains": ["mud"],
 		"max_stacks": 1,
 	},
 	"hide_needle": {
@@ -263,8 +267,9 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"max_stacks": 1,
 	},
 	"climbing_rope": {
-		"name": "爬坡绳", "description": "从减速区回到干地后短时间提速。",
+		"name": "爬坡绳", "description": "离开浅泥后短时间提速。",
 		"price": 10, "stat": "exit_haste", "value": 33,
+		"terrains": ["mud"],
 		"max_stacks": 1,
 	},
 	"light_pouch": {
@@ -304,6 +309,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 	"reed_root": {
 		"name": "芦根片", "description": "离开浅泥后在干地安全停留片刻，恢复 6 点生命。每波限一次。",
 		"price": 10, "stat": "exit_heal", "value": 6,
+		"terrains": ["mud"],
 		"max_stacks": 1,
 	},
 	"bone_cup": {
@@ -312,7 +318,7 @@ const ITEMS: Dictionary[String, Dictionary] = {
 		"max_stacks": 1, "resalable": true,
 	},
 	"stone_anvil": {
-		"name": "精工砧", "description": "下一次武器强化少花 4 份材料。",
+		"name": "精工砧", "description": "每个营地的首次武器强化少花 4 份材料。",
 		"price": 9, "stat": "upgrade_discount", "value": 4,
 		"max_stacks": 1,
 	},

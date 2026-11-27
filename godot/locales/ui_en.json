@@ -264,6 +264,8 @@
   "可叠加": "Stackable",
   "消耗品": "Consumable",
   "已达上限": "At Limit",
+  "需要对应地形": "Matching Terrain Required",
+  "需要普通波结算": "Regular Wave Required",
   "本局已无后续路线营地": "No Route Camps Left",
   "本局已无后续路线波次": "No Route Waves Left",
   "剩余收益不足": "Return Too Low",

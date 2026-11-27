@@ -32,6 +32,7 @@ func verify() -> void:
 	_button(JOY_BUTTON_B)
 	_check(scene.home.visible and not scene.hunter_select.visible, "B returns from selection")
 	_button(JOY_BUTTON_A)
+	scene.hunter_select._regions[2].pressed.emit()
 	scene.hunter_select._start.grab_focus()
 	_button(JOY_BUTTON_A)
 	_check(scene.game.phase == Combat.Phase.PAUSE and scene.get_node("%HuntGuide").visible, "A starts a new hunt with the first-wave guide")
