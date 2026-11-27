@@ -14,7 +14,9 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 import zipfile
 
-from verify_desktop_launch import release_member, sha256, verify_launch, verify_macos_archive
+from verify_desktop_launch import (
+    release_member, sha256, unpack_macos_archive, verify_launch, verify_macos_archive, verify_macos_bundle,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +119,44 @@ def publish_candidate_files(stage, output, names, *, replace_existing=False):
         raise
     if backup is not None:
         shutil.rmtree(backup)
+
+
+def macos_app_running(bundle):
+    if not os.path.lexists(bundle):
+        return False
+    with (bundle / "Contents" / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    executable = release_member(bundle / "Contents" / "MacOS", info["CFBundleExecutable"]).resolve()
+    for command in source_output("/bin/ps", "-axww", "-o", "comm=").splitlines():
+        name = command.strip()
+        if name == executable.name:
+            return True
+        if name.endswith("/" + executable.name) and Path(name).resolve() == executable:
+            return True
+    return False
+
+
+def publish_macos_candidate(stage, output, archives=()):
+    if macos_app_running(output / MACOS_APP):
+        if archives:
+            publish_candidate_files(stage, output, archives, replace_existing=True)
+        return False
+    publish_candidate_files(stage, output, (*archives, MACOS_APP), replace_existing=True)
+    return True
+
+
+def install_macos(path, output):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    fields = manifest["macos"]
+    if fields["app"] != MACOS_APP:
+        raise RuntimeError(f"The manifest must name {MACOS_APP}.")
+    archive = release_member(path.parent, fields["archive"])
+    output.mkdir(parents=True, exist_ok=True)
+    with candidate_output_lock(output), unpack_macos_archive(archive, fields, directory=output) as bundle:
+        verify_macos_bundle(bundle, fields, manifest["version"])
+        if not publish_macos_candidate(bundle.parent, output):
+            raise RuntimeError("The app is running. Quit it before installing the verified ZIP.")
+    return output / MACOS_APP
 
 
 def archive_existing_macos(path):
@@ -226,7 +266,8 @@ def package(engine, output):
         }
         make_macos_archive(mac, stage / macos_archive, manifest)
         write_manifest(stage / manifest_name, manifest)
-        publish_candidate_files(stage, output, (windows_archive, macos_archive, manifest_name, MACOS_APP), replace_existing=True)
+        if not publish_macos_candidate(stage, output, (windows_archive, macos_archive, manifest_name)):
+            print("The app is running. The verified archives and manifest are ready for later installation.", file=sys.stderr)
     return output / manifest_name
 
 
@@ -235,7 +276,8 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--godot", type=Path, help="Export with this Godot editor executable")
     source.add_argument("--archive-existing-macos", type=Path, help="Add a portable Mac ZIP next to this candidate manifest")
-    parser.add_argument("--output", type=Path, help="Directory for a new export (default: build)")
+    source.add_argument("--install-macos", type=Path, help="Install the verified Mac ZIP named by this manifest")
+    parser.add_argument("--output", type=Path, help="Directory for the exported or installed app (default: build)")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This command signs the macOS bundle, so it needs a Mac.")
@@ -245,10 +287,14 @@ def main():
                 parser.error("The portable files are written next to the existing manifest.")
             print(archive_existing_macos(args.archive_existing_macos.expanduser().resolve()))
             return
+        output = (args.output or ROOT / "build").expanduser().resolve()
+        if args.install_macos:
+            print(install_macos(args.install_macos.expanduser().resolve(), output))
+            return
         engine = args.godot.expanduser().resolve()
         if not engine.is_file():
             parser.error(f"Godot executable does not exist: {engine}")
-        print(package(engine, (args.output or ROOT / "build").expanduser().resolve()))
+        print(package(engine, output))
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Packaging failed: {error}\n")
 

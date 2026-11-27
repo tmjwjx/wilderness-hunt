@@ -1,6 +1,7 @@
 """Verify the shipped executable on its target operating system."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -86,11 +87,16 @@ def verify_macos_bundle(bundle, fields, version, *, macos_arch=None):
     return verify_launch(binary, version, macos_arch=macos_arch)
 
 
-def verify_macos_archive(archive, fields, version, *, macos_arch=None):
+@contextmanager
+def unpack_macos_archive(archive, fields, *, directory=None):
     verify_hash(archive, fields["archive_sha256"])
-    with TemporaryDirectory(prefix="wilderness-macos-") as directory:
-        subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), directory], check=True)
-        bundle = release_member(Path(directory), fields["app"])
+    with TemporaryDirectory(prefix=".wilderness-macos-", dir=directory) as scratch:
+        subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), scratch], check=True)
+        yield release_member(Path(scratch), fields["app"])
+
+
+def verify_macos_archive(archive, fields, version, *, macos_arch=None):
+    with unpack_macos_archive(archive, fields) as bundle:
         return verify_macos_bundle(bundle, fields, version, macos_arch=macos_arch)
 
 

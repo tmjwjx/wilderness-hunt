@@ -70,7 +70,9 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 ## 本地导出
 
-安装与编辑器版本匹配的 Godot 导出模板。在 Mac 运行 `python3 tools/package_release.py --godot <编辑器可执行文件>`。双击 `build/Wilderness Hunt.app` 试玩。每次验证通过后，新包会替换这个固定入口。同版本重打包会同步更新对应的 ZIP 和构建清单，历史版本通过各自的 ZIP 留档。脚本从实际引擎和项目生成第三方说明，并验证应用签名、架构和载荷。候选包的实机流程见[实机试玩验收表](docs/洪荒猎场-实机试玩验收表.md)。
+安装与编辑器版本匹配的 Godot 导出模板。在 Mac 运行 `python3 tools/package_release.py --godot <编辑器可执行文件>`。双击 `build/Wilderness Hunt.app` 试玩。验证通过且游戏已退出时，新包会替换这个固定入口。同版本重打包会同步更新对应的 ZIP 和构建清单，历史版本通过各自的 ZIP 留档。脚本从实际引擎和项目生成第三方说明，并验证应用签名、架构和载荷。候选包的实机流程见[实机试玩验收表](docs/洪荒猎场-实机试玩验收表.md)。
+
+打包时，脚本会在替换应用之前检查游戏进程。如果游戏仍在运行，本次输出已验证的 ZIP 和构建清单。退出游戏后，可用 `python3 tools/package_release.py --install-macos "<构建清单>"` 从该 ZIP 更新固定入口。选择早期版本的构建清单可回退。
 
 Mac 上可以按 `⌘W` 关闭游戏窗口。营地会保存当前进度。战斗中退出后，继续狩猎会从本波开局恢复。
 
