@@ -7,6 +7,10 @@ const VERSION := 1
 const TRACKED_RUNS := 96
 const JOURNAL_RUNS := 24
 const STARTING_HUNTERS := 3
+const MARSH_RECOVERIES_REQUIRED := 3
+const AXE_KILLS_REQUIRED := 60
+const FOREST_CHALLENGE_WAVE := 12
+const FISSURE_DODGES_REQUIRED := 8
 const DIFFICULTIES := ["普通", "苛猎", "洪荒"]
 
 var run_count := 0
@@ -149,6 +153,10 @@ func unlocked_hunter_count() -> int:
 	return STARTING_HUNTERS + _hunters.size()
 
 
+func marsh_unlock_progress() -> int:
+	return mini(_marsh_recoveries, MARSH_RECOVERIES_REQUIRED)
+
+
 static func _valid_journal_entry(entry: Variant) -> bool:
 	if not entry is Dictionary:
 		return false
@@ -269,14 +277,14 @@ func _apply_result(game: Combat) -> PackedStringArray:
 		_marsh_recoveries += _counter(game.metrics.get("heals_survived", 0))
 
 	_unlock_if(3, has_cleared(0, 0), unlocks)
-	_unlock_if(4, region == 0 and int(game.metrics.get("sweep_kills", 0)) >= 60, unlocks)
+	_unlock_if(4, region == 0 and int(game.metrics.get("sweep_kills", 0)) >= AXE_KILLS_REQUIRED, unlocks)
 	_unlock_if(5, has_cleared(1, 0), unlocks)
 	var elite_kinds: Array = game.metrics.get("elite_kinds", [])
-	_unlock_if(6, region == 1 and (game.wave >= 12 or won) and elite_kinds.size() >= 2, unlocks)
+	_unlock_if(6, region == 1 and (game.wave >= FOREST_CHALLENGE_WAVE or won) and elite_kinds.size() >= 2, unlocks)
 	_unlock_if(7, has_cleared(2, 0), unlocks)
-	_unlock_if(8, _marsh_recoveries >= 3, unlocks)
+	_unlock_if(8, _marsh_recoveries >= MARSH_RECOVERIES_REQUIRED, unlocks)
 	_unlock_if(9, has_cleared(3, 0), unlocks)
-	_unlock_if(10, region == 3 and won and int(game.metrics.get("fissures_avoided", 0)) >= 8, unlocks)
+	_unlock_if(10, region == 3 and won and int(game.metrics.get("fissures_avoided", 0)) >= FISSURE_DODGES_REQUIRED, unlocks)
 	_unlock_if(11, won and difficulty >= 1, unlocks)
 	return unlocks
 
@@ -299,15 +307,41 @@ func hunter_available(index: int) -> bool:
 func hunter_hint(index: int) -> String:
 	match index:
 		3: return tr("首次通关普通旱谷")
-		4: return tr("在旱谷单局用石斧击倒 60 只野兽")
+		4: return tr("在旱谷单局用石斧击倒 %d 只野兽") % AXE_KILLS_REQUIRED
 		5: return tr("首次通关普通密林")
-		6: return tr("在密林击倒两种精英，并完成第 12 波")
+		6: return tr("在密林同一局击倒两种精英，并完成第 %d 波") % FOREST_CHALLENGE_WAVE
 		7: return tr("首次通关普通泥沼")
-		8: return tr("在泥沼补给后打完下一波，累计完成 3 次")
+		8: return tr("在泥沼补给后打完下一波，累计完成 %d 次") % MARSH_RECOVERIES_REQUIRED
 		9: return tr("首次通关普通火山")
-		10: return tr("在火山单局躲开 8 次裂隙喷发并通关")
+		10: return tr("在火山单局躲开 %d 次裂隙喷发并通关") % FISSURE_DODGES_REQUIRED
 		11: return tr("通关任一猎场的苛猎难度")
 	return ""
+
+
+func hunt_challenge_line(game: Combat) -> String:
+	var target := int([4, 6, 8, 10][game.region_index])
+	if hunter_available(target):
+		return ""
+	var details := ""
+	match game.region_index:
+		0:
+			details = tr("石斧击倒 %d/%d") % [mini(game.metrics.sweep_kills, AXE_KILLS_REQUIRED), AXE_KILLS_REQUIRED]
+		1:
+			var phase := game._resume_phase if game.phase == Combat.Phase.PAUSE else game.phase
+			var survived := game.wave + int(phase in [Combat.Phase.CAMP, Combat.Phase.COLLECT, Combat.Phase.WON])
+			details = tr("精英种类 %d/2 · 完成波次 %d/%d") % [
+				game.metrics.elite_kinds.size(), mini(survived, FOREST_CHALLENGE_WAVE), FOREST_CHALLENGE_WAVE,
+			]
+		2:
+			details = tr("存活补给 %d/%d · 本局新增 %d") % [
+				mini(_marsh_recoveries + game.metrics.heals_survived, MARSH_RECOVERIES_REQUIRED),
+				MARSH_RECOVERIES_REQUIRED, game.metrics.heals_survived,
+			]
+		3:
+			details = tr("躲避裂隙 %d/%d · 同局通关") % [
+				mini(game.metrics.fissures_avoided, FISSURE_DODGES_REQUIRED), FISSURE_DODGES_REQUIRED,
+			]
+	return tr("猎人挑战 · %s · %s") % [tr(String(Catalog.HUNTERS[target].name)), details]
 
 
 func region_available(index: int) -> bool:

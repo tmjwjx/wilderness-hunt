@@ -5,7 +5,8 @@ Windows: py -3 native_soak.py --godot C:/Godot/Godot_v4.7.2-stable_win64.exe --p
 
 Use the matching official editor executable, and extract the Windows zip first.
 Pass --source instead of --pack to test the repo after an editor import.
-Pass --probe for a short headless resource and isolation check. The native soak
+Pass --probe for a short headless resource and isolation check. Pass --background
+for a fixed-step walkthrough of all four maps and disk-backed camp reloads. The native soak
 opens a window and typically needs 45–60 minutes. Each invocation creates a fresh
 report directory and retains its logs, events, memory samples, and test saves.
 """
@@ -69,7 +70,9 @@ def main():
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--pack", help="Exact release .pck or Windows .exe with an embedded PCK")
     target.add_argument("--source", action="store_true", help="Run against the imported Godot project in this repo")
-    parser.add_argument("--probe", action="store_true", help="Check the selected resources headlessly, without playing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--probe", action="store_true", help="Check the selected resources headlessly, without playing")
+    mode.add_argument("--background", action="store_true", help="Play all four maps headlessly at fixed simulation steps")
     parser.add_argument("--output", type=Path, help="Parent for a new isolated report directory (defaults to the OS temp directory)")
     parser.add_argument("--timeout-minutes", type=int, default=90, help="Native process deadline (default 90 minutes)")
     config = parser.parse_args()
@@ -84,11 +87,11 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="wilderness-soak-", dir=output)).resolve()
     command = [str(engine)]
-    if config.probe:
-        command.append("--headless")
+    if config.probe or config.background:
+        command.extend(["--headless", "--audio-driver", "Dummy"])
     command.extend(["--main-pack", str(pack)] if pack else ["--path", str(scripts.parent)])
     command.extend([
-        "--script", str(scripts / "native_soak.gd"), "--log-file", str(scratch / "engine.log"),
+        "--script", str(scripts / ("background_campaign.gd" if config.background else "native_soak.gd")), "--log-file", str(scratch / "engine.log"),
         "--", str(scratch), str(scripts / "hunt_test_policy.gd"),
     ])
     if config.probe:
@@ -96,7 +99,7 @@ def main():
     deadline = 60 if config.probe else config.timeout_minutes * 60
     manifest = {
         "command": command, "pack_sha256": sha256(pack) if pack else None,
-        "timeout_seconds": deadline, "probe": config.probe,
+        "timeout_seconds": deadline, "probe": config.probe, "background": config.background,
     }
     (scratch / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Report directory: {scratch}", flush=True)
@@ -148,7 +151,7 @@ def main():
         isinstance(last_event, dict) and last_event.get("event") == expected_event
         and last_event.get("ok" if config.probe else "passed") and not script_errors and report_error is None
     )
-    if not config.probe:
+    if not config.probe and not config.background:
         passed = passed and len(steady_rss) >= 2
     result = 124 if timed_out else 130 if interrupted else 0 if passed and child.returncode == 0 else 1
     summary = {

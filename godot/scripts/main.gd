@@ -815,6 +815,8 @@ func _on_phase_changed() -> void:
 		Combat.Phase.PLAY, Combat.Phase.COLLECT:
 			arena.grab_focus()
 		Combat.Phase.PAUSE:
+			%PauseChallenge.text = progress.hunt_challenge_line(game)
+			%PauseChallenge.visible = not %PauseChallenge.text.is_empty()
 			%PauseStatus.visible = not _checkpoint_error.is_empty()
 			resume_button.grab_focus()
 		Combat.Phase.CAMP:

@@ -1,0 +1,221 @@
+extends SceneTree
+# Run through native_soak.py --background. This fixture never creates a desktop window.
+
+const Main = preload("res://main.tscn")
+const Combat = preload("res://scripts/combat.gd")
+const Catalog = preload("res://scripts/hunt_catalog.gd")
+const Store = preload("res://scripts/run_store.gd")
+const DT := 1.0 / 60.0
+const MAX_TICKS := 1200 * 60
+const FIRST_SEED := 97001
+
+var _policy: RefCounted
+var _scene: Control
+var _save_dir := ""
+var _report: FileAccess
+var _restored_camps := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() != "headless" or args.size() != 2:
+		_fail("A background campaign requires headless mode, a fresh report directory and a policy path.")
+		return
+	var folder := args[0]
+	_save_dir = folder.path_join("saves")
+	var report_path := folder.path_join("events.jsonl")
+	if not folder.is_absolute_path() or not args[1].is_absolute_path() or FileAccess.file_exists(report_path) or DirAccess.make_dir_absolute(_save_dir) != OK:
+		_fail("Use a fresh absolute report directory and an absolute policy path.")
+		return
+	_report = FileAccess.open(report_path, FileAccess.WRITE)
+	var policy := load(args[1]) as GDScript
+	if _report == null or policy == null or not policy.can_instantiate():
+		_fail("Unable to load the hunt policy or report file.")
+		return
+	_policy = policy.new()
+	var preferences := ConfigFile.new()
+	preferences.set_value("audio", "volume", 0)
+	preferences.set_value("audio", "music_volume", 0)
+	if preferences.save(_save_dir.path_join("preferences.cfg")) != OK:
+		_fail("Unable to write isolated preferences.")
+		return
+	await _reopen_scene()
+	if _scene.arena._atlas == null or _scene.progress.run_count != 0:
+		_fail("Expected an imported atlas and a fresh player profile.")
+		return
+	_event("background", {
+		"version": ProjectSettings.get_setting("application/config/version"), "driver": DisplayServer.get_name(),
+		"os": OS.get_name(), "simulation_step": DT,
+	})
+	for region in range(Catalog.REGIONS.size()):
+		if not await _hunt(region):
+			_fail("The campaign failed in " + String(Catalog.REGIONS[region].id))
+			return
+	await _reopen_scene()
+	var profile = _scene.progress
+	var total := Catalog.REGIONS.size()
+	var hard_unlocked := 0
+	for region in range(total):
+		if profile.difficulty_available(region, 1):
+			hard_unlocked += 1
+	var passed: bool = profile.run_count == total and profile.clear_count == total and hard_unlocked == total 		and profile.recent_hunts().size() == total and _restored_camps == total and _checkpoint_gone()
+	_event("terminal", {
+		"passed": passed, "clear": profile.clear_count, "attempts": profile.run_count,
+		"restored_camps": _restored_camps, "hard_unlocked": hard_unlocked, "checkpoint_cleared": _checkpoint_gone(),
+	})
+	_clear_input()
+	quit(0 if passed else 1)
+
+
+func _reopen_scene() -> void:
+	_clear_input()
+	if is_instance_valid(_scene):
+		_scene.free()
+	_scene = Main.instantiate()
+	_scene.score_path = _save_dir.path_join("records.cfg")
+	_scene.preferences_path = _save_dir.path_join("preferences.cfg")
+	_scene.hunt_path = _save_dir.path_join("checkpoint.cfg")
+	_scene.profile_path = _save_dir.path_join("profile.cfg")
+	_scene.tutorial_path = _save_dir.path_join("tutorial.cfg")
+	root.add_child(_scene)
+	_scene.set_physics_process(false)
+	await process_frame
+
+
+func _hunt(region: int) -> bool:
+	var game: Combat = _scene.game
+	game.rng.seed = FIRST_SEED + region
+	_scene.home.get_node("%Start").pressed.emit()
+	_scene.hunter_select._select_region(region)
+	_scene.hunter_select._start.pressed.emit()
+	if _scene.get_node("%HuntGuide").visible:
+		_scene.get_node("%GuideAction").pressed.emit()
+	if game.phase != Combat.Phase.PLAY or not _checkpoint_matches():
+		_event("start_failed", {"phase": game.phase, "region": region})
+		return false
+	var region_id := String(Catalog.REGIONS[region].id)
+	var ticks := 0
+	var camps := 0
+	var resumed := false
+	var heading := Vector2.DOWN
+	var routes := PackedStringArray()
+	var shopping: Array[String] = []
+	while ticks < MAX_TICKS:
+		match game.phase:
+			Combat.Phase.CAMP:
+				camps += 1
+				_clear_input()
+				if not game.route_options.is_empty():
+					var route := int(_policy.route_decision(game).index)
+					routes.append(String(game.route_options[route].id))
+					_scene.camp._choose_route(route)
+				_policy.shop(game, shopping, true)
+				if not _checkpoint_matches():
+					return false
+				if not resumed and camps == 4:
+					var saved := Store.read(_scene.hunt_path)
+					_scene.camp.exit_requested.emit()
+					if game.phase != Combat.Phase.TITLE:
+						return false
+					await _reopen_scene()
+					var resume := _scene.home.get_node("%Continue") as Button
+					if not resume.is_visible_in_tree() or resume.disabled:
+						return false
+					resume.pressed.emit()
+					game = _scene.game
+					if game.phase != Combat.Phase.CAMP or Store.read(_scene.hunt_path) != saved or not _same_checkpoint(game.snapshot(), saved):
+						return false
+					resumed = true
+					_restored_camps += 1
+				_scene.camp._refresh()
+				_scene.camp._footer.get_child(-1).pressed.emit()
+				if game.phase != Combat.Phase.PLAY or not _checkpoint_matches():
+					_event("departure_failed", {"phase": game.phase, "camp": camps})
+					return false
+				await process_frame
+			Combat.Phase.PLAY, Combat.Phase.COLLECT:
+				if ticks % 6 == 0:
+					heading = _policy.pick_direction(game, heading, (camps * 3) % _policy.STEERING_DIRECTIONS)
+					_drive(heading)
+				_scene._physics_process(DT)
+				ticks += 1
+			_:
+				break
+	_clear_input()
+	var complete := game.phase == Combat.Phase.WON and camps == game.wave_count() - 1 and routes.size() == 3 		and resumed and _checkpoint_gone() and not game.weapon_output().is_empty()
+	_event("result", {
+		"region": region_id, "complete": complete, "wave": game.wave + 1, "camps": camps,
+		"phase": game.phase, "simulated_seconds": snappedf(ticks * DT, 0.01), "routes": Array(routes),
+		"purchases": shopping, "weapon_output": game.weapon_output(), "hp": game.player.hp,
+	})
+	if complete:
+		_scene.get_node("%ReturnHome").pressed.emit()
+		complete = game.phase == Combat.Phase.TITLE
+	return complete
+
+
+func _checkpoint_matches() -> bool:
+	var stored := Store.read(_scene.hunt_path)
+	var current: Dictionary = _scene.game.snapshot()
+	var same := _same_checkpoint(stored, current)
+	var valid := Combat.is_valid_snapshot(stored)
+	if not valid or not same or not _scene._checkpoint_error.is_empty():
+		var differences := PackedStringArray()
+		for key in current:
+			if current[key] != stored.get(key):
+				differences.append(key)
+		_event("checkpoint_failed", {"wave": _scene.game.wave + 1, "valid": valid,
+			"error": _scene._checkpoint_error, "differing_fields": Array(differences)})
+	return _scene._checkpoint_error.is_empty() and valid and same
+
+
+func _same_checkpoint(disk: Dictionary, memory: Dictionary) -> bool:
+	if disk == memory:
+		return true
+	if not disk.get("trial") is Dictionary or not memory.get("trial") is Dictionary:
+		return false
+	# ConfigFile serializes elapsed time with finite decimal precision.
+	var canonical := memory.duplicate(true)
+	for key in ["battle_seconds", "shop_seconds", "route_seconds"]:
+		if absf(float(disk.trial[key]) - float(memory.trial[key])) > 0.000001:
+			return false
+		canonical.trial[key] = disk.trial[key]
+	return disk == canonical
+
+
+func _checkpoint_gone() -> bool:
+	return Store.checkpoint_fingerprints(_scene.hunt_path).is_empty()
+
+
+func _drive(direction: Vector2) -> void:
+	var amounts := [-direction.x, direction.x, -direction.y, direction.y]
+	var names := [&"move_left", &"move_right", &"move_up", &"move_down"]
+	for index in range(names.size()):
+		if amounts[index] > 0.0:
+			Input.action_press(names[index], amounts[index])
+		else:
+			Input.action_release(names[index])
+
+
+func _clear_input() -> void:
+	_drive(Vector2.ZERO)
+
+
+func _event(kind: String, fields: Dictionary) -> void:
+	fields["event"] = kind
+	var line := JSON.stringify(fields)
+	_report.store_line(line)
+	_report.flush()
+	print(kind.to_upper(), " ", line)
+
+
+func _fail(message: String) -> void:
+	_clear_input()
+	if _report != null:
+		_event("error", {"message": message})
+	printerr(message)
+	quit(1)

@@ -1,6 +1,7 @@
 extends ColorRect
 
 const Combat = preload("res://scripts/combat.gd")
+const GroundPreview = preload("res://scripts/ground_preview.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
@@ -559,6 +560,10 @@ func _show_routes() -> Button:
 		cards.add_child(card)
 		var group := Ui.column(card, 4)
 		_label_with_icon(group, tr(String(route["name"])), &"route", 20, LIGHT)
+		var preview := GroundPreview.new()
+		preview.custom_minimum_size.y = 90.0
+		group.add_child(preview)
+		preview.show_route(game.region_index, game.wave + 1, index)
 		var briefing := tr(String(route["detail"]))
 		var approach := String(route.get("approach", ""))
 		if not approach.is_empty():

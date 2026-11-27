@@ -44,10 +44,10 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override(&"separation", 8)
 	add_child(tabs)
-	var captions := ["野兽", "武器", "猎场与记录"]
+	var captions := ["野兽", "武器", "猎场与记录", "猎人"]
 	for index in range(captions.size()):
 		var tab := Ui.button(tabs, captions[index], _show_tab.bind(index))
-		Ui.set_button_icon(tab, [&"hunt", &"weapon", &"trophy"][index])
+		Ui.set_button_icon(tab, [&"hunt", &"weapon", &"trophy", &"shield"][index])
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_tabs.append(tab)
@@ -150,6 +150,7 @@ func _show_tab(page: int) -> void:
 		0: _list_beasts()
 		1: _list_weapons()
 		2: _list_records()
+		3: _list_hunters()
 	_list.select(0)
 	_show_entry(0)
 	_list.ensure_current_is_visible()
@@ -187,6 +188,26 @@ func _list_weapons() -> void:
 	if discovered == 0:
 		_add_entry(tr("尚未发现武器"), tr("在营地见到或装备武器后，可在这里查看其基础属性。"), false, &"lock")
 	_summary.text = tr("已发现武器 %d/%d") % [discovered, Catalog.WEAPONS.size()]
+
+
+func _list_hunters() -> void:
+	_summary.text = tr("猎人已开放 %d/%d") % [_progress.unlocked_hunter_count(), Catalog.HUNTERS.size()]
+	for index in range(Catalog.HUNTERS.size()):
+		var hunter: Dictionary = Catalog.HUNTERS[index]
+		var weapon: Dictionary = Catalog.WEAPONS[hunter.weapon]
+		var available := _progress.hunter_available(index)
+		var requirement := _progress.hunter_hint(index)
+		var status := tr("开局可选") if requirement.is_empty() else tr("已解锁") if available else tr("锁定")
+		var lines := PackedStringArray([
+			status,
+			tr("起手 %s · 生命 %d · 移速 %d") % [tr(String(weapon.name)), int(hunter.hp), int(hunter.speed)],
+			tr("被动 · %s") % tr(String(hunter.description)),
+		])
+		if not requirement.is_empty():
+			lines.append(tr("解锁 · %s") % requirement)
+		if hunter.id == "herbalist" and not available:
+			lines.append(tr("泥沼补给进度 · %d/%d（已结算）") % [_progress.marsh_unlock_progress(), Progress.MARSH_RECOVERIES_REQUIRED])
+		_add_entry(tr(String(hunter.name)), "\n\n".join(lines), available, &"check" if available else &"lock")
 
 
 func _list_records() -> void:

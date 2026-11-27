@@ -45,6 +45,7 @@ const COLLECT_TIME := 2.0
 const SPAWN_MARGIN := 33.0
 const SPAWN_CLEARANCE := 190.0
 const SPAWN_WARNING_TIME := 0.58
+const BOSS_REINFORCEMENT_RESUME_WARNING := SPAWN_WARNING_TIME * 0.5
 const HORIZONTAL_EDGES := (1 << SpawnEdge.LEFT) | (1 << SpawnEdge.RIGHT)
 const VERTICAL_EDGES := (1 << SpawnEdge.TOP) | (1 << SpawnEdge.BOTTOM)
 const ALL_EDGES := HORIZONTAL_EDGES | VERTICAL_EDGES
@@ -1473,9 +1474,13 @@ func _pick_spawn_edge(candidates: Array[Vector2], kind: int, preferred: int, exc
 
 
 func _update_spawns(delta: float) -> void:
+	if _is_boss_wave() and not enemies.is_empty() and enemies[0].vulnerable:
+		# Reserve time to read a nearly complete marker again after the opening.
+		for spawn in spawns:
+			spawn.left = maxf(spawn.left, BOSS_REINFORCEMENT_RESUME_WARNING)
+		return
 	_spawn_in -= delta
-	var boss_vulnerable := _is_boss_wave() and not enemies.is_empty() and enemies[0].vulnerable
-	if _spawn_in <= 0.0 and not boss_vulnerable:
+	if _spawn_in <= 0.0:
 		_plan_spawn()
 		var spec := _wave_spec(wave)
 		var pace := _wave_duration() / maxf(1.0, float(spec.seconds)) if not _is_boss_wave() else 1.0
@@ -1483,10 +1488,9 @@ func _update_spawns(delta: float) -> void:
 	for index in range(spawns.size() - 1, -1, -1):
 		var spawn := spawns[index]
 		spawn.left = maxf(0.0, spawn.left - delta)
-		if spawn.left <= 0.0 and not boss_vulnerable:
+		if spawn.left <= 0.0:
 			spawns.remove_at(index)
 			_spawn_enemy(spawn.position, spawn.kind)
-
 
 func _spawn_footprint(kind: int) -> int:
 	return 3 if Catalog.enemy(kind).has("escort_kind") else 1

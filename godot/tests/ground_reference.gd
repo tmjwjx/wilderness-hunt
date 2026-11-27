@@ -1,5 +1,6 @@
 extends SceneTree
 
+const GroundPreview = preload("res://scripts/ground_preview.gd")
 const Main = preload("res://main.tscn")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Combat = preload("res://scripts/combat.gd")
@@ -23,6 +24,10 @@ func _verify() -> void:
 	scene.score_path = folder.path_join("records.cfg")
 	scene.preferences_path = folder.path_join("settings.cfg")
 	scene.tutorial_path = folder.path_join("tutorial.cfg")
+	var preferences := ConfigFile.new()
+	preferences.set_value("audio", "volume", 0)
+	preferences.set_value("audio", "music_volume", 0)
+	_check(preferences.save(scene.preferences_path) == OK, "the isolated fixture starts muted")
 	root.size = Vector2i(720, 450)
 	root.add_child(scene)
 	scene.set_physics_process(false)
@@ -104,6 +109,9 @@ func _verify_journal(scene: Control) -> void:
 
 
 func _verify_route_data() -> void:
+	var preview := GroundPreview.new()
+	root.add_child(preview)
+	preview.size = Vector2(300, 90)
 	for region_index in range(Catalog.REGIONS.size()):
 		var region: Dictionary = Catalog.REGIONS[region_index]
 		for wave: int in region.routes:
@@ -118,9 +126,19 @@ func _verify_route_data() -> void:
 				_check(game.continue_hunt(), "the route opens its first battlefield")
 				var edges := Combat.HORIZONTAL_EDGES if route.spawn_axis == "horizontal" else Combat.VERTICAL_EDGES
 				_check(game._preferred_spawn_edges() == edges, "the route uses the previewed enemy approaches")
+				preview.show_route(region_index, wave, route_index)
+				_check(preview._route_axis == route.spawn_axis and preview.game.hazards.size() == game.hazards.size(), "the camp map reflects the selected approach and hazard count")
+				for index in range(game.hazards.size()):
+					var actual: Rect2 = game.hazards[index].rect
+					var drawn: Rect2 = preview.game.hazards[index].rect
+					var expected := Rect2(actual.position / game.size, actual.size / game.size)
+					var normalized := Rect2(drawn.position / preview.game.size, drawn.size / preview.game.size)
+					_check(normalized.is_equal_approx(expected), "the preview shows actual normalized battlefield hazard positions")
+				_check(preview.game.field_cache_for(wave) == game.field_cache_for(wave), "the preview uses the battlefield cache data")
 				for affected_wave in [wave, wave + 1]:
 					_check(game._active_route(affected_wave).id == route.id and game._route_bonus(affected_wave) == int(route.loot_bonus), "both affected waves use the documented route and payout")
 				_check(game._active_route(wave + 2).is_empty(), "the route ends after two waves")
+	preview.free()
 
 
 func _press(index: JoyButton) -> void:

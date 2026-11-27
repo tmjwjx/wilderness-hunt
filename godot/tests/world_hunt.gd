@@ -95,6 +95,7 @@ func verify() -> void:
 	verify_dust_sight()
 	verify_route_approaches()
 	verify_paired_approaches()
+	verify_boss_reinforcement_windows()
 	verify_warning_cues()
 	verify_trial_metrics()
 	verify_stock_affordability()
@@ -240,6 +241,53 @@ func verify_paired_approaches() -> void:
 				check(second == (first ^ 1), "Hard pairs opposite edges")
 			else:
 				check((first >= Combat.SpawnEdge.LEFT) != (second >= Combat.SpawnEdge.LEFT), "Primal pairs crossing approaches")
+
+
+func verify_boss_reinforcement_windows() -> void:
+	var frame := 1.0 / 60.0
+	for region in range(Catalog.REGIONS.size()):
+		for difficulty in range(Combat.DIFFICULTY_COUNT):
+			var hunt := Combat.new()
+			hunt.rng.seed = 660 + region * 3 + difficulty
+			hunt.start(0, region, difficulty)
+			hunt.wave = hunt.wave_count() - 1
+			hunt._begin_wave(false, false)
+			var boss := hunt.enemies[0]
+			var reinforcement := int(hunt._wave_spec(hunt.wave).pool[0])
+			var early_marker := Combat.Spawn.new(Vector2(Combat.SPAWN_MARGIN, 90.0), reinforcement)
+			var late_marker := Combat.Spawn.new(Vector2(Combat.SPAWN_MARGIN, 150.0), reinforcement)
+			early_marker.left = 0.44
+			late_marker.left = 0.02
+			hunt.spawns.append_array([early_marker, late_marker])
+			hunt._spawn_in = 0.48
+			hunt._start_recovery(boss)
+			var random_state := hunt.rng.state
+			var context := "boss reinforcements %d/%d" % [region, difficulty]
+			for _tick in range(36):
+				hunt.step(frame, Vector2.ZERO)
+			check(boss.vulnerable and hunt.enemies.size() == 1 and hunt.spawns.size() == 2,
+				context + ": keeps late and early markers without bringing in reinforcements")
+			check(is_equal_approx(hunt._spawn_in, 0.48) and hunt.rng.state == random_state,
+				context + ": freezes the next wave of reinforcements")
+			check(is_equal_approx(early_marker.left, 0.44) and is_equal_approx(late_marker.left, Combat.SPAWN_WARNING_TIME * 0.5),
+				context + ": retains unread warning time and restores a readable late warning")
+			for _tick in range(180):
+				if not boss.vulnerable:
+					break
+				hunt.step(frame, Vector2.ZERO)
+			check(not boss.vulnerable, context + ": boss exits the counterattack window normally")
+			for _tick in range(12):
+				hunt.step(frame, Vector2.ZERO)
+			check(hunt.enemies.size() == 1 and hunt.spawns.size() == 2,
+				context + ": gives time to react after the boss recovers")
+			for _tick in range(8):
+				hunt.step(frame, Vector2.ZERO)
+			check(hunt.enemies.size() == 2 and hunt.spawns.size() == 1 and hunt.spawns[0] == early_marker,
+				context + ": admits the first marked beast in warning order")
+			for _tick in range(10):
+				hunt.step(frame, Vector2.ZERO)
+			check(hunt.enemies.size() == 3 and hunt.spawns.size() == 1,
+				context + ": resumes normal arrivals and schedules the next marker within the cap")
 
 
 func spawn_edge(at: Vector2, bounds: Vector2) -> int:
