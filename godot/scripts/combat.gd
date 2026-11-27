@@ -9,6 +9,8 @@ signal melee_swing(at: Vector2, angle: float, radius: float, arc: float, kind: S
 signal hunter_attacked(family: StringName, direction: Vector2, slot: int)
 signal material_collected(at: Vector2, amount: int)
 signal zone_cast(zone: Zone, direction: Vector2)
+signal hunter_recoiled(direction: Vector2)
+signal beast_pushed(at: Vector2, motion: Vector2, kind: int)
 
 enum Phase { TITLE, PLAY, PAUSE, COLLECT, CAMP, WON, LOST }
 enum EnemyKind { BOAR, RAPTOR, HORNBACK, MOUSE, ELITE_BOAR, ELITE_HORNBACK, BOSS }
@@ -29,6 +31,10 @@ const HEAL_PRICE := 3
 const HEAL_AMOUNT := 15
 const EDGE := 25.0
 const HUNTER_CONTACT_RADIUS := 12.0
+const BEAST_RECOIL_TIME := 0.12
+const BEAST_STATUS_TIME := 0.64
+const BEAST_RECOIL_LIMIT := 9.0
+const PROJECTILE_TRACE_LIMIT := 20.0
 const HUNTER_STAGGER_TIME := 0.14
 const HUNTER_STAGGER_SLOW := 0.45
 const ROAMING_TURN_WINDOW := 1.25
@@ -122,6 +128,10 @@ class Enemy:
 	var slowed := 0.0
 	var visual_step := 0.0
 	var visual_gait := 0.0
+	var visual_hit_direction := Vector2.ZERO
+	var visual_status_left := 0.0
+	var visual_push := Vector2.ZERO
+	var visual_push_left := 0.0
 	var deep_slowed := 0.0
 	var staggered := 0.0
 	var burn_damage := 0
@@ -225,6 +235,8 @@ class Projectile:
 	var burn := 0
 	var deep_slow_duration := 0.0
 	var weapon_slot := -1
+	var visual_family: StringName = &"sling"
+	var visual_distance := 0.0
 
 	func _init(at: Vector2, direction: Vector2, power: int, hits: int, reach: float, size: float, speed: float = 695.0) -> void:
 		position = at
@@ -1796,6 +1808,7 @@ func _fire(delta: float) -> void:
 					missile.burn = int(spec.get("burn", 0))
 					missile.deep_slow_duration = _gear.amount("deep_slow", family)
 					missile.weapon_slot = slot
+					missile.visual_family = StringName(family)
 					projectiles.append(missile)
 				hunter_attacked.emit(StringName(family), direction, slot)
 			"zone":
@@ -1919,7 +1932,7 @@ func _melee(strike: MeleeStrike, origin: Vector2) -> bool:
 			if perk == "cleave_guard":
 				_record_cleave_guard()
 		if strike.push > 0.0 and enemy.tier != "boss" and not enemy.lane_is_locked():
-			enemy.position = _move_around_roots(enemy.position, origin.direction_to(enemy.position) * strike.push, enemy.radius)
+			_push_beast(enemy, origin.direction_to(enemy.position) * strike.push)
 	if mode == "pierce" and hits.size() > 1 and hits.size() == 1 + strike.pierce:
 		var last := hits.back() as Enemy
 		if last.hp > 0 and last.tier != "boss":
@@ -1973,7 +1986,17 @@ func _repel_herd_perimeter(herd: Array[Enemy], push: float) -> void:
 	for enemy in herd:
 		if enemy.hp > 0 and not enemy.lane_is_locked() and enemy.position in perimeter:
 			var motion := center.direction_to(enemy.position) * push
-			enemy.position = _move_around_roots(enemy.position, motion, enemy.radius)
+			_push_beast(enemy, motion)
+
+
+func _push_beast(enemy: Enemy, motion: Vector2) -> void:
+	var start := enemy.position
+	enemy.position = _move_around_roots(start, motion, enemy.radius)
+	var moved := enemy.position - start
+	if moved.length_squared() > 0.01:
+		enemy.visual_push = moved.limit_length(BEAST_RECOIL_LIMIT)
+		enemy.visual_push_left = BEAST_RECOIL_TIME
+		beast_pushed.emit(enemy.position, moved, enemy.kind)
 
 
 func _update_projectiles(delta: float) -> void:
@@ -1987,6 +2010,8 @@ func _update_projectiles(delta: float) -> void:
 				continue
 			projectile.velocity = from.direction_to(player.position) * projectile.velocity.length()
 		projectile.position += projectile.velocity * minf(delta, projectile.left)
+		if projectile.visual_distance < PROJECTILE_TRACE_LIMIT:
+			projectile.visual_distance = minf(PROJECTILE_TRACE_LIMIT, projectile.visual_distance + projectile.position.distance_to(from))
 		projectile.left -= delta
 		if _blocking_root(from, projectile.position).has_area():
 			_expire_projectile(index)
@@ -2024,6 +2049,7 @@ func _expire_projectile(index: int) -> void:
 		projectiles.remove_at(index)
 		return
 	projectile.homebound = true
+	projectile.visual_distance = 0.0
 	projectile.left = 0.95
 	projectile.targets.clear()
 	projectile.passes = projectile.total_passes
@@ -2090,6 +2116,9 @@ func _hit_enemy(enemy: Enemy, power: int, origin: Vector2, breaks_armor: bool = 
 		damage = roundi(damage * 0.48)
 	enemy.hp = maxi(0, enemy.hp - maxi(1, damage))
 	enemy.hit = 0.085
+	enemy.visual_hit_direction = origin.direction_to(enemy.position)
+	if enemy.hp > 0 and enemy.tier != "boss" and (enemy.tier == "elite" or enemy.max_hp >= 90):
+		enemy.visual_status_left = BEAST_STATUS_TIME
 	if direct and not breaks_armor and damage >= SHELL_TRIGGER_DAMAGE and enemy.hp > 0 and enemy.shell_duration > 0.0 and enemy.shell_rearm <= 0.0:
 		enemy.shell_guard = enemy.shell_duration
 		enemy.shell_rearm = enemy.shell_duration + SHELL_OPEN_TIME
@@ -2138,6 +2167,10 @@ func _update_enemies(delta: float) -> void:
 	player.invincible = maxf(0.0, player.invincible - delta)
 	for enemy in enemies:
 		enemy.hit = maxf(0.0, enemy.hit - delta)
+		if enemy.visual_status_left > 0.0:
+			enemy.visual_status_left = maxf(0.0, enemy.visual_status_left - delta)
+		if enemy.visual_push_left > 0.0:
+			enemy.visual_push_left = maxf(0.0, enemy.visual_push_left - delta)
 		enemy.slowed = maxf(0.0, enemy.slowed - delta)
 		enemy.deep_slowed = maxf(0.0, enemy.deep_slowed - delta)
 		enemy.staggered = maxf(0.0, enemy.staggered - delta)
@@ -2772,7 +2805,10 @@ func _injure(damage: int, direction: Vector2, kind: int, contact: bool = true) -
 	damage_taken[kind] = damage_taken.get(kind, 0) + lost
 	player.invincible = 0.72
 	player.stagger_left = HUNTER_STAGGER_TIME * maxf(0.0, 1.0 - _gear.amount("flinch_time"))
-	player.position = _move_around_roots(player.position, direction * 22.0, HUNTER_CONTACT_RADIUS)
+	var before := player.position
+	player.position = _move_around_roots(before, direction * 22.0, HUNTER_CONTACT_RADIUS)
+	var moved := player.position - before
+	hunter_recoiled.emit(moved.normalized() if not moved.is_zero_approx() else direction.normalized())
 	impact.emit(player.position, -1, true)
 	cue_played.emit(&"damage")
 	if player.hp == 0:

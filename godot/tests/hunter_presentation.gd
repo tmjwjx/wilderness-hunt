@@ -44,6 +44,7 @@ func _verify() -> void:
 	_verify_pickup_and_beast_motion()
 	_verify_combat_actions()
 	_verify_follow_ups()
+	_verify_battle_feedback()
 	var args := OS.get_cmdline_user_args()
 	if _failures == 0 and args.size() == 2 and args[0] == "--capture":
 		await _capture(args[1])
@@ -227,6 +228,113 @@ func _verify_follow_ups() -> void:
 	game._fire(0.2)
 	game._update_pending_strikes(0.7)
 	_check(hammer_events == [&"hammer"], "A ground aftershock does not animate a second hammer swing.")
+	arena.free()
+
+
+func _verify_battle_feedback() -> void:
+	_verify_steps_and_recoil()
+	_verify_projectile_feedback()
+	_verify_beast_feedback_and_budget()
+	for kind in ["sweep", "pierce", "strip", "slam", "aftershock"]:
+		var trace := Arena.swing_trace(kind, 240.0, 2.2, 0.7)
+		var length := 0.0
+		for index in range(1, trace.size()):
+			length += trace[index - 1].distance_to(trace[index])
+		_check(trace.size() >= 2 and length <= 36.0, "Each melee effect uses a short trace, including " + kind + ".")
+		_check(trace != Arena.swing_trace(kind, 240.0, 2.2, 0.2), "The short " + kind + " trace animates over the resolved strike.")
+
+
+func _verify_steps_and_recoil() -> void:
+	var arena := _new_arena("sling")
+	var game := arena.game
+	var planted := {}
+	for _frame in range(42):
+		game.step(STEP, Vector2.RIGHT)
+		arena.tick(STEP)
+		var foot := arena._hunter_pose.landing_foot
+		if foot >= 0:
+			planted[foot] = true
+	_check(planted.has(0) and planted.has(1) and not arena._sparks.is_empty(), "Real motion alternates planted feet and emits local dust.")
+	arena.set_screen_shake(false)
+	var start := game.player.position
+	game._injure(7, Vector2.DOWN, -1)
+	var moved := game.player.position - start
+	var torso := arena._hunter_torso_transform(game.player.position, arena._hunter_pose, 1.0, 0.0, 1.0)
+	_check(moved.is_equal_approx(Vector2.DOWN * 22.0) and arena._hunter_pose.hurt_direction == Vector2.DOWN
+		and torso.origin.y > game.player.position.y and is_zero_approx(arena._shake_left),
+		"Damage keeps the simulation displacement and leans in the actual direction independently of settings.")
+	game.player.invincible = 0.0
+	game.player.position.x = Combat.EDGE
+	game._injure(4, Vector2.LEFT, -1)
+	_check(is_equal_approx(game.player.position.x, Combat.EDGE) and arena._hunter_pose.hurt_direction == Vector2.LEFT,
+		"A wall blocks physical recoil but preserves the incoming cue direction.")
+	arena.free()
+
+
+func _verify_projectile_feedback() -> void:
+	var arena := _new_arena("dart_return")
+	var game := arena.game
+	game._spawn_enemy(game.player.position + Vector2.RIGHT * 230.0, Combat.EnemyKind.HORNBACK)
+	game._fire(0.2)
+	_check(game.projectiles.size() == 1, "The dart fixture fires a real projectile.")
+	if game.projectiles.is_empty():
+		arena.free()
+		return
+	var dart := game.projectiles[0]
+	_check(dart.visual_family == &"dart" and is_zero_approx(Arena.projectile_trace_length(dart)),
+		"A new dart carries its correct material and starts with no trail.")
+	game._update_projectiles(0.004)
+	_check(Arena.projectile_trace_length(dart) > 0.0 and Arena.projectile_trace_length(dart) < 5.0,
+		"Short flight cannot paint a long trail behind the launch point.")
+	game._update_projectiles(0.035)
+	_check(is_equal_approx(Arena.projectile_trace_length(dart), 19.0), "The trace caps well below projectile reach.")
+	game._expire_projectile(0)
+	_check(dart.homebound and is_zero_approx(Arena.projectile_trace_length(dart)),
+		"Returning darts restart the trace when they change direction.")
+	arena.free()
+
+
+func _verify_beast_feedback_and_budget() -> void:
+	var arena := _new_arena("hammer")
+	var game := arena.game
+	var point := game.player.position + Vector2(50, 0)
+	game._spawn_enemy(point, Combat.EnemyKind.ELITE_HORNBACK)
+	var armored := game.enemies[0]
+	game._fire(0.2)
+	_check(armored.position.x > point.x and armored.visual_push.x > 0.0
+		and armored.visual_push.length() <= Combat.BEAST_RECOIL_LIMIT + 0.001 and armored.visual_push_left > 0.0
+		and armored.visual_hit_direction == Vector2.RIGHT and Arena.beast_status(armored) == &"health",
+		"A real hammer impact and push provide capped, directional feedback and a brief health mark.")
+	armored.staggered = 0.2
+	_check(Arena.beast_status(armored) == &"stagger", "Stagger takes priority over recent health.")
+	armored.attack = Combat.Attack.WINDUP
+	_check(Arena.beast_status(armored) == &"", "An active tell takes precedence over small status marks.")
+	armored.attack = Combat.Attack.SEEK
+	armored.attack_time = 10.0
+	armored.staggered = 0.0
+	armored.slowed = 2.0
+	for _frame in range(45):
+		game._update_enemies(STEP)
+	_check(Arena.beast_status(armored) == &"slow" and is_zero_approx(armored.visual_push_left),
+		"Only the slow marker remains after push and health feedback expire.")
+	game._spawn_enemy(game.player.position + Vector2(0, -180), Combat.EnemyKind.BOAR)
+	var small := game.enemies.back() as Combat.Enemy
+	game._hit_enemy(small, 2, game.player.position)
+	_check(Arena.beast_status(small) == &"", "A small beast has no health bar on ordinary impact.")
+	game._spawn_enemy(game.player.position + Vector2(0, 185), Combat.EnemyKind.BOSS)
+	var boss := game.enemies.back() as Combat.Enemy
+	game._hit_enemy(boss, 6, game.player.position)
+	_check(Arena.beast_status(boss) == &"", "Boss health remains solely in the main HUD.")
+
+	for index in range(120):
+		arena._on_impact(point, Combat.EnemyKind.BOAR, index % 2 != 0)
+		arena._on_material_collected(point, 1)
+		arena._on_swing(point, 0.1 * index, 100.0, 2.2, "sweep")
+	_check(arena._sparks.size() == Arena.MAX_SPARKS and arena._pickup_flights.size() == Arena.MAX_PICKUP_FLIGHTS
+		and arena._swings.size() == Arena.MAX_SWINGS, "Jammed events remain in fixed visual budgets.")
+	game.return_to_title()
+	_check(arena._sparks.is_empty() and arena._swings.is_empty() and arena._pickup_flights.is_empty(),
+		"Leaving the arena retires transient effects.")
 	arena.free()
 
 

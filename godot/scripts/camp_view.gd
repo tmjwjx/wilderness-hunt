@@ -3,11 +3,12 @@ extends ColorRect
 const Combat = preload("res://scripts/combat.gd")
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
-const INK := Color("342319")
-const MUTED := Color("76583a")
-const PAPER := Color("f1deb8")
-const EDGE := Color("9c714e")
-const LIGHT := Color("fff0cf")
+const MUTED := Color("d7bda1")
+const SURFACE := Color("2b211b")
+const OFFER := Color("382a21")
+const EDGE := Color("755846")
+const LIGHT := Color("f4e4cc")
+const COPPER := Color("df9c59")
 
 signal exit_requested
 
@@ -43,7 +44,7 @@ var _sale_focus: Control
 
 
 func _ready() -> void:
-	color = Color("291a13f7")
+	color = Color("211814")
 	var margins := MarginContainer.new()
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
@@ -57,17 +58,17 @@ func _ready() -> void:
 	layout.add_child(header)
 	var titles := Ui.column(header, 2)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_heading = Ui.label(titles, "旱谷营地", 40, LIGHT)
-	_summary = Ui.label(titles, "", 17, Color("e7bc85"))
+	_heading = _label_with_icon(titles, "旱谷营地", &"camp", 38, LIGHT, 32)
+	_summary = Ui.label(titles, "", 17, COPPER)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_boss_briefing = Ui.label(titles, "", 17, LIGHT)
 	_boss_briefing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_boss_briefing.hide()
-	var wallet := Ui.panel(Color("6e462d"), Color("c59160"), 12)
+	var wallet := _panel(Color("423022"), COPPER, 12)
 	header.add_child(wallet)
 	var wallet_rows := Ui.column(wallet, 2)
-	_materials = Ui.label(wallet_rows, "", 21, LIGHT)
-	_materials.custom_minimum_size.x = 132.0
+	_materials = _label_with_icon(wallet_rows, "", &"material", 21, LIGHT)
+	_materials.custom_minimum_size.x = 105.0
 	_materials.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pickup_materials = Ui.label(wallet_rows, "", 13, LIGHT)
 	_camp_supply = Ui.label(wallet_rows, "", 13, LIGHT)
@@ -85,19 +86,20 @@ func _ready() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(body)
 
-	var inventory_card := Ui.panel(PAPER, EDGE)
-	inventory_card.custom_minimum_size.x = 368.0
+	var inventory_card := _panel(SURFACE, EDGE)
+	inventory_card.custom_minimum_size.x = 386.0
 	body.add_child(inventory_card)
 	var inventory_layout := Ui.column(inventory_card, 10)
 	var gear_header := HBoxContainer.new()
 	inventory_layout.add_child(gear_header)
-	var gear_title := Ui.label(gear_header, "随身装备", 24)
+	var gear_title := Ui.label(gear_header, "随身装备", 24, LIGHT)
 	gear_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gear_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_abilities_button = Ui.button(gear_header, "本局能力", _show_abilities)
 	_abilities_button.custom_minimum_size.y = 32.0
+	Ui.set_button_icon(_abilities_button, &"info")
 	_gear = Ui.column(inventory_layout, 5)
-	Ui.label(inventory_layout, "营地物品", 19)
+	_label_with_icon(inventory_layout, "营地物品", &"material", 18, LIGHT)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -106,7 +108,7 @@ func _ready() -> void:
 	_inventory = Ui.column(scroll, 5)
 	_inventory.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var shop_card := Ui.panel(PAPER, EDGE)
+	var shop_card := _panel(SURFACE, EDGE)
 	shop_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(shop_card)
 	var stock_scroll := ScrollContainer.new()
@@ -128,6 +130,39 @@ func _ready() -> void:
 	_sell_dialog.canceled.connect(_cancel_sell)
 	_sell_dialog.window_input.connect(_sale_input)
 	add_child(_sell_dialog)
+	Ui.set_button_icon(_sell_dialog.get_ok_button(), &"check")
+	Ui.set_button_icon(_sell_dialog.get_cancel_button(), &"back")
+
+
+func _panel(fill: Color, line: Color, padding: float = 16.0) -> PanelContainer:
+	var result := Ui.panel(fill, line, padding)
+	var style := result.get_theme_stylebox(&"panel") as StyleBoxFlat
+	style.set_border_width_all(0)
+	style.border_width_top = 1
+	style.set_corner_radius_all(3)
+	return result
+
+
+func _label_with_icon(parent: Node, caption: String, id: StringName, font_size: int, ink: Color, dimension := 19) -> Label:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 7)
+	parent.add_child(row)
+	var symbol := TextureRect.new()
+	symbol.texture = Ui.icon(id)
+	symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	symbol.custom_minimum_size = Vector2(dimension, dimension)
+	symbol.self_modulate = COPPER
+	symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(symbol)
+	var label := Ui.label(row, caption, font_size, ink)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return label
+
+
+static func _weapon_icon(id: String) -> StringName:
+	return &"weapon" if id.is_empty() else StringName(Catalog.WEAPONS[id].get("family", id))
 
 
 func present(model: Combat) -> void:
@@ -206,6 +241,7 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	elif missing_hp == 0:
 		recovery_text = "生命已满"
 	var recovery := Ui.button(_footer, recovery_text, _heal)
+	Ui.set_button_icon(recovery, &"health")
 	recovery.disabled = (
 		not game.route_options.is_empty() or _replacement >= 0 or not game.heal_available
 		or game.materials < Combat.HEAL_PRICE or game.player.hp >= game.player.max_hp
@@ -215,12 +251,15 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "") -> void
 	_footer.add_child(stretch)
 	var save_button: Button
 	if _replacement >= 0:
-		Ui.button(_footer, "取消换装", _cancel_replacement)
+		var cancel := Ui.button(_footer, "取消换装", _cancel_replacement)
+		Ui.set_button_icon(cancel, &"back")
 	else:
 		save_button = Ui.button(_footer, "保存并返回", func(): exit_requested.emit())
+		Ui.set_button_icon(save_button, &"save")
 	var continue_button := Ui.button(_footer, "继续狩猎", func(): game.continue_hunt(), true)
 	continue_button.disabled = not game.route_options.is_empty() or _replacement >= 0
 	continue_button.custom_minimum_size.x = 138.0
+	Ui.set_button_icon(continue_button, &"play")
 	var entry := first_available if first_available != null else save_button
 	_abilities_button.disabled = _replacement >= 0
 	_abilities_button.focus_mode = Control.FOCUS_NONE if _abilities_button.disabled else Control.FOCUS_ALL
@@ -248,7 +287,7 @@ func _refresh_inventory() -> void:
 	_slots.clear()
 	_upgrade_buttons.clear()
 	_resource_sell_buttons.clear()
-	Ui.label(_gear, tr("生命 %d / %d") % [game.player.hp, game.player.max_hp], 17, MUTED)
+	_label_with_icon(_gear, tr("生命 %d / %d") % [game.player.hp, game.player.max_hp], &"health", 16, MUTED)
 	for index in range(game.weapons.size()):
 		var weapon := game.weapons[index]
 		var name_text := tr(String(Catalog.WEAPONS[weapon]["name"])) if not weapon.is_empty() else tr("空槽")
@@ -259,9 +298,10 @@ func _refresh_inventory() -> void:
 		if _replacement >= 0:
 			var button := Ui.button(_gear, caption, _replace.bind(index))
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			Ui.set_button_icon(button, _weapon_icon(weapon))
 			_slots.append(button)
 		elif weapon.is_empty() or not game.route_options.is_empty():
-			Ui.label(_gear, caption, 16)
+			_label_with_icon(_gear, caption, _weapon_icon(weapon), 16, LIGHT)
 		else:
 			_weapon_management_row(index, caption)
 
@@ -277,16 +317,17 @@ func _refresh_inventory() -> void:
 		var caption := "%s  %d/%d" % [name_text, count, limit] if limit > 0 else "%s × %d" % [name_text, count]
 		var refund := game.resource_sell_value(id) if _replacement < 0 else -1
 		if refund < 0:
-			Ui.label(_inventory, caption, 15)
+			Ui.label(_inventory, caption, 15, LIGHT)
 			continue
 		var row := HBoxContainer.new()
 		_inventory.add_child(row)
-		var title := Ui.label(row, caption, 15)
+		var title := Ui.label(row, caption, 15, LIGHT)
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		var sell_button := Ui.button(row, tr("出售 +%d") % refund, _request_resource_sale.bind(id))
 		sell_button.custom_minimum_size.y = 32.0
+		Ui.set_button_icon(sell_button, &"material")
 		_resource_sell_buttons[id] = sell_button
 
 
@@ -299,25 +340,26 @@ func _item_counts() -> Dictionary[String, int]:
 
 func _build_abilities_overlay() -> void:
 	_abilities_overlay = ColorRect.new()
-	_abilities_overlay.color = Color("21140ccb")
+	_abilities_overlay.color = Color("130f0de9")
 	_abilities_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_abilities_overlay)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_abilities_overlay.add_child(center)
-	var card := Ui.panel(PAPER, EDGE, 22)
+	var card := _panel(SURFACE, COPPER, 22)
 	center.add_child(card)
 	var body := Ui.column(card, 12)
-	Ui.label(body, "本局能力", 24)
+	_label_with_icon(body, "本局能力", &"info", 24, LIGHT, 24)
 	_abilities_text = RichTextLabel.new()
 	_abilities_text.custom_minimum_size = Vector2(530, 320)
 	_abilities_text.add_theme_font_size_override(&"normal_font_size", 17)
-	_abilities_text.add_theme_color_override(&"default_color", INK)
+	_abilities_text.add_theme_color_override(&"default_color", LIGHT)
 	body.add_child(_abilities_text)
 	_abilities_close = Ui.button(body, "关闭", _close_abilities, true)
 	_abilities_close.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_abilities_close.custom_minimum_size.x = 112.0
+	Ui.set_button_icon(_abilities_close, &"close")
 	_abilities_close.gui_input.connect(_abilities_input)
 	_abilities_overlay.hide()
 
@@ -401,23 +443,27 @@ func _weapon_management_row(slot: int, caption: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 4)
 	_gear.add_child(row)
-	var title := Ui.label(row, caption, 14)
+	var title := _label_with_icon(row, caption, _weapon_icon(game.weapons[slot]), 14, LIGHT, 16)
+	title.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var upgrade_cost := game.upgrade_price(slot)
 	var upgrade_text := tr("强化 %d") % upgrade_cost if upgrade_cost >= 0 else "满级"
 	var upgrade := Ui.button(row, upgrade_text, _upgrade_weapon.bind(slot))
 	upgrade.disabled = upgrade_cost < 0 or game.materials < upgrade_cost
 	upgrade.custom_minimum_size.y = 32.0
+	Ui.set_button_icon(upgrade, &"upgrade")
 	_upgrade_buttons[slot] = upgrade
 	var sell_value := game.sell_value(slot)
 	var sell_text := tr("出售 +%d") % sell_value if sell_value >= 0 else "保留"
 	var sell := Ui.button(row, sell_text, _request_sell.bind(slot))
 	sell.disabled = sell_value < 0
 	sell.custom_minimum_size.y = 32.0
+	Ui.set_button_icon(sell, &"material")
 
 
 func _show_routes() -> Button:
-	Ui.label(_stock, "沿兽迹选择路线", 24)
+	_label_with_icon(_stock, "沿兽迹选择路线", &"route", 23, LIGHT, 24)
 	Ui.label(_stock, "决定后两波的敌群和当前营地供货。", 15, MUTED)
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override(&"separation", 10)
@@ -425,11 +471,11 @@ func _show_routes() -> Button:
 	var first: Button
 	for index in range(game.route_options.size()):
 		var route: Dictionary = game.route_options[index]
-		var card := Ui.panel(Color("fff0d0"), EDGE, 10)
+		var card := _panel(OFFER, EDGE, 10)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cards.add_child(card)
 		var group := Ui.column(card, 4)
-		Ui.label(group, tr(String(route["name"])), 21)
+		_label_with_icon(group, tr(String(route["name"])), &"route", 20, LIGHT)
 		var briefing := tr(String(route["detail"]))
 		var approach := String(route.get("approach", ""))
 		if not approach.is_empty():
@@ -441,9 +487,10 @@ func _show_routes() -> Button:
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var cache: Dictionary = route.get("field_cache", {})
 		if not cache.is_empty():
-			var cache_note := Ui.label(group, _field_cache_text(cache, true), 15)
+			var cache_note := Ui.label(group, _field_cache_text(cache, true), 15, COPPER)
 			cache_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var button := Ui.button(group, "选择这条路线", _choose_route.bind(index))
+		Ui.set_button_icon(button, &"check")
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		if first == null:
 			first = button
@@ -470,11 +517,12 @@ func _field_cache_text(cache: Dictionary, each_wave := false) -> String:
 func _show_shop() -> Button:
 	var actions := HBoxContainer.new()
 	_stock.add_child(actions)
-	var title := Ui.label(actions, "营地商店", 24)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := _label_with_icon(actions, "营地商店", &"camp", 23, LIGHT, 23)
+	title.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var refresh_cost := game.refresh_price()
 	var refresh_text := tr("刷新 · %d 材料") % refresh_cost if refresh_cost >= 0 else "刷新已用"
 	var refresh := Ui.button(actions, refresh_text, _refresh_shop)
+	Ui.set_button_icon(refresh, &"reroll")
 	refresh.disabled = _replacement >= 0 or refresh_cost < 0 or game.materials < refresh_cost
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -488,16 +536,18 @@ func _show_shop() -> Button:
 		var is_weapon: bool = offer["kind"] == "weapon"
 		var id := String(offer["id"])
 		var data: Dictionary = Catalog.WEAPONS[id] if is_weapon else Catalog.item_data(id)
-		var card := Ui.panel(Color("fff0d0"), EDGE, 10)
+		var card := _panel(OFFER, EDGE, 10)
 		card.custom_minimum_size = Vector2(0, 152)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(card)
 		var group := Ui.column(card, 4)
-		Ui.label(group, tr(String(data["name"])), 20)
+		var consumable := not is_weapon and Combat.is_consumable_item(id)
+		var icon := _weapon_icon(id) if is_weapon else (&"health" if consumable else &"material")
+		var item_title := _label_with_icon(group, tr(String(data["name"])), icon, 19, LIGHT)
+		item_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var detail := Ui.label(group, tr(String(data["description"])), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var consumable := not is_weapon and Combat.is_consumable_item(id)
 		if is_weapon:
 			var stats := tr("基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d") % [
 				data["damage"], data["interval"], data["range"],
@@ -523,6 +573,7 @@ func _show_shop() -> Button:
 			if quote >= 0 and quote < int(offer["price"]):
 				caption = tr("需 %d · 实付 %d") % [int(offer["price"]), quote]
 		var button := Ui.button(group, caption, _buy.bind(index))
+		Ui.set_button_icon(button, &"check" if offer["purchased"] else &"material")
 		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < int(offer["price"])
 		if index >= grid.columns:
 			var above := buy_buttons[index - grid.columns]

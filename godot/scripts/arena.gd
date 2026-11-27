@@ -8,7 +8,18 @@ const HEIGHT := 620.0
 const OUTLINE := Color("38251c")
 const SHADOW := Color("794f3583")
 const BONE := Color("fce5b2")
-const SWING_LIFETIME := 0.24
+const SWING_LIFETIME := 0.14
+const MAX_SPARKS := 72
+const MAX_SWINGS := 8
+const MAX_PICKUP_FLIGHTS := 12
+const MAX_PROJECTILE_TRACES := 24
+const MAX_BEAST_STATUS := 10
+const PEBBLE_CORE_FRAME := Vector2(16, 15)
+const FOOT_DUST := Color("b39a745e")
+const WATER_STEP := Color("a5c2ae75")
+const BONE_TRAIL := Color("f1d7a975")
+const STONE_TRAIL := Color("d2ad7970")
+const EMBER_TRAIL := Color("e18f536e")
 const SHAKE_LIFETIME := 0.16
 const THORN_BURST_TIME := 0.22
 const THORN_FLIGHT_MARGIN := 11.0
@@ -81,6 +92,7 @@ var _sprite := Transform2D.IDENTITY
 var _screen_shake := true
 var _shake_left := 0.0
 var _shake_offset := Vector2.ZERO
+var _shake_direction := Vector2.RIGHT
 var _atlas: Texture2D
 var _hunter_pose := HunterPose.new()
 var _pickup_flights: Array[PickupFlight] = []
@@ -93,6 +105,8 @@ func attach(round: Combat) -> void:
 	game = round
 	load_sprite_atlas()
 	game.impact.connect(_on_impact)
+	game.hunter_recoiled.connect(_hunter_pose.hurt)
+	game.beast_pushed.connect(_on_beast_pushed)
 	game.melee_swing.connect(_on_swing)
 	game.hunter_attacked.connect(_on_weapon_fired)
 	game.material_collected.connect(_on_material_collected)
@@ -129,6 +143,7 @@ func set_screen_shake(enabled: bool) -> void:
 func _reset_shake() -> void:
 	_shake_left = 0.0
 	_shake_offset = Vector2.ZERO
+	_shake_direction = Vector2.RIGHT
 
 
 func _on_phase_changed() -> void:
@@ -138,6 +153,9 @@ func _on_phase_changed() -> void:
 		_hunter_pose.reset()
 		_pickup_flights.clear()
 		_weapon_recoil.fill(0.0)
+	if game.phase in [Combat.Phase.TITLE, Combat.Phase.CAMP]:
+		_sparks.clear()
+		_swings.clear()
 	queue_redraw()
 
 
@@ -145,6 +163,8 @@ func tick(delta: float) -> void:
 	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT]:
 		return
 	_hunter_pose.tick(delta, game.player.visual_travel)
+	if _hunter_pose.landing_foot >= 0:
+		_on_hunter_landing()
 	_float_clock = fposmod(_float_clock + delta * 3.2, TAU)
 	for slot in range(_weapon_recoil.size()):
 		_weapon_recoil[slot] = maxf(0.0, _weapon_recoil[slot] - delta)
@@ -154,13 +174,14 @@ func tick(delta: float) -> void:
 		if flight.left <= 0.0:
 			_pickup_flights.remove_at(index)
 			var at := game.player.position + Vector2(0.0, -5.0)
-			_sparks.append(Spark.new(at, Vector2(-24, -46), 0.15, Color("ffd584")))
-			_sparks.append(Spark.new(at, Vector2(34, -37), 0.15, Color("fff0bb")))
+			_add_spark(at, Vector2(-24, -46), 0.15, Color("ffd584"))
+			_add_spark(at, Vector2(34, -37), 0.15, Color("fff0bb"))
 	if _shake_left > 0.0:
 		_shake_left = maxf(0.0, _shake_left - delta)
 		var remaining := _shake_left / SHAKE_LIFETIME
 		var phase := (1.0 - remaining) * TAU * 2.5
-		_shake_offset = Vector2(cos(phase) * 3.5, sin(phase) * 2.0) * remaining * remaining
+		var damping := remaining * remaining
+		_shake_offset = (cos(phase) * _shake_direction * 3.5 + sin(phase) * _shake_direction.orthogonal() * 1.6) * damping
 	for index in range(_sparks.size() - 1, -1, -1):
 		var spark := _sparks[index]
 		spark.left -= delta
@@ -182,20 +203,50 @@ func _sync_size() -> void:
 	queue_redraw()
 
 
+func _add_spark(at: Vector2, velocity: Vector2, duration: float, color: Color) -> void:
+	if _sparks.size() < MAX_SPARKS:
+		_sparks.append(Spark.new(at, velocity, duration, color))
+
+
+func _on_hunter_landing() -> void:
+	var side := -1.0 if _hunter_pose.landing_foot == 0 else 1.0
+	var at := game.player.position + Vector2(side * _hunter_pose.facing * 8.0, 20.0)
+	var travel := game.player.visual_travel.normalized()
+	var wet := game._terrain_contains(game.player.position, "mud")
+	var color := WATER_STEP if wet else FOOT_DUST
+	var across := Vector2.DOWN if absf(travel.x) > absf(travel.y) else Vector2.RIGHT
+	_add_spark(at - across * 3.0, -travel * 26.0 - across * 12.0, 0.16, color)
+	_add_spark(at + across * 3.0, -travel * 20.0 + across * 9.0, 0.13, color)
+
+
+func _on_beast_pushed(at: Vector2, motion: Vector2, kind: int) -> void:
+	var heading := motion.normalized()
+	var ink: Color = Catalog.enemy(kind).get("color", BONE)
+	ink.a = 0.45
+	var from := at - motion.limit_length(13.0)
+	_add_spark(from, -heading * 64.0 + heading.orthogonal() * 17.0, 0.16, ink)
+	_add_spark(from, -heading * 43.0 - heading.orthogonal() * 13.0, 0.12, FOOT_DUST)
+
+
 func _on_impact(at: Vector2, kind: int, burst: bool) -> void:
-	if kind == -1:
+	if kind == -1 and _hunter_pose.hurt_left <= 0.0:
 		_hunter_pose.hurt()
 	if _screen_shake and (kind == -1 or (burst and kind == int(game.region().boss))):
 		_shake_left = SHAKE_LIFETIME
+		_shake_direction = _hunter_pose.hurt_direction if kind == -1 else Vector2.RIGHT
 	var color := BONE
 	if kind >= 0 and burst:
 		color = Catalog.enemy(kind).get("color", BONE)
-	for i in range(12 if burst else 4):
-		var impulse := Vector2.from_angle(_rng.randf_range(0.0, TAU)) * _rng.randf_range(42.0, 148.0)
-		_sparks.append(Spark.new(at, impulse, _rng.randf_range(0.17, 0.36), color))
+	var count := 6 if kind == -1 else (8 if burst else 3)
+	for index in range(mini(count, MAX_SPARKS - _sparks.size())):
+		var angle := _rng.randf_range(-0.96, 0.96) + _hunter_pose.hurt_direction.angle() if kind == -1 else _rng.randf_range(0.0, TAU)
+		var impulse := Vector2.from_angle(angle) * _rng.randf_range(36.0, 134.0)
+		_add_spark(at, impulse, _rng.randf_range(0.13, 0.25), color)
 
 
 func _on_swing(at: Vector2, angle: float, radius: float, arc: float, kind: String) -> void:
+	if _swings.size() >= MAX_SWINGS:
+		_swings.remove_at(0)
 	_swings.append(Swing.new(at, angle, radius, arc, kind))
 
 
@@ -209,6 +260,8 @@ func _on_weapon_fired(family: StringName, direction: Vector2, slot: int) -> void
 
 func _on_material_collected(at: Vector2, amount: int) -> void:
 	var duration := lerpf(0.19, 0.28, clampf(at.distance_to(game.player.position) / 100.0, 0.0, 1.0))
+	if _pickup_flights.size() >= MAX_PICKUP_FLIGHTS:
+		_pickup_flights.remove_at(0)
 	_pickup_flights.append(PickupFlight.new(at / game.size, amount, duration))
 
 
@@ -235,6 +288,7 @@ func _draw() -> void:
 		elif (enemy.attack_bite or enemy.lane_attack == "mud_lunge") and enemy.attack == Combat.Attack.STRIKE:
 			_draw_water_lane(enemy)
 	var dusted := game.hunter_in_dust()
+	var status_marks := 0
 	for enemy in game.enemies:
 		var facing := cos(enemy.angle)
 		var tint := dust_beast_tint(enemy.position.distance_to(game.player.position), enemy.tier == "boss") if dusted else Color.WHITE
@@ -249,12 +303,14 @@ func _draw() -> void:
 		if enemy.vulnerable:
 			_place(enemy.position)
 			draw_arc(Vector2.ZERO, enemy.radius + 11.0, 0.0, TAU, 44, Color("fff1b8"), 3.0, true)
-	for projectile in game.projectiles:
-		if _atlas == null:
-			_draw_pebble(projectile.position, projectile.velocity.angle())
-		else:
-			_place(projectile.position, 1.0, false, projectile.velocity.angle())
-			_draw_sprite(material_cell() + 1, PEBBLE_FRAME)
+		if status_marks < MAX_BEAST_STATUS and enemy.position.distance_squared_to(game.player.position) <= 330.0 * 330.0:
+			var mark := beast_status(enemy)
+			if not mark.is_empty():
+				_draw_beast_status(enemy, mark)
+				status_marks += 1
+	var trace_start := maxi(0, game.projectiles.size() - MAX_PROJECTILE_TRACES)
+	for index in range(game.projectiles.size()):
+		_draw_projectile(game.projectiles[index], index >= trace_start)
 	for swing in _swings:
 		_draw_swing(swing)
 
@@ -283,15 +339,80 @@ func _draw() -> void:
 		at.y -= sin(progress * PI) * 8.0
 		_draw_material(at, flight.amount, lerpf(1.08, 0.55, progress * progress))
 
-	_place(Vector2.ZERO)
+
 	for spark in _sparks:
 		var color := spark.color
-		color.a = spark.left / spark.life
+		color.a *= spark.left / spark.life
 		if _atlas == null:
-			draw_circle(spark.position, 2.3 * color.a, color, true, -1.0, true)
+			_place(spark.position)
+			draw_circle(Vector2.ZERO, 2.3 * sqrt(color.a), color, true, -1.0, true)
 		else:
-			_place(spark.position, color.a)
+			_place(spark.position, sqrt(color.a))
 			_draw_sprite(material_cell() + 2, SPARK_FRAME, color)
+
+
+static func projectile_trace_length(projectile: Combat.Projectile) -> float:
+	return minf(projectile.visual_distance, 19.0 if projectile.visual_family == &"dart" else 16.0)
+
+
+func _draw_projectile(projectile: Combat.Projectile, show_trace: bool) -> void:
+	var dart := projectile.visual_family == &"dart"
+	var ember := projectile.burn > 0
+	_place(projectile.position, 1.0, false, projectile.velocity.angle())
+	if show_trace:
+		var length := projectile_trace_length(projectile)
+		if length > 5.0:
+			var ink := BONE_TRAIL if dart else (EMBER_TRAIL if ember else STONE_TRAIL)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-length, 0), Vector2(-4, -1.6), Vector2(1, 0), Vector2(-4, 1.6),
+			]), ink)
+	if dart:
+		var shaft := Color("b89b73") if projectile.homebound else Color("f0d8a7")
+		draw_line(Vector2(-6, 0), Vector2(4, 0), shaft, 2.3, true)
+		draw_colored_polygon(PackedVector2Array([Vector2(2, -2.9), Vector2(8, 0), Vector2(2, 2.9)]), BONE)
+	elif _atlas != null:
+		var tint := Color("ffd08e") if ember else Color.WHITE
+		_draw_atlas_region(atlas_center(material_cell() + 1), PEBBLE_CORE_FRAME, tint)
+		if ember:
+			draw_line(Vector2(-1.8, -1.1), Vector2(2.2, -0.7), Color("f2b56a"), 1.8, true)
+	else:
+		var stone := Color("a16941") if ember else Color("776750")
+		_shape(PackedVector2Array([Vector2(-5, 0), Vector2(-2, -3), Vector2(3, -4), Vector2(5, 0), Vector2(1, 4)]), stone, 1.3)
+
+
+static func beast_status(enemy: Combat.Enemy) -> StringName:
+	if enemy.tier == "boss" or enemy.hp <= 0 or enemy.attack == Combat.Attack.WINDUP or enemy.attack == Combat.Attack.STRIKE:
+		return &""
+	if enemy.staggered > 0.0:
+		return &"stagger"
+	if enemy.visual_status_left > 0.0 and enemy.hp < enemy.max_hp:
+		return &"health"
+	if enemy.slowed > 0.0:
+		return &"slow"
+	return &""
+
+
+func _draw_beast_status(enemy: Combat.Enemy, mark: StringName) -> void:
+	_place(enemy.position)
+	match mark:
+		&"health":
+			var width := clampf(enemy.radius * 1.12, 19.0, 31.0)
+			var top := -enemy.radius - (19.0 if enemy.tier == "elite" else 10.0)
+			var fade := minf(enemy.visual_status_left * 5.0, 1.0)
+			var background := Color(0.23, 0.14, 0.10, 0.78 * fade)
+			var ink := Color(0.81, 0.59, 0.34, 0.92 * fade)
+			draw_rect(Rect2(-width * 0.5, top, width, 3.5), background)
+			draw_rect(Rect2(-width * 0.5 + 1.0, top + 1.0, (width - 2.0) * float(enemy.hp) / enemy.max_hp, 1.5), ink)
+		&"stagger":
+			var at := Vector2(0, -enemy.radius - 15.0)
+			draw_line(at + Vector2(-5, -3), at + Vector2(-2, 2), Color("f8dfab"), 1.6, true)
+			draw_line(at + Vector2(1, -5), at + Vector2(4, 0), Color("f8dfab"), 1.6, true)
+		&"slow":
+			var half_width := clampf(enemy.radius * 0.32, 3.5, 8.0)
+			var floor_y := enemy.radius * 0.78
+			var ink := Color("a5c3a9bd") if enemy.deep_slowed > 0.0 else Color("8dac9979")
+			draw_line(Vector2(-half_width, floor_y), Vector2(-1, floor_y + 2), ink, 1.6, true)
+			draw_line(Vector2(2, floor_y + 2), Vector2(half_width + 2, floor_y), ink, 1.6, true)
 
 
 func _draw_thorn_patch(zone: Combat.Zone) -> void:
@@ -512,13 +633,16 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 		return
 	var angle := enemy.attack_direction.angle()
 	_place(enemy.position, 1.0, false, angle)
-	var strength := lerpf(0.16, 0.43, enemy.attack_progress)
+	var strength := lerpf(0.14, 0.38, enemy.attack_progress)
+	var imminent := smoothstep(0.61, 1.0, enemy.attack_progress)
 	var fill := Color(0.77, 0.20, 0.10, strength)
-	var border := Color("a8321de8")
+	var border := Color("b13a23e8").lerp(Color("ffbf76"), imminent * 0.77)
 	if enemy.attack_is_ground:
 		_place(enemy.attack_target)
 		draw_circle(Vector2.ZERO, enemy.attack_range, fill, true, -1.0, true)
-		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 44, border, 3.0, true)
+		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 32, border, 2.8, true)
+		if enemy.tier != "normal" and imminent > 0.0:
+			draw_arc(Vector2.ZERO, enemy.attack_range * 0.91, -PI * 0.5, -PI * 0.5 + TAU * imminent, 18, Color("ffc48bad"), 1.6, true)
 		var mark := enemy.attack_range * 0.31
 		draw_line(Vector2(-mark, -mark), Vector2(mark, mark), border, 2.5, true)
 		draw_line(Vector2(-mark, mark), Vector2(mark, -mark), border, 2.5, true)
@@ -539,7 +663,9 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 		draw_colored_polygon(frames, fill)
 		frames.append(frames[0])
 		draw_polyline(frames, border, 2.5, true)
-		for x in range(26, floori(enemy.attack_range) - 17, 32):
+		var arrows := clampi(floori(enemy.attack_range / 38.0), 1, 5)
+		for index in range(arrows):
+			var x := enemy.attack_range * (index + 1.0) / (arrows + 1.0)
 			draw_polyline(PackedVector2Array([
 				Vector2(x - 5.0, -6.0), Vector2(x + 2.0, 0), Vector2(x - 5.0, 6.0)
 			]), border, 1.8, true)
@@ -551,7 +677,8 @@ func _draw_water_lane(enemy: Combat.Enemy) -> void:
 	_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
 	var strength := lerpf(0.18, 0.40, enemy.attack_progress) if enemy.attack == Combat.Attack.WINDUP else 0.24
 	var fill := Color(0.15, 0.47, 0.43, strength)
-	var border := Color("8bd8bde8")
+	var urgency := smoothstep(0.58, 1.0, enemy.attack_progress)
+	var border := Color("8bd8bde8").lerp(Color("d9eed0"), urgency * 0.76)
 	if is_zero_approx(length):
 		draw_circle(Vector2.ZERO, width, fill, true, -1.0, true)
 		draw_arc(Vector2.ZERO, width, 0.0, TAU, 24, border, 2.8, true)
@@ -560,7 +687,9 @@ func _draw_water_lane(enemy: Combat.Enemy) -> void:
 	draw_colored_polygon(outline, fill)
 	outline.append(outline[0])
 	draw_polyline(outline, border, 2.8, true)
-	for x in range(16, floori(length) + 1, 34):
+	var bubbles := clampi(ceili(length / 40.0), 1, 6)
+	for index in range(bubbles):
+		var x := length * (index + 1.0) / (bubbles + 1.0)
 		var y := sin(x * 0.13) * width * 0.42
 		var mark := 4.5 + fmod(x * 0.15, 6.0) + enemy.attack_progress * 4.0
 		draw_arc(Vector2(x, y), mark, 0.0, TAU, 12, Color("dcf4dbaa"), 1.6, true)
@@ -581,33 +710,50 @@ func _lane_outline(length: float, radius: float) -> PackedVector2Array:
 	return points
 
 
+static func swing_trace(kind: String, reach: float, arc: float, progress: float) -> PackedVector2Array:
+	if kind in ["slam", "aftershock"]:
+		var at := minf(reach, 58.0) * lerpf(0.36, 0.84, progress)
+		return PackedVector2Array([Vector2(at - 8.0, -2.5), Vector2(at - 2.0, 0.5), Vector2(at + 6.0, -4.0)])
+	if kind in ["strip", "pierce"]:
+		var tip := lerpf(minf(reach, 24.0), reach, minf(1.0, progress * 1.55))
+		return PackedVector2Array([Vector2(maxf(0, tip - 29.0), 0), Vector2(tip, 0)])
+	var edge := minf(reach * 0.69, 69.0)
+	var half_arc := minf(arc * 0.5, PI)
+	var middle := lerpf(-half_arc, half_arc, progress)
+	var span := minf(0.51, half_arc * 2.0)
+	var start := maxf(-half_arc, middle - span)
+	var points := PackedVector2Array()
+	for index in range(6):
+		points.append(Vector2.from_angle(lerpf(start, middle, index / 5.0)) * edge)
+	return points
+
+
 func _draw_swing(swing: Swing) -> void:
 	_place(swing.position, 1.0, false, swing.angle)
-	var alpha := swing.left / SWING_LIFETIME
-	var color := Color(1.0, 0.92, 0.64, alpha * 0.86)
-	if swing.kind == "pierce":
-		draw_line(Vector2(15, 0), Vector2(swing.radius, 0), color, 4.0, true)
-		draw_line(Vector2(swing.radius - 15.0, -6.0), Vector2(swing.radius, 0), color, 3.0, true)
-		draw_line(Vector2(swing.radius - 15.0, 6.0), Vector2(swing.radius, 0), color, 3.0, true)
-	elif swing.kind == "slam":
-		draw_arc(Vector2.ZERO, swing.radius, 0.0, TAU, 32, color, 4.0, true)
-		draw_arc(Vector2.ZERO, swing.radius * 0.78, 0.0, TAU, 28, Color(1.0, 0.82, 0.46, alpha * 0.65), 1.7, true)
+	var remaining := swing.left / SWING_LIFETIME
+	var progress := 1.0 - remaining
+	var trace := swing_trace(swing.kind, swing.radius, swing.arc, progress)
+	if trace[0].is_equal_approx(trace[-1]):
+		return
+	var amber := Color(0.99, 0.75, 0.48, remaining * remaining * 0.72)
+	var bone := Color(1.0, 0.91, 0.72, remaining * remaining * 0.84)
+	if swing.kind in ["slam", "aftershock"]:
+		for angle in [-0.82, 0.18, 1.28]:
+			var crack := PackedVector2Array()
+			for point in trace:
+				crack.append(point.rotated(angle))
+			draw_polyline(crack, amber, 1.6 if swing.kind == "aftershock" else 2.1, true)
+	elif swing.kind == "pierce":
+		draw_polyline(trace, bone, 2.0, true)
+		var tip := trace[-1]
+		draw_polyline(PackedVector2Array([tip + Vector2(-8, -3.8), tip, tip + Vector2(-8, 3.8)]), amber, 1.4, true)
 	elif swing.kind == "strip":
-		var half_width := minf(swing.arc, swing.radius)
-		var end := sqrt(swing.radius * swing.radius - half_width * half_width)
-		var corners := PackedVector2Array([
-			Vector2(0.0, -half_width), Vector2(end, -half_width), Vector2(swing.radius, 0.0),
-			Vector2(end, half_width), Vector2(0.0, half_width),
-		])
-		draw_colored_polygon(corners, Color(1.0, 0.89, 0.54, alpha * 0.24))
-		draw_line(Vector2(6.0, 0.0), Vector2(swing.radius, 0.0), color, 5.0, true)
-	elif swing.kind == "aftershock":
-		draw_arc(Vector2.ZERO, swing.radius, 0.0, TAU, 44, Color(1.0, 0.82, 0.46, alpha * 0.72), 2.0, true)
+		draw_polyline(trace, bone, 2.5, true)
+		var tip := trace[-1]
+		draw_line(tip + Vector2(-9, -5), tip + Vector2(1, -7), amber, 1.4, true)
+		draw_line(tip + Vector2(-7, 4), tip + Vector2(1, 5), amber, 1.4, true)
 	else:
-		var ends := _fan(swing.radius, swing.arc)
-		draw_polyline(ends, color, 5.0, true)
-		ends.insert(0, Vector2.ZERO)
-		draw_colored_polygon(ends, Color(1.0, 0.89, 0.54, alpha * 0.16))
+		draw_polyline(trace, bone, 2.4, true)
 
 
 func _fan(radius: float, arc: float) -> PackedVector2Array:
@@ -680,9 +826,10 @@ func paint_hunter(at: Vector2, hunter_index: int, idle_weapon: StringName, pose:
 
 func _hunter_torso_transform(at: Vector2, pose: HunterPose, facing: float, attack: float, factor: float) -> Transform2D:
 	var recoil := pose.hurt_amount()
-	var torso := at + Vector2(facing * (attack * 2.8 - recoil * 4.2), pose.body_bob() + recoil * 2.1)
-	var lean := facing * (0.045 * pose.gait + attack * 0.09 - recoil * 0.24)
-	var stretch := Vector2(facing * (1.0 + recoil * 0.07), 1.0 - recoil * 0.10)
+	var contact := pose.landing_amount()
+	var torso := at + Vector2(facing * attack * 2.8, pose.body_bob()) + pose.hurt_direction * recoil * 4.7
+	var lean := facing * (0.045 * pose.gait + attack * 0.09) + pose.hurt_direction.x * recoil * 0.24
+	var stretch := Vector2(facing * (1.0 + recoil * 0.07 + contact * 0.049), 1.0 - recoil * 0.10 - contact * 0.062)
 	return Transform2D(lean, stretch * factor, 0.0, torso)
 
 
@@ -841,6 +988,21 @@ func _draw_beast_motion(enemy: Combat.Enemy, facing: float, tint: Color) -> void
 	if enemy.attack == Combat.Attack.STRIKE:
 		stretch = stretch.lerp(Vector2(1.14, 0.88), gait)
 	var at := enemy.position + Vector2.UP * lift
+	if enemy.visual_push_left > 0.0:
+		var remaining := enemy.visual_push_left / Combat.BEAST_RECOIL_TIME
+		at -= enemy.visual_push * remaining * remaining
+	if hit:
+		var recoil := enemy.hit / 0.085
+		at += enemy.visual_hit_direction * recoil * 2.4
+		angle += enemy.visual_hit_direction.x * recoil * 0.11
+		stretch *= Vector2(1.0 + recoil * 0.08, 1.0 - recoil * 0.07)
+		var visibility := tint.a
+		tint = tint.lerp(Color("ffcca7"), recoil * 0.23)
+		tint.a = visibility
+	if enemy.attack == Combat.Attack.WINDUP:
+		var coil := enemy.attack_progress
+		at -= enemy.attack_direction * coil * 2.0
+		stretch *= Vector2(1.0 + coil * 0.05, 1.0 - coil * 0.08)
 	if _atlas == null:
 		_draw_beast(at, enemy.kind, facing, 1.0, hit, tint, stretch, stride, angle)
 		return

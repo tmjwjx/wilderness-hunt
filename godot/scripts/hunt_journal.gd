@@ -5,9 +5,10 @@ signal back_requested
 const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
-const PAPER := Color("fff0cf")
-const GOLD := Color("e9bc83")
-const UNSEEN := Color("b29b84")
+const PAPER := Color("f4e4cc")
+const GOLD := Color("df9c59")
+const UNSEEN := Color("b69c89")
+const MUTED := Color("d7bda1")
 const BEAST_NOTES := {
 	"chase": "持续追赶。留出转身和拉开距离的空间。",
 	"dash": "蓄力后沿直线突进。看到预警时向侧面移动。",
@@ -26,17 +27,24 @@ var _summary: Label
 var _list: ItemList
 var _details_scroll: ScrollContainer
 var _name: Label
+var _entry_icon: TextureRect
 var _details: Label
 
 
 func _ready() -> void:
 	add_theme_constant_override(&"separation", 12)
-	Ui.label(self, "狩猎图鉴", 48, PAPER)
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override(&"separation", 13)
+	add_child(heading)
+	heading.add_child(_icon(&"journal", 33))
+	Ui.label(heading, "狩猎图鉴", 43, PAPER)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override(&"separation", 8)
 	add_child(tabs)
-	for caption in ["野兽", "武器", "个人记录"]:
-		var tab := Ui.button(tabs, caption, _show_tab.bind(_tabs.size()))
+	var captions := ["野兽", "武器", "个人记录"]
+	for index in range(captions.size()):
+		var tab := Ui.button(tabs, captions[index], _show_tab.bind(index))
+		Ui.set_button_icon(tab, [&"hunt", &"weapon", &"trophy"][index])
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_tabs.append(tab)
@@ -46,19 +54,27 @@ func _ready() -> void:
 	body.add_theme_constant_override(&"separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(body)
-	var list_frame := Ui.panel(Color("292018f5"), Color("835a3d"), 7)
-	list_frame.custom_minimum_size.x = 288
+	var list_frame := _panel(Color("271d17fa"), 9)
+	list_frame.custom_minimum_size.x = 286
 	body.add_child(list_frame)
 	_list = ItemList.new()
-	_list.add_theme_constant_override(&"v_separation", 10)
+	_list.add_theme_constant_override(&"v_separation", 11)
+	_list.add_theme_constant_override(&"icon_margin", 9)
+	_list.fixed_icon_size = Vector2i(19, 19)
 	_list.add_theme_color_override(&"font_color", PAPER)
 	_list.add_theme_color_override(&"font_selected_color", PAPER)
 	_list.add_theme_stylebox_override(&"panel", StyleBoxEmpty.new())
-	_list.add_theme_stylebox_override(&"selected", get_theme_stylebox(&"pressed", &"Button"))
-	_list.add_theme_stylebox_override(&"selected_focus", get_theme_stylebox(&"pressed", &"Button"))
+	var selected := StyleBoxFlat.new()
+	selected.bg_color = Color("503827")
+	selected.border_color = GOLD
+	selected.border_width_left = 2
+	selected.content_margin_left = 8
+	selected.content_margin_right = 4
+	_list.add_theme_stylebox_override(&"selected", selected)
+	_list.add_theme_stylebox_override(&"selected_focus", selected)
 	_list.item_selected.connect(_show_entry)
 	list_frame.add_child(_list)
-	var details_frame := Ui.panel(Color("2e221af5"), Color("835a3d"), 20)
+	var details_frame := _panel(Color("33261efa"), 22)
 	details_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(details_frame)
 	_details_scroll = ScrollContainer.new()
@@ -69,12 +85,21 @@ func _ready() -> void:
 	details_frame.add_child(_details_scroll)
 	var details := Ui.column(_details_scroll, 12)
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name = Ui.label(details, "", 25, PAPER)
+	var entry_heading := HBoxContainer.new()
+	entry_heading.add_theme_constant_override(&"separation", 10)
+	details.add_child(entry_heading)
+	_entry_icon = _icon(&"journal", 25)
+	entry_heading.add_child(_entry_icon)
+	_name = Ui.label(entry_heading, "", 25, PAPER)
+	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_details = Ui.label(details, "", 17, GOLD)
+	_details = Ui.label(details, "", 17, MUTED)
+	_details.add_theme_constant_override(&"line_spacing", 4)
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var back := Ui.button(self, "返回主页", func(): back_requested.emit())
 	back.custom_minimum_size.x = 165
+	Ui.set_button_icon(back, &"back")
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.focus_neighbor_top = back.get_path_to(_list)
 	_list.focus_neighbor_bottom = _list.get_path_to(back)
@@ -83,6 +108,26 @@ func _ready() -> void:
 	_details_scroll.focus_neighbor_left = _details_scroll.get_path_to(_list)
 	for tab in _tabs:
 		tab.focus_neighbor_bottom = tab.get_path_to(_list)
+
+
+func _panel(fill: Color, padding: float) -> PanelContainer:
+	var result := Ui.panel(fill, Color("755846"), padding)
+	var style := result.get_theme_stylebox(&"panel") as StyleBoxFlat
+	style.set_border_width_all(0)
+	style.border_width_top = 1
+	style.set_corner_radius_all(3)
+	return result
+
+
+func _icon(id: StringName, dimension: int) -> TextureRect:
+	var symbol := TextureRect.new()
+	symbol.texture = Ui.icon(id)
+	symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	symbol.custom_minimum_size = Vector2(dimension, dimension)
+	symbol.self_modulate = GOLD
+	symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return symbol
 
 
 func present(progress: Progress) -> void:
@@ -122,9 +167,9 @@ func _list_beasts() -> void:
 			else:
 				advice = tr(beast.get("advice", BEAST_NOTES[beast.behavior]))
 			var details := "%s\n\n%s" % [tr(TIER_NAMES[beast.tier]), advice]
-			_add_entry(tr(String(beast.name)), details)
+			_add_entry(tr(String(beast.name)), details, true, &"trophy" if beast.tier == "boss" else &"hunt")
 	if discovered == 0:
-		_add_entry(tr("尚未遇见野兽"), tr("遇见野兽后，可在这里查看它们的攻击方式。"), false)
+		_add_entry(tr("尚未遇见野兽"), tr("遇见野兽后，可在这里查看它们的攻击方式。"), false, &"lock")
 	_summary.text = tr("已遇见野兽 %d/%d") % [discovered, Catalog.enemy_count()]
 
 
@@ -135,9 +180,9 @@ func _list_weapons() -> void:
 		if _progress.has_weapon(id):
 			discovered += 1
 			var stats := tr("基础伤害 %d  ·  间隔 %.2f 秒  ·  射程 %d") % [weapon.damage, weapon.interval, weapon.range]
-			_add_entry(tr(String(weapon.name)), "%s\n\n%s" % [tr(String(weapon.description)), stats])
+			_add_entry(tr(String(weapon.name)), "%s\n\n%s" % [tr(String(weapon.description)), stats], true, StringName(weapon.get("family", id)))
 	if discovered == 0:
-		_add_entry(tr("尚未发现武器"), tr("在营地见到或装备武器后，可在这里查看其基础属性。"), false)
+		_add_entry(tr("尚未发现武器"), tr("在营地见到或装备武器后，可在这里查看其基础属性。"), false, &"lock")
 	_summary.text = tr("已发现武器 %d/%d") % [discovered, Catalog.WEAPONS.size()]
 
 
@@ -152,7 +197,7 @@ func _list_records() -> void:
 			var wave := _progress.best_wave(index, difficulty)
 			var outcome := _outcome(wave, _progress.has_cleared(index, difficulty))
 			lines.append(tr("%s · %s") % [tr(Progress.DIFFICULTIES[difficulty]), outcome])
-		_add_entry(tr(String(region.name)), "\n\n".join(lines))
+		_add_entry(tr(String(region.name)), "\n\n".join(lines), true, StringName(region.id))
 	var history := _progress.recent_hunts()
 	for index in range(history.size()):
 		var entry := history[index]
@@ -166,7 +211,7 @@ func _list_records() -> void:
 		]
 		if entry.get("playtest") is Dictionary:
 			detail += "\n\n" + _run_details(entry.playtest, String(entry.region))
-		_add_entry(title, detail)
+		_add_entry(title, detail, true, &"trophy" if bool(entry.won) else &"route")
 
 
 func _run_details(stats: Dictionary, region_id: String) -> String:
@@ -235,8 +280,8 @@ func _find_name(entries: Array, id: String) -> String:
 	return ""
 
 
-func _add_entry(title: String, details: String, seen := true) -> void:
-	var index := _list.add_item(title)
+func _add_entry(title: String, details: String, seen: bool, id: StringName) -> void:
+	var index := _list.add_item(title, Ui.icon(id))
 	if not seen:
 		_list.set_item_custom_fg_color(index, UNSEEN)
 	_list.set_item_metadata(index, details)
@@ -246,6 +291,7 @@ func _show_entry(index: int) -> void:
 	if index < 0 or index >= _list.item_count:
 		return
 	_name.text = _list.get_item_text(index)
+	_entry_icon.texture = _list.get_item_icon(index)
 	_details.text = String(_list.get_item_metadata(index))
 	_details_scroll.scroll_vertical = 0
 

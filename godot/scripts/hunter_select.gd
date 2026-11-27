@@ -5,10 +5,10 @@ const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
 const HunterPreview = preload("res://scripts/hunter_preview.gd")
 const GroundPreview = preload("res://scripts/ground_preview.gd")
-const LIGHT := Color("fff0cf")
-const MUTED := Color("dbc2a0")
-const GOLD := Color("e5b26c")
-const EDGE := Color("795232")
+const LIGHT := Color("f4e4cc")
+const MUTED := Color("d7bda1")
+const GOLD := Color("df9c59")
+const EDGE := Color("674c3c")
 const REGION_ACCENTS := [Color("d09154"), Color("87936a"), Color("6b9b91"), Color("dc7950")]
 const ROSTER_COLUMNS := 3
 const HUNTER_TRADEOFFS := {
@@ -38,12 +38,13 @@ var _regions: Array[Button] = []
 var _difficulties: Array[Button] = []
 var _tile_models: Array[HunterPreview] = []
 var _tile_names: Array[Label] = []
-var _tile_locks: Array[Label] = []
+var _tile_locks: Array[TextureRect] = []
 var _region_preview: GroundPreview
 var _hunter_preview: HunterPreview
 var _boss_name: Label
 var _region_detail: Label
 var _hunter_name: Label
+var _starting_weapon: TextureRect
 var _hunter_detail: Label
 var _difficulty_detail: Label
 var _requirements: Label
@@ -51,7 +52,7 @@ var _start: Button
 
 
 func _ready() -> void:
-	color = Color("23160fff")
+	color = Color("211814")
 	var margins := MarginContainer.new()
 	add_child(margins)
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -73,7 +74,8 @@ func _ready() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override(&"separation", 14)
 	layout.add_child(footer)
-	Ui.button(footer, "返回营地", func(): cancel_requested.emit())
+	var back := Ui.button(footer, "返回营地", func(): cancel_requested.emit())
+	Ui.set_button_icon(back, &"back")
 	_requirements = Ui.label(footer, "", 16, MUTED)
 	_requirements.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_requirements.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -81,10 +83,11 @@ func _ready() -> void:
 	_requirements.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_start = Ui.button(footer, "出发狩猎", _start_hunt, true)
 	_start.custom_minimum_size = Vector2(168, 43)
+	Ui.set_button_icon(_start, &"play")
 
 
 func _build_grounds(parent: HBoxContainer) -> void:
-	var panel := Ui.panel(Color("352419"), EDGE, 13)
+	var panel := Ui.panel(Color("30241c"), EDGE, 13)
 	panel.custom_minimum_size.x = 336.0
 	parent.add_child(panel)
 	var column := Ui.column(panel, 6)
@@ -99,6 +102,7 @@ func _build_grounds(parent: HBoxContainer) -> void:
 		button.custom_minimum_size.y = 31
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
+		Ui.set_button_icon(button, StringName(Catalog.REGIONS[index]["id"]))
 		_regions.append(button)
 	_boss_name = Ui.label(column, "", 16, GOLD)
 	_region_detail = _details(column)
@@ -117,7 +121,7 @@ func _build_grounds(parent: HBoxContainer) -> void:
 
 
 func _build_gallery(parent: HBoxContainer) -> void:
-	var panel := Ui.panel(Color("2c1e16"), EDGE, 12)
+	var panel := Ui.panel(Color("291f19"), EDGE, 12)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(panel)
 	var column := Ui.column(panel, 8)
@@ -150,10 +154,10 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	button.toggle_mode = true
-	button.add_theme_stylebox_override(&"normal", _tile_style(Color("5f422c"), Color("251a13"), 2))
-	button.add_theme_stylebox_override(&"hover", _tile_style(Color("b88952"), Color("382619"), 2))
+	button.add_theme_stylebox_override(&"normal", _tile_style(Color("5e4737"), Color("251a13"), 1))
+	button.add_theme_stylebox_override(&"hover", _tile_style(Color("b47e51"), Color("382619"), 2))
 	button.add_theme_stylebox_override(&"pressed", _tile_style(GOLD, Color("543821"), 3))
-	var focus := _tile_style(Color("ffe6af"), Color.TRANSPARENT, 2)
+	var focus := _tile_style(Color("ffe0a4"), Color.TRANSPARENT, 2)
 	focus.draw_center = false
 	button.add_theme_stylebox_override(&"focus", focus)
 	_choices.append(button)
@@ -170,7 +174,7 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 	_tile_models.append(portrait)
 
 	var caption := ColorRect.new()
-	caption.color = Color("1d140fea")
+	caption.color = Color("211814fa")
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait.add_child(caption)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -185,19 +189,19 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 	title.offset_right = -3
 	_tile_names.append(title)
 
-	var locked := Ui.label(portrait, "", 12, LIGHT)
-	locked.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	locked.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	locked.add_theme_color_override(&"font_outline_color", Color("24130c"))
-	locked.add_theme_constant_override(&"outline_size", 5)
-	locked.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	var locked := _icon(&"lock")
+	locked.self_modulate = Color("ffe0a4")
+	portrait.add_child(locked)
+	locked.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	locked.offset_left = -32
 	locked.offset_top = 4
-	locked.offset_right = -6
+	locked.offset_right = -5
+	locked.offset_bottom = 31
 	_tile_locks.append(locked)
 
 
 func _build_profile(parent: HBoxContainer) -> void:
-	var panel := Ui.panel(Color("362319"), EDGE, 14)
+	var panel := Ui.panel(Color("30241c"), EDGE, 14)
 	panel.custom_minimum_size.x = 318
 	parent.add_child(panel)
 	var column := Ui.column(panel, 8)
@@ -205,10 +209,29 @@ func _build_profile(parent: HBoxContainer) -> void:
 	_hunter_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hunter_preview.custom_minimum_size.y = 220
 	column.add_child(_hunter_preview)
-	_hunter_name = Ui.label(column, "", 25, LIGHT)
+	var hunter_heading := HBoxContainer.new()
+	hunter_heading.add_theme_constant_override(&"separation", 8)
+	column.add_child(hunter_heading)
+	_starting_weapon = _icon(&"weapon")
+	hunter_heading.add_child(_starting_weapon)
+	_hunter_name = Ui.label(hunter_heading, "", 24, LIGHT)
+	_hunter_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hunter_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_WORD_ELLIPSIS
+	_hunter_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hunter_detail = _details(column)
 	_hunter_detail.add_theme_font_size_override(&"font_size", 16)
 	_hunter_detail.add_theme_constant_override(&"line_spacing", 4)
+
+
+func _icon(id: StringName) -> TextureRect:
+	var symbol := TextureRect.new()
+	symbol.texture = Ui.icon(id)
+	symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	symbol.custom_minimum_size = Vector2(22, 22)
+	symbol.self_modulate = GOLD
+	symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return symbol
 
 
 func _details(parent: Node) -> Label:
@@ -266,8 +289,11 @@ func _sync() -> void:
 		var button := _difficulties[index]
 		var available := _progress.difficulty_available(selected_region, index)
 		button.text = tr(HuntProgress.DIFFICULTIES[index])
-		if not available:
-			button.text += tr(" · 锁定")
+		button.accessibility_name = button.text if available else button.text + tr(" · 锁定")
+		var icon := &"difficulty" if available else &"lock"
+		if _progress.has_cleared(selected_region, index):
+			icon = &"trophy"
+		Ui.set_button_icon(button, icon)
 		button.set_pressed_no_signal(index == selected_difficulty)
 		button.tooltip_text = tr(_progress.difficulty_hint(selected_region, index)) if not available else ""
 	for index in range(_choices.size()):
@@ -275,7 +301,6 @@ func _sync() -> void:
 		var available := _progress.hunter_available(index)
 		var name_text := tr(String(Catalog.HUNTERS[index]["name"]))
 		_tile_names[index].text = name_text
-		_tile_locks[index].text = tr("锁定")
 		_tile_locks[index].visible = not available
 		_tile_models[index].modulate = Color.WHITE if available or index == selected_hunter else Color("b2a094")
 		button.accessibility_name = name_text if available else name_text + tr(" · 锁定")
@@ -306,6 +331,7 @@ func _sync() -> void:
 		_difficulty_detail.text = tr(_progress.difficulty_hint(selected_region, selected_difficulty))
 	_hunter_preview.present_hunter(selected_hunter, true)
 	_hunter_name.text = tr(String(hunter["name"]))
+	_starting_weapon.texture = Ui.icon(StringName(weapon.get("family", hunter["weapon"])))
 	var unlock_condition := _progress.hunter_hint(selected_hunter)
 	_hunter_detail.text = "\n".join([
 		tr("起手 %s · 生命 %d · 移速 %d") % [tr(String(weapon["name"])), int(hunter["hp"]), int(hunter["speed"])],

@@ -1,5 +1,6 @@
 extends Control
 
+const Ui = preload("res://scripts/hunt_ui.gd")
 const HuntJournal = preload("res://scripts/hunt_journal.gd")
 const HuntProgress = preload("res://scripts/hunt_progress.gd")
 
@@ -38,6 +39,14 @@ var _controller_hints := false
 
 
 func _ready() -> void:
+	for entry in [
+		[_start, &"play"], [_continue, &"resume"], [_open_guide, &"guide"], [_open_journal, &"journal"],
+		[_open_settings, &"settings"], [%Quit, &"exit"], [_settings_back, &"back"], [_guide_back, &"back"],
+		[_windowed, &"window"], [_fullscreen, &"window"], [%Chinese, &"language"], [%English, &"language"],
+	]:
+		Ui.set_button_icon(entry[0], entry[1])
+	_add_volume_icon($Settings/VolumeHeader, &"sound")
+	_add_volume_icon($Settings/MusicHeader, &"music")
 	_start.pressed.connect(func(): start_requested.emit())
 	_continue.pressed.connect(func(): continue_requested.emit())
 	%Quit.pressed.connect(func(): quit_requested.emit())
@@ -61,6 +70,8 @@ func show_menu(best_score: int, can_continue: bool, progress: HuntProgress) -> v
 	_best_score = best_score
 	_progress = progress
 	_continue.visible = can_continue
+	_start.theme_type_variation = &"" if can_continue else &"HomePrimary"
+	Ui.set_button_icon(_start, &"play")
 	_start.focus_neighbor_top = NodePath("../Continue") if can_continue else NodePath("../Quit")
 	%Quit.focus_neighbor_bottom = NodePath("../Continue") if can_continue else NodePath("../Start")
 	show_run_status("")
@@ -87,6 +98,18 @@ func sync_preferences(percent: int, fullscreen: bool, music: int = 45, shake: bo
 	_refresh_language()
 
 
+func _add_volume_icon(row: HBoxContainer, id: StringName) -> void:
+	var symbol := TextureRect.new()
+	symbol.texture = Ui.icon(id)
+	symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	symbol.custom_minimum_size = Vector2(21, 21)
+	symbol.self_modulate = Color("df9c59")
+	symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(symbol)
+	row.move_child(symbol, 0)
+
+
 func set_controller_hints(enabled: bool) -> void:
 	_controller_hints = enabled
 	_refresh_language()
@@ -99,6 +122,7 @@ func _refresh_language() -> void:
 		_best.text += "\n" + tr("狩猎 %d 局 · 通关 %d 次") % [_progress.run_count, _progress.clear_count]
 	%RunStatus.text = tr(_run_message)
 	_screen_shake.text = tr("屏幕震动 · 开启" if _screen_shake.button_pressed else "屏幕震动 · 关闭")
+	Ui.set_button_icon(_screen_shake, &"check" if _screen_shake.button_pressed else &"wave")
 	_volume.accessibility_name = tr("音效音量")
 	_music_volume.accessibility_name = tr("音乐音量")
 	$Menu/Navigation.text = tr("方向键或左摇杆  选择     A  确认" if _controller_hints else "↑ ↓  选择     Enter  确认")

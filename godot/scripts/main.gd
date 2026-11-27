@@ -11,9 +11,26 @@ const Ui = preload("res://scripts/hunt_ui.gd")
 const RunStore = preload("res://scripts/run_store.gd")
 const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Localization = preload("res://scripts/localization.gd")
-const METER_NORMAL := Color("74834a")
-const METER_LOW := Color("ad4730")
-const HP_NORMAL := Color("332218")
+const METER_NORMAL := Color("a6bd73")
+const METER_LOW := Color("f49477")
+const HP_NORMAL := Color("f5e8c7")
+const HUD_ACCENT := Color("e9b36f")
+const HUD_ACTIVE := Color("ffe0a4")
+const HUD_QUIET := Color("c8aa81")
+const ALERT_SECONDS := 8
+
+const BATTLE_MARKS := {
+	&"RecordMark": &"trophy", &"HealthMark": &"health", &"WaveMark": &"wave", &"TimerMark": &"time",
+	&"KillsMark": &"kills", &"MaterialsMark": &"material", &"BossMark": &"hunt", &"CollectMark": &"material",
+	&"PauseSeal": &"pause", &"GuideSeal": &"guide",
+	&"GuideMoveMark": &"controls", &"GuideAttackMark": &"weapon", &"GuideWarningsMark": &"shield",
+	&"GuideMaterialsMark": &"material",
+}
+const BATTLE_ACTIONS := {
+	&"Resume": &"resume", &"PauseGuide": &"guide", &"SaveReturn": &"camp", &"SaveQuit": &"save",
+	&"EndRun": &"exit", &"RetryResultSave": &"save", &"Retry": &"reroll", &"ChooseHunter": &"hunt",
+	&"ReturnHome": &"camp", &"GuideSkip": &"right",
+}
 
 var game := Combat.new()
 var progress := HuntProgress.new()
@@ -34,6 +51,14 @@ var _tutorial_seen := false
 var _first_wave_guide := false
 var _unlocks := PackedStringArray()
 var _last_health := Vector2i(-1, -1)
+var _life_trail_tween: Tween
+var _material_tween: Tween
+var _last_materials := -1
+var _timer_alert := false
+var _boss_vulnerable := false
+var _last_loadout: Array[String] = []
+var _last_levels: Array[int] = []
+var _last_loadout_locale := ""
 var _sound_volume := 100
 var _audible_volume := 100
 var _music_volume := 45
@@ -60,6 +85,9 @@ var _application_active := true
 @onready var kills_label: Label = %Kills
 @onready var best_label: Label = %Best
 @onready var life_fill: ColorRect = %LifeFill
+@onready var life_trail: ColorRect = %LifeTrail
+@onready var wave_fill: ColorRect = %WaveFill
+@onready var _equipment_slots: Array[TextureRect] = [%EquipmentMark1, %EquipmentMark2, %EquipmentMark3, %EquipmentMark4]
 
 
 func _ready() -> void:
@@ -117,6 +145,7 @@ func _ready() -> void:
 	%ReturnHome.pressed.connect(_return_home_after_result)
 	sound_button.toggled.connect(_set_sound_enabled)
 	add_child(_confirmation)
+	_setup_battle_ui()
 	_confirmation.confirmed.connect(_run_confirmed_action)
 	_confirmation.canceled.connect(func(): _confirmed_action = Callable())
 	_confirmation.window_input.connect(_confirmation_input)
@@ -128,6 +157,19 @@ func _ready() -> void:
 	_on_phase_changed()
 	if not launch_check.is_empty():
 		_report_launch_verification(launch_check)
+
+
+func _setup_battle_ui() -> void:
+	for mark: StringName in BATTLE_MARKS:
+		var display := get_node(NodePath("%" + String(mark))) as TextureRect
+		display.texture = Ui.icon(BATTLE_MARKS[mark])
+		display.self_modulate = HUD_ACCENT
+	Ui.style_button(%EndRun, &"danger")
+	for action: StringName in BATTLE_ACTIONS:
+		var button := get_node(NodePath("%" + String(action))) as Button
+		Ui.set_button_icon(button, BATTLE_ACTIONS[action])
+	Ui.set_button_icon(_confirmation.get_ok_button(), &"check")
+	Ui.set_button_icon(_confirmation.get_cancel_button(), &"back")
 
 
 func _isolate_launch_verification(folder: String) -> bool:
@@ -354,6 +396,7 @@ func _show_hunt_guide(first_wave: bool) -> void:
 	%Paused.hide()
 	%HuntGuideTitle.text = tr("初次狩猎" if first_wave else "操作与提示")
 	%GuideAction.text = tr("继续狩猎" if first_wave else "返回暂停")
+	Ui.set_button_icon(%GuideAction, &"resume" if first_wave else &"back")
 	%GuideSkip.visible = first_wave
 	pause_button.disabled = true
 	%HuntGuide.show()
@@ -670,6 +713,7 @@ func _sync_preferences() -> void:
 	arena.set_screen_shake(_screen_shake)
 	sound_button.set_pressed_no_signal(_sound_volume > 0)
 	sound_button.text = tr("音效开" if _sound_volume > 0 else "音效关")
+	Ui.set_button_icon(sound_button, &"sound" if _sound_volume > 0 else &"mute")
 	home.sync_preferences(_sound_volume, _fullscreen, _music_volume, _screen_shake, _language)
 
 
@@ -687,6 +731,10 @@ func _on_phase_changed() -> void:
 	camp.visible = phase == Combat.Phase.CAMP
 	pause_button.disabled = phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]
 	pause_button.text = tr("继续" if phase == Combat.Phase.PAUSE else "暂停")
+	Ui.set_button_icon(pause_button, &"resume" if phase == Combat.Phase.PAUSE else &"pause")
+	if phase in [Combat.Phase.TITLE, Combat.Phase.CAMP]:
+		_last_health = Vector2i(-1, -1)
+		_last_materials = -1
 
 	match phase:
 		Combat.Phase.TITLE:
@@ -700,6 +748,8 @@ func _on_phase_changed() -> void:
 			camp.present(game)
 		Combat.Phase.WON, Combat.Phase.LOST:
 			var won := phase == Combat.Phase.WON
+			%ResultSeal.texture = Ui.icon(&"trophy" if won else &"shield")
+			%ResultSeal.self_modulate = HUD_ACTIVE if won else METER_LOW
 			if not _result_recorded:
 				_result_recorded = true
 				_record_result_unlocks()
@@ -732,30 +782,99 @@ func _damage_summary() -> String:
 
 
 func _sync_hud() -> void:
-	var current_health := Vector2i(game.player.hp, game.player.max_hp)
-	if current_health != _last_health:
-		_last_health = current_health
-		life_label.text = "%d/%d" % [current_health.x, current_health.y]
-		var ratio := float(current_health.x) / current_health.y
-		var low := ratio <= 0.25
-		life_label.add_theme_color_override(&"font_color", METER_LOW if low else HP_NORMAL)
-		life_fill.color = METER_LOW if low else METER_NORMAL
-		life_fill.anchor_right = ratio
+	_sync_life_meter()
 	%HuntContext.text = "%s · %s" % [tr(String(Catalog.REGIONS[game.region_index]["name"])), tr(HuntProgress.DIFFICULTIES[game.difficulty_index])]
 	wave_label.text = "%02d/%02d" % [game.wave + 1, game.wave_count()]
+	var boss := game.wave == game.wave_count() - 1
+	var phase := game._resume_phase if game.phase == Combat.Phase.PAUSE else game.phase
+	var collecting := phase == Combat.Phase.COLLECT
 	var seconds := ceili(game.seconds_left)
-	var timer := "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
-	time_label.text = tr("首领战") if game.wave == game.wave_count() - 1 else timer
+	var alert := not boss and not collecting and seconds <= ALERT_SECONDS
+	var clock := "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
+	time_label.text = tr("首领战") if boss else clock
+	if _timer_alert != alert:
+		_timer_alert = alert
+		var ink := METER_LOW if alert else HUD_ACCENT
+		time_label.add_theme_color_override(&"font_color", ink)
+		%TimerMark.self_modulate = ink
+		wave_fill.color = ink
+	wave_fill.anchor_right = 1.0 if boss else clampf(game.seconds_left / maxf(1.0, Combat.COLLECT_TIME if collecting else game._wave_duration()), 0.0, 1.0)
 	kills_label.text = str(game.kills)
-	materials_label.text = str(game.materials)
+	_sync_materials()
+	_sync_loadout()
 	_sync_boss()
 
 
+func _sync_life_meter() -> void:
+	var health := Vector2i(game.player.hp, game.player.max_hp)
+	if health == _last_health:
+		return
+	var previous := _last_health
+	_last_health = health
+	life_label.text = "%d/%d" % [health.x, health.y]
+	var ratio := clampf(float(health.x) / maxi(1, health.y), 0.0, 1.0)
+	var ink := METER_LOW if ratio <= 0.25 else METER_NORMAL
+	life_label.add_theme_color_override(&"font_color", METER_LOW if ratio <= 0.25 else HP_NORMAL)
+	%HealthMark.self_modulate = ink
+	life_fill.color = ink
+	life_fill.anchor_right = ratio
+	if is_instance_valid(_life_trail_tween):
+		_life_trail_tween.kill()
+	if game.phase == Combat.Phase.PLAY and previous.y == health.y and previous.x > health.x:
+		life_trail.anchor_right = maxf(life_trail.anchor_right, float(previous.x) / previous.y)
+		_life_trail_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_life_trail_tween.tween_interval(0.10)
+		_life_trail_tween.tween_property(life_trail, "anchor_right", ratio, 0.26)
+	else:
+		life_trail.anchor_right = ratio
+
+
+func _sync_materials() -> void:
+	if game.materials == _last_materials:
+		return
+	var gained := game.materials > _last_materials and _last_materials >= 0 and game.phase in [Combat.Phase.PLAY, Combat.Phase.COLLECT]
+	_last_materials = game.materials
+	materials_label.text = str(game.materials)
+	if is_instance_valid(_material_tween):
+		_material_tween.kill()
+	materials_label.self_modulate = Color.WHITE
+	if gained:
+		materials_label.self_modulate = Color(1.17, 0.92, 0.62)
+		_material_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_material_tween.tween_property(materials_label, "self_modulate", Color.WHITE, 0.30)
+
+
+func _sync_loadout() -> void:
+	if _last_loadout == game.weapons and _last_levels == game.weapon_levels and _last_loadout_locale == _language:
+		return
+	_last_loadout.assign(game.weapons)
+	_last_levels.assign(game.weapon_levels)
+	_last_loadout_locale = _language
+	for slot in range(_equipment_slots.size()):
+		var icon := _equipment_slots[slot]
+		var id := game.weapons[slot]
+		if id.is_empty():
+			icon.texture = null
+			icon.get_parent().tooltip_text = ""
+			continue
+		var weapon: Dictionary = Catalog.WEAPONS[id]
+		icon.texture = Ui.icon(StringName(weapon.get("family", id)))
+		icon.self_modulate = HUD_ACTIVE if game.weapon_levels[slot] >= 3 else HUD_ACCENT if game.weapon_levels[slot] == 2 else HUD_QUIET
+		icon.get_parent().tooltip_text = tr(String(weapon.name)) + tr(" · %d 级") % game.weapon_levels[slot]
+
+
 func _sync_boss() -> void:
+	if game.phase not in [Combat.Phase.PLAY, Combat.Phase.COLLECT, Combat.Phase.PAUSE]:
+		%BossHeader.hide()
+		return
 	for enemy in game.enemies:
 		if Catalog.is_boss(enemy.kind):
 			var boss_name := tr(String(Catalog.enemy(enemy.kind)["name"]))
 			%BossName.text = tr("%s · 弱点暴露") % boss_name if enemy.vulnerable else boss_name
+			if _boss_vulnerable != enemy.vulnerable:
+				_boss_vulnerable = enemy.vulnerable
+				%BossMark.texture = Ui.icon(&"spear" if enemy.vulnerable else &"hunt")
+				%BossMark.self_modulate = HUD_ACTIVE if enemy.vulnerable else HUD_ACCENT
 			%BossHealth.max_value = enemy.max_hp
 			%BossHealth.value = enemy.hp
 			%BossHeader.show()
