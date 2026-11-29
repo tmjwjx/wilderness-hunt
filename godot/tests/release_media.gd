@@ -35,6 +35,8 @@ func _initialize() -> void:
 func _run() -> void:
 	if not _prepare():
 		return
+	if _mode == "screenshots" and not await _settle_screenshot_window():
+		return
 	if not await _capture("01-home-zh.png", "home_zh", Combat.Phase.TITLE, 36):
 		return
 	_scene.home.get_node("%OpenSettings").pressed.emit()
@@ -69,6 +71,20 @@ func _run() -> void:
 	if not await _battle_segment("volcano_boss_action", 150):
 		return
 	_write_manifest()
+
+
+func _settle_screenshot_window() -> bool:
+	var focused := 0
+	var deadline := Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
+		if root.size == CAPTURE_SIZE and root.has_focus() and _scene._application_active:
+			focused += 1
+			if focused >= 30:
+				return true
+		else:
+			focused = 0
+	return _fail("The screenshot window did not settle at 1728×1080 with focus.")
 
 
 func _prepare() -> bool:
@@ -239,7 +255,9 @@ func _find_marsh_action() -> bool:
 func _capture(filename: String, state: String, phase: int, video_hold := 0) -> bool:
 	await process_frame
 	if root.size != CAPTURE_SIZE or _game.phase != phase:
-		return _fail("Unexpected window size or game phase for %s." % filename)
+		return _fail("Unexpected window size %s or phase %d for %s (expected %s, phase %d)." % [
+			str(root.size), _game.phase, filename, str(CAPTURE_SIZE), phase,
+		])
 	if not _valid_capture_state(state):
 		return _fail("The scene does not contain the expected visible state for %s." % filename)
 	if _mode != "check":
