@@ -54,10 +54,10 @@ func _refresh_preview() -> void:
 func _draw() -> void:
 	if game == null:
 		return
-	for hazard in game.hazards:
-		var sample := hazard.duplicate()
+	for index in range(game.hazards.size()):
+		var sample := game.hazards[index].duplicate()
 		sample["active"] = true
-		_draw_hazard(sample)
+		_draw_hazard(sample, index)
 	_draw_route_marks()
 
 

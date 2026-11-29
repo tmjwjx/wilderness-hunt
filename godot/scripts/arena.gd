@@ -5,6 +5,8 @@ const Catalog = preload("res://scripts/hunt_catalog.gd")
 const HunterArt = preload("res://scripts/hunter_art.gd")
 const HunterPose = preload("res://scripts/hunter_pose.gd")
 const WeaponArt = preload("res://scripts/weapon_art.gd")
+const FOREST_ROOTS = preload("res://assets/forest-roots.png")
+const ROOT_ART_TILE := Vector2(768, 228)
 const HEIGHT := 620.0
 const OUTLINE := Color("38251c")
 const SHADOW := Color("794f3583")
@@ -352,8 +354,8 @@ func _draw() -> void:
 	if game == null:
 		return
 
-	for hazard in game.hazards:
-		_draw_hazard(hazard)
+	for index in range(game.hazards.size()):
+		_draw_hazard(game.hazards[index], index)
 	for zone in game.zones:
 		if zone.flight_left <= 0.0:
 			_draw_thorn_patch(zone)
@@ -737,20 +739,15 @@ func _draw_route_cache(at: Vector2, heals: bool) -> void:
 		]), Color("eeb04d"), 1.5)
 
 
-func _draw_hazard(hazard: Dictionary) -> void:
+func _draw_hazard(hazard: Dictionary, index: int) -> void:
 	var rect: Rect2 = hazard["rect"]
+	if hazard.kind == "roots":
+		_draw_forest_root(rect, index)
+		return
 	var active: bool = hazard["active"]
 	var warning: bool = hazard["warning"]
 	_place(Vector2.ZERO)
 	match hazard["kind"]:
-		"roots":
-			draw_rect(rect, Color("5d4d35b8"))
-			draw_rect(rect, Color("514127"), false, 2.5)
-			for offset in range(8, int(rect.size.x) - 4, 17):
-				var at := rect.position + Vector2(offset, 4)
-				draw_polyline(PackedVector2Array([
-					at, at + Vector2(3, rect.size.y * 0.51), at + Vector2(-2, rect.size.y - 8),
-				]), Color("8c7655"), 3.1, true)
 		"mud":
 			draw_rect(rect, Color("425a5e66") if active else Color("63797a36"))
 			if not warning:
@@ -767,6 +764,15 @@ func _draw_hazard(hazard: Dictionary) -> void:
 				draw_line(at, at + Vector2(16, -3), Color("82653e99"), 1.6, true)
 		"fissure":
 			_draw_fissure_ground(rect, active)
+
+
+func _draw_forest_root(bounds: Rect2, index: int) -> void:
+	var layout := String(game._active_route(game.wave).get("terrain_layout", ""))
+	var turned := layout == "turned"
+	var extent := Vector2(bounds.size.y, bounds.size.x) if turned else bounds.size
+	_place(bounds.get_center(), 1.0, layout == "mirrored", PI * 0.5 if turned else 0.0)
+	var source := Rect2(Vector2((index % 3) * ROOT_ART_TILE.x, 0.0), ROOT_ART_TILE)
+	draw_texture_rect_region(FOREST_ROOTS, Rect2(-extent * 0.5, extent), source)
 
 
 func _draw_fissure_ground(rect: Rect2, active: bool) -> void:
