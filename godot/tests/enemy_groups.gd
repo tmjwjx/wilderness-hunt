@@ -189,7 +189,7 @@ func _verify_root_corner_tolerance() -> void:
 	_hazard(hunt, Rect2(257.6, 148.8, 190.4, 49.6), "roots")
 	var from := Vector2(448.0009, 132.7763)
 	var to := Vector2(448.0005, 202.1195)
-	_check(hunt._blocking_root(from, to).has_area(),
+	_check(hunt._blocking_terrain(from, to).has_area(),
 		"A path grazing the outside corner retains the engine's segment tolerance.")
 
 

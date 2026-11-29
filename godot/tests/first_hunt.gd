@@ -97,7 +97,7 @@ func _verify_forest_opening() -> void:
 				continue
 			var marker := run.spawns[0]
 			var radius := float(Catalog.enemy(marker.kind).radius)
-			_check(not run._blocking_root(marker.position, run.player.position, radius).has_area()
+			_check(not run._blocking_terrain(marker.position, run.player.position, radius).has_area()
 				and marker.position.distance_to(run.player.position) >= Combat.SPAWN_CLEARANCE,
 				"the first Forest beast has a clear, safe approach for " + context)
 

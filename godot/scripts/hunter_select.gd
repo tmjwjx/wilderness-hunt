@@ -14,7 +14,7 @@ const ROSTER_COLUMNS := 3
 const TILE_INSET := 4.0
 const TILE_CAPTION_HEIGHT := 46.0
 const TERRAIN_TACTICS := {
-	"dust": "借石脊缺口把兽群引成一列。浮尘出现时，绕开沙带保留视野。",
+	"dust": "从第 2 波起借石脊缺口聚兽。看到浮尘时，绕开沙带保留视野。",
 	"roots": "借树根拐角拉开距离。看到扑跃或落点标记，提前换道。",
 	"mud": "沿干路走位，隔着浅泥还击。水面预警出现时，提早撤开。",
 	"fissure": "裂隙发亮就先离开，等熄灭再穿过。追击时也留一条退路。",

@@ -747,6 +747,9 @@ func _draw_hazard(hazard: Dictionary, index: int) -> void:
 	if hazard.kind == "roots":
 		_draw_forest_root(rect, index)
 		return
+	if hazard.kind == "rocks":
+		_draw_dry_ridge(rect, index)
+		return
 	var active: bool = hazard["active"]
 	var warning: bool = hazard["warning"]
 	_place(Vector2.ZERO)
@@ -767,6 +770,38 @@ func _draw_forest_root(bounds: Rect2, index: int) -> void:
 	_place(bounds.get_center(), 1.0, layout == "mirrored", PI * 0.5 if turned else 0.0)
 	var source := Rect2(Vector2((index % 3) * ROOT_ART_TILE.x, 0.0), ROOT_ART_TILE)
 	draw_texture_rect_region(FOREST_ROOTS, Rect2(-extent * 0.5, extent), source)
+
+
+func _draw_dry_ridge(bounds: Rect2, index: int) -> void:
+	var layout := String(game._active_route(game.wave).get("terrain_layout", ""))
+	var turned := layout == "turned"
+	var extent := Vector2(bounds.size.y, bounds.size.x) if turned else bounds.size
+	_place(bounds.get_center(), 1.0, (layout == "mirrored") != (index % 2 == 1),
+		PI * 0.5 if turned else 0.0, extent / 100.0)
+	_oval(Vector2(2.0, 31.0), Vector2(52.0, 24.0), Color("65452d52"))
+	_shape(PackedVector2Array([
+		Vector2(-49, -24), Vector2(-30, -48), Vector2(9, -50), Vector2(46, -30),
+		Vector2(50, 24), Vector2(29, 48), Vector2(-18, 49), Vector2(-48, 28),
+	]), Color("96765a"), 3.5)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-46, 26), Vector2(-17, 24), Vector2(15, 14), Vector2(46, 18),
+		Vector2(28, 45), Vector2(-18, 46),
+	]), Color("6c4f3b"))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-46, -22), Vector2(-29, -45), Vector2(8, -47), Vector2(38, -30),
+		Vector2(13, -18), Vector2(-20, 3),
+	]), Color("baa07f"))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-23, 2), Vector2(13, -19), Vector2(42, -28), Vector2(47, 17),
+		Vector2(16, 19), Vector2(-18, 27),
+	]), Color("a78666"))
+	draw_polyline(PackedVector2Array([
+		Vector2(-4, -45), Vector2(-13, -23), Vector2(0, -8), Vector2(-9, 7), Vector2(-14, 27),
+	]), Color("634633"), 2.7, true)
+	draw_multiline(PackedVector2Array([
+		Vector2(3, -8), Vector2(27, -12), Vector2(27, -12), Vector2(36, -4),
+		Vector2(-35, 7), Vector2(-30, 19), Vector2(15, 25), Vector2(12, 39),
+	]), Color("79553e"), 2.1, true)
 
 
 func _draw_mud(rect: Rect2, active: bool) -> void:

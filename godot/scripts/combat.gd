@@ -25,6 +25,7 @@ const Equipment = preload("res://scripts/hunt_equipment.gd")
 const SLOT_COUNT := 4
 const OFFER_COUNT := 4
 const CAMP_SUPPLY := 6
+const SOLID_TERRAIN := ["roots", "rocks"]
 const MAX_OFFER_PRICE := 1000
 const EMBER_BANK_LIMIT := 8
 const ROUTE_CHALLENGE_KILLS := 3
@@ -959,7 +960,7 @@ func step(delta: float, move: Vector2) -> void:
 	var speed := player.speed + _gear.movement_bonus(_move, previous_move, gear_now, delta, steady, _advanced_last_tick)
 	var stride := 1.0 - HUNTER_STAGGER_SLOW * minf(player.stagger_left / delta, 1.0)
 	var distance := _move * speed * terrain_speed * stride * delta
-	player.position = _move_around_roots(start_position, distance, HUNTER_CONTACT_RADIUS)
+	player.position = _move_around_terrain(start_position, distance, HUNTER_CONTACT_RADIUS)
 	player.visual_travel = player.position - start_position
 	if phase == Phase.PLAY:
 		var actual_motion := player.visual_travel
@@ -1271,7 +1272,7 @@ func _place_field_cache() -> void:
 
 func _field_cache_position(at: Vector2) -> Vector2:
 	var position := _limit_player(at)
-	if _terrain_contains(position, "roots", HUNTER_CONTACT_RADIUS):
+	if _inside_solid_terrain(position, HUNTER_CONTACT_RADIUS):
 		return _nearest_open_landing(position, HUNTER_CONTACT_RADIUS, Vector2.ONE * EDGE)
 	return position
 
@@ -1321,6 +1322,9 @@ func _prepare_hazards() -> void:
 			if wave >= 2:
 				_add_hazard(Rect2(0.10, 0.30, 0.58, 0.14), kind, 0.0)
 				_add_hazard(Rect2(0.32, 0.63, 0.58, 0.14), kind, 5.0)
+			if wave >= 1:
+				_add_hazard(Rect2(0.59, 0.18, 0.074, 0.17), "rocks", 0.0)
+				_add_hazard(Rect2(0.59, 0.57, 0.074, 0.17), "rocks", 0.0)
 
 
 func _add_hazard(normalized: Rect2, kind: String, offset: float) -> void:
@@ -1334,14 +1338,14 @@ func _add_hazard(normalized: Rect2, kind: String, offset: float) -> void:
 			)
 	hazards.append({
 		"rect": Rect2(normalized.position * size, normalized.size * size),
-		"kind": kind, "active": kind == "roots", "warning": false,
+		"kind": kind, "active": kind in SOLID_TERRAIN, "warning": false,
 		"offset": offset, "touched": false, "inside_when_warned": false,
 	})
 
 
 func _update_hazards() -> void:
 	for hazard in hazards:
-		if hazard.kind == "roots":
+		if hazard.kind in SOLID_TERRAIN:
 			continue
 		var cycle := 12.0 - 1.25 * difficulty_index
 		var clock := fmod(maxf(0.0, _wave_elapsed - float(hazard.offset)), cycle)
@@ -1405,6 +1409,13 @@ func _terrain_contains(position: Vector2, kind: String, padding: float = 0.0) ->
 	return false
 
 
+func _inside_solid_terrain(position: Vector2, radius: float) -> bool:
+	for hazard in hazards:
+		if hazard.active and hazard.kind in SOLID_TERRAIN and hazard.rect.grow(radius).has_point(position):
+			return true
+	return false
+
+
 func _player_speed_factor(position: Vector2) -> float:
 	if _terrain_contains(position, "mud"):
 		if _mud_ward_active or (_mud_contact and _mud_slow_left <= 0.0):
@@ -1449,21 +1460,21 @@ func _update_player_terrain(previous: Vector2, delta: float, now: float) -> void
 				_hazard_ready = true
 
 
-func _move_around_roots(from: Vector2, motion: Vector2, radius: float) -> Vector2:
+func _move_around_terrain(from: Vector2, motion: Vector2, radius: float) -> Vector2:
 	var margin := Vector2.ONE * maxf(EDGE, radius)
 	var destination := (from + motion).clamp(margin, size - margin)
-	if not _terrain_contains(destination, "roots", radius):
+	if not _inside_solid_terrain(destination, radius):
 		return destination
 	var horizontal := Vector2(destination.x, from.y)
-	if not is_equal_approx(horizontal.x, from.x) and not _terrain_contains(horizontal, "roots", radius):
+	if not is_equal_approx(horizontal.x, from.x) and not _inside_solid_terrain(horizontal, radius):
 		return horizontal
 	var vertical := Vector2(from.x, destination.y)
-	return from if _terrain_contains(vertical, "roots", radius) else vertical
+	return from if _inside_solid_terrain(vertical, radius) else vertical
 
 
-func _blocking_root(from: Vector2, to: Vector2, padding: float = 0.0) -> Rect2:
+func _blocking_terrain(from: Vector2, to: Vector2, padding: float = 0.0) -> Rect2:
 	for hazard in hazards:
-		if hazard.kind != "roots":
+		if not hazard.active or hazard.kind not in SOLID_TERRAIN:
 			continue
 		var rect: Rect2 = hazard.rect.grow(padding)
 		var top_right := Vector2(rect.end.x, rect.position.y)
@@ -1479,7 +1490,7 @@ func _blocking_root(from: Vector2, to: Vector2, padding: float = 0.0) -> Rect2:
 
 
 func _steer_enemy(enemy: Enemy) -> Vector2:
-	var blocked := _blocking_root(enemy.position, player.position, enemy.radius)
+	var blocked := _blocking_terrain(enemy.position, player.position, enemy.radius)
 	if not blocked.has_area():
 		return enemy.position.direction_to(player.position)
 	var best := INF
@@ -1488,7 +1499,7 @@ func _steer_enemy(enemy: Enemy) -> Vector2:
 	for corner in corners:
 		var target: Vector2 = corner + blocked.get_center().direction_to(corner) * 12.0
 		var score := enemy.position.distance_to(target) + target.distance_to(player.position)
-		if score < best and not _blocking_root(enemy.position, target, enemy.radius).has_area():
+		if score < best and not _blocking_terrain(enemy.position, target, enemy.radius).has_area():
 			step_target = target
 			best = score
 	return enemy.position.direction_to(step_target)
@@ -1498,7 +1509,7 @@ func _collect_drops() -> void:
 	for i in range(drops.size() - 1, -1, -1):
 		var drop := drops[i]
 		if player.position.distance_squared_to(drop.position) <= player.pickup * player.pickup:
-			if drop.route_cache and _blocking_root(player.position, drop.position).has_area():
+			if drop.route_cache and _blocking_terrain(player.position, drop.position).has_area():
 				continue
 			drops.remove_at(i)
 			var elite_drop := not drop.route_cache and drop.amount >= 3
@@ -1543,7 +1554,7 @@ func _plan_spawn() -> void:
 		var radius := float(Catalog.enemy(kind).radius)
 		for edge in [SpawnEdge.TOP, SpawnEdge.BOTTOM]:
 			candidates[edge].x = clampf(candidates[edge].x, player.position.x - 85.0, player.position.x + 85.0)
-			if not _blocking_root(candidates[edge], player.position, radius).has_area():
+			if not _blocking_terrain(candidates[edge], player.position, radius).has_area():
 				open_edges |= 1 << edge
 		if open_edges != 0:
 			preferred = open_edges
@@ -1597,7 +1608,7 @@ func _mouse_pack_spawn(original: Vector2, selected_edge: int, preferred_edges: i
 		if (
 			mouse.position.distance_squared_to(point) <= arrival_gap * arrival_gap
 			and point.distance_squared_to(player.position) >= SPAWN_CLEARANCE * SPAWN_CLEARANCE
-			and not _terrain_contains(point, "roots", mouse.radius)
+			and not _inside_solid_terrain(point, mouse.radius)
 		):
 			return point
 	return original
@@ -1649,7 +1660,7 @@ func _pick_spawn_edge(candidates: Array[Vector2], kind: int, preferred: int, exc
 		var point := candidates[edge]
 		if edge == excluded_edge or (excluded_edge >= 0 and point.distance_squared_to(candidates[excluded_edge]) < 85.0 * 85.0):
 			continue
-		if _terrain_contains(point, "roots", radius):
+		if _inside_solid_terrain(point, radius):
 			continue
 		if escort_kind >= 0 and _escort_positions(point, escort_kind).is_empty():
 			continue
@@ -1741,7 +1752,7 @@ func _escort_positions(at: Vector2, kind: int) -> Array[Vector2]:
 	var positions: Array[Vector2] = []
 	for side in [-1.0, 1.0]:
 		var position := _limit_player(at + forward * 23.0 + forward.orthogonal() * side * 36.0)
-		if _terrain_contains(position, "roots", float(beast.radius)):
+		if _inside_solid_terrain(position, float(beast.radius)):
 			return []
 		positions.append(position)
 	return positions
@@ -1768,7 +1779,7 @@ func _find_target(distance: float, targeting: String, radius: float) -> Enemy:
 		if enemy.hp <= 0:
 			continue
 		var gap := player.position.distance_squared_to(enemy.position)
-		if gap > sight_squared or _blocking_root(player.position, enemy.position).has_area():
+		if gap > sight_squared or _blocking_terrain(player.position, enemy.position).has_area():
 			continue
 		if enemy.tier == "boss" and enemy.vulnerable:
 			return enemy
@@ -1829,7 +1840,7 @@ func _find_flank_target(primary: Enemy, forward: Vector2, distance: float, proje
 		var alignment := forward.dot(offset.normalized())
 		if alignment < min_alignment or alignment > max_alignment:
 			continue
-		if _blocking_root(player.position, enemy.position).has_area():
+		if _blocking_terrain(player.position, enemy.position).has_area():
 			continue
 		var on_ray := Geometry2D.get_closest_point_to_segment(primary.position, player.position, enemy.position)
 		if primary.position.distance_squared_to(on_ray) <= primary_radius * primary_radius:
@@ -1867,7 +1878,7 @@ func _target_priority(enemy: Enemy, targeting: String, sight: float, radius: flo
 				var past_end := maxf(0.0, along - sight)
 				var hit_radius := radius + neighbor.radius
 				var closest := player.position + direction * minf(along, sight)
-				if cross * cross + past_end * past_end <= hit_radius * hit_radius and not _blocking_root(player.position, closest).has_area():
+				if cross * cross + past_end * past_end <= hit_radius * hit_radius and not _blocking_terrain(player.position, closest).has_area():
 					return 1.0
 		"cluster":
 			var coverage := 0.0
@@ -2230,7 +2241,7 @@ func _melee_targets(strike: MeleeStrike, origin: Vector2) -> Array[Enemy]:
 		var in_shape := _in_linear_strike(offset, direction, strike.width + enemy.radius) if linear else (
 			strike.arc >= TAU or offset.is_zero_approx() or offset.normalized().dot(direction) >= facing_limit
 		)
-		if in_shape and not _blocking_root(origin, enemy.position).has_area():
+		if in_shape and not _blocking_terrain(origin, enemy.position).has_area():
 			hits.append(enemy)
 	return hits
 
@@ -2336,7 +2347,7 @@ func _repel_herd_perimeter(herd: Array[Enemy], push: float) -> void:
 
 func _push_beast(enemy: Enemy, motion: Vector2) -> void:
 	var start := enemy.position
-	enemy.position = _move_around_roots(start, motion, enemy.radius)
+	enemy.position = _move_around_terrain(start, motion, enemy.radius)
 	var moved := enemy.position - start
 	if moved.length_squared() > 0.01:
 		enemy.visual_push = moved.limit_length(BEAST_RECOIL_LIMIT)
@@ -2358,7 +2369,7 @@ func _update_projectiles(delta: float) -> void:
 		if projectile.visual_distance < PROJECTILE_TRACE_LIMIT:
 			projectile.visual_distance = minf(PROJECTILE_TRACE_LIMIT, projectile.visual_distance + projectile.position.distance_to(from))
 		projectile.left -= delta
-		if _blocking_root(from, projectile.position).has_area():
+		if _blocking_terrain(from, projectile.position).has_area():
 			_expire_projectile(index)
 			continue
 		var hits: Array[Enemy] = []
@@ -2595,10 +2606,10 @@ func _update_enemies(delta: float) -> void:
 			var direction := offset / gap if gap > 0.0 else Vector2.RIGHT
 			var push := direction * (distance - gap) * 0.3
 			if can_push:
-				at = _move_around_roots(at, push, body_radius)
+				at = _move_around_terrain(at, push, body_radius)
 				enemy.position = at
 			if not other.lane_held_this_tick:
-				other.position = _move_around_roots(other.position, -push, other.radius)
+				other.position = _move_around_terrain(other.position, -push, other.radius)
 		if enemy.staggered > 0.0 or not can_push:
 			continue
 		var radius := body_radius + HUNTER_CONTACT_RADIUS
@@ -2619,7 +2630,7 @@ func _join_ordinary_group(leader: Enemy, member: Enemy) -> void:
 		return
 	if leader.group_style == "edge_pack" and (member.group_entry_edge != leader.group_entry_edge or not _mouse_pack_open(member)):
 		return
-	if _blocking_root(leader.position, member.position, member.radius).has_area():
+	if _blocking_terrain(leader.position, member.position, member.radius).has_area():
 		return
 	member.group_slot = 0 if (leader.group_slots & 1) == 0 else 1
 	leader.group_slots |= 1 << member.group_slot
@@ -2695,7 +2706,7 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 			else:
 				var faces_motion := not enemy.group_style.is_empty() or not enemy.lane_attack.is_empty()
 				enemy.angle = (direction if faces_motion and not direction.is_zero_approx() else toward_player).angle()
-			enemy.position = _move_around_roots(enemy.position, direction * enemy.speed * slow_factor * delta, enemy.radius)
+			enemy.position = _move_around_terrain(enemy.position, direction * enemy.speed * slow_factor * delta, enemy.radius)
 		Attack.WINDUP:
 			var duration := _windup_duration(enemy)
 			enemy.attack_progress = clampf(1.0 - enemy.attack_time / duration, 0.001, 1.0)
@@ -2718,7 +2729,7 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 				_advance_locked_lane(enemy, delta, 1.0 if enemy.uses_boss_lane() else status_speed)
 				return
 			var motion := enemy.attack_direction * _charge_speed(enemy) * slow_factor * minf(delta, enemy.attack_time + delta)
-			var target := _move_around_roots(enemy.position, motion, enemy.radius)
+			var target := _move_around_terrain(enemy.position, motion, enemy.radius)
 			var stopped := target.distance_squared_to(enemy.position + motion) > 0.001 or enemy.attack_time <= 0.0
 			enemy.position = target
 			if stopped:
@@ -2729,7 +2740,7 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 				var direction := _heading_around_fissure(enemy, back, _fissure_in_path(enemy, back))
 				if not direction.is_zero_approx():
 					enemy.angle = direction.angle()
-					enemy.position = _move_around_roots(enemy.position, direction * enemy.speed * slow_factor * 0.72 * delta, enemy.radius)
+					enemy.position = _move_around_terrain(enemy.position, direction * enemy.speed * slow_factor * 0.72 * delta, enemy.radius)
 			if enemy.attack_time <= 0.0:
 				enemy.returning_around_fissure = false
 				if enemy.charge_remaining > 0:
@@ -2761,7 +2772,7 @@ func _follow_ordinary_group(member: Enemy, delta: float, slow_factor: float) -> 
 		else:
 			distance = minf(distance, member.position.distance_to(target))
 	if not direction.is_zero_approx():
-		member.position = _move_around_roots(member.position, direction * distance, member.radius)
+		member.position = _move_around_terrain(member.position, direction * distance, member.radius)
 		member.angle = direction.angle()
 
 
@@ -2812,12 +2823,12 @@ func _follow_formation(escort: Enemy, delta: float, slow_factor: float) -> bool:
 		var forward := Vector2.from_angle(leader.angle)
 		var position := leader.position - forward * 19.0 + forward.orthogonal() * escort.formation_side * 36.0
 		var motion := (position - escort.position).limit_length(escort.speed * 1.25 * slow_factor * delta)
-		escort.position = _move_around_roots(escort.position, motion, escort.radius)
+		escort.position = _move_around_terrain(escort.position, motion, escort.radius)
 		escort.angle = leader.angle
 		return true
 	if escort.attack == Attack.STRIKE:
 		var distance := _charge_speed(leader) * slow_factor * minf(delta, escort.attack_time)
-		escort.position = _move_around_roots(escort.position, escort.attack_direction * distance, escort.radius)
+		escort.position = _move_around_terrain(escort.position, escort.attack_direction * distance, escort.radius)
 	if leader.attack == Attack.RECOVER:
 		escort.formation_leader = null
 		escort.attack_progress = 0.0
@@ -2853,7 +2864,9 @@ func _attack_trigger_range(enemy: Enemy) -> float:
 
 
 func _can_wind_up(enemy: Enemy, toward_player: Vector2) -> bool:
-	return not enemy.rear_swipe or -Vector2.from_angle(enemy.angle).dot(toward_player) >= cos(REAR_SWIPE_ARC * 0.5)
+	if enemy.rear_swipe and -Vector2.from_angle(enemy.angle).dot(toward_player) < cos(REAR_SWIPE_ARC * 0.5):
+		return false
+	return region_index != 0 or not _blocking_terrain(enemy.position, player.position).has_area()
 
 
 func _windup_duration(enemy: Enemy) -> float:
@@ -2952,9 +2965,9 @@ func _lock_leap_landing(enemy: Enemy) -> void:
 	if enemy.attack_chained and enemy.elite_follow_up == "short_leap":
 		motion = motion.limit_length(SHORT_LEAP_REACH)
 	var margin := Vector2.ONE * maxf(EDGE, enemy.radius)
-	var landing := _move_around_roots(enemy.position, motion, enemy.radius).clamp(margin, size - margin)
-	# Resizing can leave even the scaled fallback position inside root padding.
-	enemy.attack_target = _nearest_open_landing(landing, enemy.radius, margin) if _terrain_contains(landing, "roots", enemy.radius) else landing
+	var landing := _move_around_terrain(enemy.position, motion, enemy.radius).clamp(margin, size - margin)
+	# Resizing can leave even the scaled fallback position inside obstacle padding.
+	enemy.attack_target = _nearest_open_landing(landing, enemy.radius, margin) if _inside_solid_terrain(landing, enemy.radius) else landing
 	_aim_at_landing(enemy)
 
 
@@ -2962,7 +2975,7 @@ func _nearest_open_landing(landing: Vector2, radius: float, margin: Vector2) -> 
 	var xs := [landing.x, margin.x, size.x - margin.x]
 	var ys := [landing.y, margin.y, size.y - margin.y]
 	for hazard in hazards:
-		if hazard.kind == "roots" and hazard.active:
+		if hazard.active and hazard.kind in SOLID_TERRAIN:
 			var bounds: Rect2 = hazard.rect.grow(radius + 0.1)
 			xs.append_array([bounds.position.x, bounds.end.x])
 			ys.append_array([bounds.position.y, bounds.end.y])
@@ -2972,7 +2985,7 @@ func _nearest_open_landing(landing: Vector2, radius: float, margin: Vector2) -> 
 		for y in ys:
 			var candidate := Vector2(x, y).clamp(margin, size - margin)
 			var gap := candidate.distance_squared_to(landing)
-			if gap < distance and not _terrain_contains(candidate, "roots", radius):
+			if gap < distance and not _inside_solid_terrain(candidate, radius):
 				closest = candidate
 				distance = gap
 	return closest
@@ -3088,7 +3101,18 @@ func _locked_lane_end(enemy: Enemy, direction: Vector2, reach: float) -> Vector2
 		reach = minf(reach, (edge.x - enemy.position.x) / direction.x)
 	if not is_zero_approx(direction.y):
 		reach = minf(reach, (edge.y - enemy.position.y) / direction.y)
-	return enemy.position + direction * maxf(0.0, reach)
+	var origin := enemy.position
+	var destination := origin + direction * maxf(0.0, reach)
+	for hazard in hazards:
+		if not hazard.active or hazard.kind not in SOLID_TERRAIN:
+			continue
+		var bounds: Rect2 = hazard.rect.grow(enemy.radius)
+		var corners := [bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)]
+		for index in range(corners.size()):
+			var contact = Geometry2D.segment_intersects_segment(origin, destination, corners[index], corners[(index + 1) % corners.size()])
+			if contact != null:
+				reach = minf(reach, origin.distance_to(contact) - 0.1)
+	return origin + direction * maxf(0.0, reach)
 
 
 func _align_locked_lane(enemy: Enemy, speed_factor: float = 1.0) -> void:
@@ -3116,7 +3140,8 @@ func _advance_locked_lane(enemy: Enemy, delta: float, speed_factor: float) -> vo
 	if not enemy.attack_hit:
 		var closest := previous if previous == enemy.position else Geometry2D.get_closest_point_to_segment(player.position, previous, enemy.position)
 		var half_width := enemy.lane_half_width()
-		if player.position.distance_squared_to(closest) <= half_width * half_width:
+		if player.position.distance_squared_to(closest) <= half_width * half_width \
+			and not _blocking_terrain(closest, player.position).has_area():
 			_damage_player(enemy, enemy.attack_direction, enemy.lane_attack == "reed_dash")
 	_align_locked_lane(enemy, speed_factor)
 	if is_zero_approx(enemy.attack_range):
@@ -3165,7 +3190,9 @@ func _sweep_enemy(enemy: Enemy) -> void:
 	if player.position.distance_squared_to(enemy.position) <= NEARBY_CUE_RANGE * NEARBY_CUE_RANGE:
 		cue_played.emit(&"enemy_sweep")
 	var relative := player.position - enemy.position
-	if relative.length_squared() <= enemy.attack_range * enemy.attack_range and (relative.is_zero_approx() or relative.normalized().dot(enemy.attack_direction) >= cos(enemy.attack_arc * 0.5)):
+	if relative.length_squared() <= enemy.attack_range * enemy.attack_range \
+		and (relative.is_zero_approx() or relative.normalized().dot(enemy.attack_direction) >= cos(enemy.attack_arc * 0.5)) \
+		and not _blocking_terrain(enemy.position, player.position).has_area():
 		_damage_player(enemy, enemy.attack_direction, false)
 
 
@@ -3203,7 +3230,7 @@ func _injure(damage: int, direction: Vector2, kind: int, contact: bool = true) -
 	player.invincible = 0.72
 	player.stagger_left = HUNTER_STAGGER_TIME * maxf(0.0, 1.0 - _gear.amount("flinch_time"))
 	var before := player.position
-	player.position = _move_around_roots(before, direction * 22.0, HUNTER_CONTACT_RADIUS)
+	player.position = _move_around_terrain(before, direction * 22.0, HUNTER_CONTACT_RADIUS)
 	var moved := player.position - before
 	hunter_hurt.emit(moved.normalized() if not moved.is_zero_approx() else direction.normalized(), lost)
 	impact.emit(player.position, -1, true)

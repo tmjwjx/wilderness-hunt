@@ -331,7 +331,7 @@ const ROUTES: Dictionary[int, Array] = {
 
 const DRY_VALLEY: Dictionary = {
 	"id": "dry_valley", "name": "旱谷", "terrain": "dust",
-	"description": "在开阔谷地穿过石脊缺口。浮尘预告沙风，身处尘带时远处野兽会变模糊。",
+	"description": "第 2 波起可借石脊缺口聚兽。浮尘预告沙风，站在尘带里时远处野兽会变模糊，武器索敌距离缩短。",
 	"waves": WAVES, "routes": ROUTES, "boss": EnemyKind.BOSS,
 }
 const REGIONS: Array[Dictionary] = [DRY_VALLEY] + RegionCatalog.REGIONS

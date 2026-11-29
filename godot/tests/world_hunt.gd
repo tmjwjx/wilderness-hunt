@@ -77,7 +77,7 @@ func verify() -> void:
 	terrain.start(0, 1)
 	var root: Rect2 = terrain.hazards[0].rect
 	var beside := Vector2(root.position.x - 15.0, root.get_center().y)
-	check(terrain._move_around_roots(beside, Vector2(15.5, 0.0), 12.0) == beside, "roots block movement")
+	check(terrain._move_around_terrain(beside, Vector2(15.5, 0.0), 12.0) == beside, "roots block movement")
 	terrain.start(0, 2)
 	terrain._wave_elapsed = 6.0
 	terrain._update_hazards()
@@ -92,6 +92,7 @@ func verify() -> void:
 	terrain._wave_elapsed = 8.0
 	terrain._update_hazards()
 	check(terrain.metrics.fissures_avoided == 0, "touched fissure not credited")
+	verify_dry_ridge()
 	verify_dust_sight()
 	verify_route_approaches()
 	verify_paired_approaches()
@@ -131,6 +132,57 @@ func verify_dust_sight() -> void:
 		and Arena.dust_beast_tint(270.0, false).a > Arena.dust_beast_tint(500.0, false).a
 		and Arena.dust_beast_tint(500.0, false).a >= 0.5,
 		"The arena keeps nearby beasts and the boss clear while reducing distant silhouettes.")
+
+
+func verify_dry_ridge() -> void:
+	var hunt := Combat.new()
+	hunt.set_size(Vector2(1240.0, 620.0))
+	hunt.start(1, 0)
+	check(hunt.hazards.is_empty(), "The introductory wave stays open.")
+	hunt.seconds_left = 0.001
+	hunt.step(0.02, Vector2.ZERO)
+	hunt.step(Combat.COLLECT_TIME, Vector2.ZERO)
+	check(hunt.continue_hunt(), "The second wave starts through the normal camp action.")
+	var rocks := hunt.hazards.filter(func(hazard: Dictionary) -> bool: return hazard.kind == "rocks")
+	check(rocks.size() == 2 and rocks[0].active and rocks[1].active, "The second Dry Valley wave opens a pass between two solid ridges.")
+	if rocks.size() != 2:
+		return
+	var upper: Rect2 = rocks[0].rect
+	var lower: Rect2 = rocks[1].rect
+	var gap_y := (upper.end.y + lower.position.y) * 0.5
+	var entry := Vector2(upper.position.x - 30.0, gap_y)
+	var exit := Vector2(upper.end.x + 30.0, gap_y)
+	var approach := Vector2(entry.x, upper.get_center().y)
+	var body := Combat.HUNTER_CONTACT_RADIUS
+	var boss := Combat.Enemy.new(approach - Vector2(35.0, 0.0), Catalog.EnemyKind.BOSS, Catalog.enemy(Catalog.EnemyKind.BOSS))
+	check(hunt._move_around_terrain(approach, Vector2(25.0, 0.0), body) == approach
+		and not hunt._blocking_terrain(entry, exit, boss.radius).has_area()
+		and hunt._move_around_terrain(entry, exit - entry, body).is_equal_approx(exit),
+		"Rocks block movement, and the visible pass fits a hunter or boss.")
+	var stopped := hunt._locked_lane_end(boss, Vector2.RIGHT, 260.0)
+	check(absf(upper.position.x - boss.radius - stopped.x - 0.1) < 0.01
+		and not hunt._inside_solid_terrain(stopped, boss.radius),
+		"A locked charge stops at the ridge, matching its planned extent.")
+	hunt.player.position = entry
+	for offset in [-28.0, 28.0]:
+		var chaser := Combat.Enemy.new(exit + Vector2(55.0, offset), Catalog.EnemyKind.BOAR, Catalog.enemy(Catalog.EnemyKind.BOAR))
+		for frame in range(220):
+			hunt._move_enemy(chaser, 1.0 / 60.0)
+			if chaser.position.x < upper.position.x:
+				break
+		check(chaser.position.x < upper.position.x and chaser.position.y > upper.end.y and chaser.position.y < lower.position.y,
+			"Beasts on either side of the passage converge through it when pursuing the hunter.")
+	var foremost := Combat.Enemy.new(exit, Catalog.EnemyKind.BOAR, Catalog.enemy(Catalog.EnemyKind.BOAR))
+	var further := Combat.Enemy.new(exit + Vector2(39.0, 0.0), Catalog.EnemyKind.BOAR, Catalog.enemy(Catalog.EnemyKind.BOAR))
+	var hidden := Combat.Enemy.new(Vector2(exit.x, approach.y), Catalog.EnemyKind.BOAR, Catalog.enemy(Catalog.EnemyKind.BOAR))
+	for beast in [foremost, further, hidden]:
+		beast.staggered = 3.0
+		beast.hp = 300
+		hunt.enemies.append(beast)
+	for frame in range(44):
+		hunt.step(1.0 / 60.0, Vector2.ZERO)
+	check(foremost.hp < 300 and further.hp < 300 and hidden.hp == 300,
+		"The opening channels a bone spear into two beasts, with cover from the ridge.")
 
 
 func verify_route_approaches() -> void:

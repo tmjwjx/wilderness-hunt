@@ -144,7 +144,7 @@ func _fill_field() -> void:
 		var kind: int = pool[_game.rng.randi_range(0, pool.size() - 1)]
 		if at.distance_squared_to(_game.player.position) < 95.0 * 95.0:
 			continue
-		if not _game._terrain_contains(at, "roots", float(Catalog.enemy(kind).radius)):
+		if not _game._inside_solid_terrain(at, float(Catalog.enemy(kind).radius)):
 			_game._spawn_enemy(at, kind)
 
 

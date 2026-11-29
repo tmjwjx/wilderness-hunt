@@ -340,7 +340,7 @@ func pick_direction(combat: Combat, heading: Vector2, preferred_direction: int) 
 	var boss: Combat.Enemy
 	for drop in combat.drops:
 		var gap := player_pos.distance_squared_to(drop.position)
-		if gap < material_gap_sq and not combat._blocking_root(player_pos, drop.position).has_area():
+		if gap < material_gap_sq and not combat._blocking_terrain(player_pos, drop.position).has_area():
 			material_gap_sq = gap
 			nearest_material = drop.position
 	if combat.phase == Combat.Phase.COLLECT:
@@ -427,5 +427,5 @@ func _forecast(combat: Combat, start: Vector2, direction: Vector2, seconds: floa
 		var step_time := offset + index * slice
 		var stagger := clampf(combat.player.stagger_left - step_time, 0.0, slice)
 		var stride := combat.player.speed * combat._player_speed_factor(here) * (slice - Combat.HUNTER_STAGGER_SLOW * stagger)
-		here = combat._move_around_roots(here, direction * stride, Combat.HUNTER_CONTACT_RADIUS)
+		here = combat._move_around_terrain(here, direction * stride, Combat.HUNTER_CONTACT_RADIUS)
 	return here

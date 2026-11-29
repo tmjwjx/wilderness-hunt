@@ -117,5 +117,5 @@ func _fill_field(model: TimedCombat) -> void:
 			break
 		var at := Vector2(model.rng.randf_range(28, model.size.x - 28), model.rng.randf_range(28, model.size.y - 28))
 		var kind: int = pool[model.rng.randi_range(0, pool.size() - 1)]
-		if at.distance_squared_to(model.player.position) >= 95.0 * 95.0 and not model._terrain_contains(at, "roots", float(Catalog.enemy(kind).radius)):
+		if at.distance_squared_to(model.player.position) >= 95.0 * 95.0 and not model._inside_solid_terrain(at, float(Catalog.enemy(kind).radius)):
 			model._spawn_enemy(at, kind)
