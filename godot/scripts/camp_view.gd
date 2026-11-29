@@ -13,6 +13,12 @@ const EDGE := Color("755846")
 const LIGHT := Color("f4e4cc")
 const COPPER := Color("df9c59")
 const OFFER_COLUMNS := 2
+const LEGACY_ITEM_MARKS := {
+	"rope_scale": "resource_scale",
+	"horn_stone": "sharp_stone",
+	"crush_rune": "hammer_rune",
+	"bone_charm": "bone_ward",
+}
 
 signal exit_requested
 
@@ -187,6 +193,10 @@ func _label_with_icon(parent: Node, caption: String, id: StringName, font_size: 
 
 static func _weapon_icon(id: String) -> StringName:
 	return &"weapon" if id.is_empty() else StringName(Catalog.WEAPONS[id].get("family", id))
+
+
+static func _item_icon(id: String) -> StringName:
+	return StringName("item_" + String(LEGACY_ITEM_MARKS.get(id, id)))
 
 
 func present(model: Combat, profile: HuntProgress = null) -> void:
@@ -404,17 +414,12 @@ func _refresh_inventory() -> void:
 		var limit := int(item.get("max_stacks", 0))
 		var count := int(counts[id])
 		var caption := "%s  %d/%d" % [name_text, count, limit] if limit > 0 else "%s × %d" % [name_text, count]
+		var title := _label_with_icon(_inventory, caption, _item_icon(id), 15, LIGHT)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var refund := game.resource_sell_value(id) if _replacement < 0 else -1
 		if refund < 0:
-			Ui.label(_inventory, caption, 15, LIGHT)
 			continue
-		var row := HBoxContainer.new()
-		_inventory.add_child(row)
-		var title := Ui.label(row, caption, 15, LIGHT)
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var sell_button := Ui.button(row, tr("出售 +%d") % refund, _request_resource_sale.bind(id))
+		var sell_button := Ui.button(title.get_parent(), tr("出售 +%d") % refund, _request_resource_sale.bind(id))
 		sell_button.custom_minimum_size.y = 32.0
 		Ui.set_button_icon(sell_button, &"material")
 		_resource_sell_buttons[id] = sell_button
@@ -757,8 +762,8 @@ func _show_shop() -> Button:
 		grid.add_child(card)
 		var group := Ui.column(card, 4)
 		var consumable := not is_weapon and Combat.is_consumable_item(id)
-		var icon := _weapon_icon(id) if is_weapon else (&"health" if consumable else &"material")
-		var item_title := _label_with_icon(group, tr(String(data["name"])), icon, 19, LIGHT)
+		var icon := _weapon_icon(id) if is_weapon else _item_icon(id)
+		var item_title := _label_with_icon(group, tr(String(data["name"])), icon, 19, LIGHT, 22)
 		item_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var detail := Ui.label(group, tr(String(data["description"])), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -616,6 +616,15 @@ func _verify_catalog() -> void:
 				keys.append(String(route.approach))
 	for key in keys:
 		_check(TranslationServer.translate(key) != key, "English catalog translation for " + key)
+	var glyphs := {}
+	for id: String in Catalog.ITEMS:
+		var texture := Ui.icon(StringName("item_" + id))
+		if texture == null:
+			_check(false, id + " has a camp item glyph")
+			continue
+		var signature := texture.get_image().get_data().hex_encode().sha256_text()
+		_check(not glyphs.has(signature), id + " has a distinct camp item glyph")
+		glyphs[signature] = id
 
 
 func _verify_boss_briefings(scene: Control) -> void:
@@ -783,6 +792,7 @@ func _verify_shop_focus_layout(scene: Control) -> void:
 		_press_joy(JOY_BUTTON_DPAD_RIGHT)
 		await process_frame
 		var item: Button = camp._offer_buttons[3]
+		var item_mark := (item.get_parent().get_child(0).get_child(0) as TextureRect).texture
 		var balance := model.materials
 		_click_control(item)
 		await process_frame
@@ -791,6 +801,9 @@ func _verify_shop_focus_layout(scene: Control) -> void:
 		_check(model.offers[3].purchased and model.materials == balance - 13 and camp._offer_buttons[3].disabled
 			and offer.has_focus() and stock.get_global_rect().encloses(offer.get_global_rect()),
 			context + " a mouse click buys the item once and keeps the next purchase on the same row")
+		var owned_mark := camp._inventory.get_child(-1).get_child(0) as TextureRect
+		_check(owned_mark.texture == item_mark and owned_mark.texture == Ui.icon(&"item_bitter_leaves"),
+			context + " preserves the item's glyph from the shop card to the inventory")
 		model.materials = 30
 		model.offers[2].price = 99
 		model.offers[3] = {"id": "bone_cup", "kind": "item", "price": 13, "purchased": false}
