@@ -280,9 +280,9 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "", preferr
 		recovery_text = "生命已满"
 	var recovery := Ui.button(_footer, recovery_text, _heal)
 	Ui.set_button_icon(recovery, &"health")
-	recovery.disabled = (
-		not game.route_options.is_empty() or _replacement >= 0 or not game.heal_available
-		or game.materials < Combat.HEAL_PRICE or game.player.hp >= game.player.max_hp
+	_set_action_available(recovery,
+		game.route_options.is_empty() and _replacement < 0 and game.heal_available
+		and game.materials >= Combat.HEAL_PRICE and missing_hp > 0
 	)
 	var stretch := Control.new()
 	stretch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -295,18 +295,20 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "", preferr
 		save_button = Ui.button(_footer, "保存并返回", func(): exit_requested.emit())
 		Ui.set_button_icon(save_button, &"save")
 	var continue_button := Ui.button(_footer, "继续狩猎", func(): game.continue_hunt(), true)
-	continue_button.disabled = not game.route_options.is_empty() or _replacement >= 0
+	_set_action_available(continue_button, game.route_options.is_empty() and _replacement < 0)
 	continue_button.custom_minimum_size.x = 138.0
 	Ui.set_button_icon(continue_button, &"play")
 	var entry := first_available if first_available != null else save_button
-	_wave_report_button.disabled = _replacement >= 0 or game.last_weapon_wave().is_empty()
-	_wave_report_button.focus_mode = Control.FOCUS_NONE if _wave_report_button.disabled else Control.FOCUS_ALL
-	_abilities_button.disabled = _replacement >= 0
-	_abilities_button.focus_mode = Control.FOCUS_NONE if _abilities_button.disabled else Control.FOCUS_ALL
+	var leftmost := entry
+	var offer_index := _offer_buttons.find(entry)
+	if offer_index >= 0:
+		leftmost = _nearby_offer(offer_index - offer_index % OFFER_COLUMNS)
+	_set_action_available(_wave_report_button, _replacement < 0 and not game.last_weapon_wave().is_empty())
+	_set_action_available(_abilities_button, _replacement < 0)
 	if entry != null and not _abilities_button.disabled:
 		_abilities_button.focus_neighbor_right = _abilities_button.get_path_to(entry)
-		entry.focus_neighbor_left = entry.get_path_to(_abilities_button)
-	_link_resource_focus(entry, continue_button)
+		leftmost.focus_neighbor_left = leftmost.get_path_to(_abilities_button)
+	_link_resource_focus(entry, leftmost, continue_button)
 
 	if _replacement >= 0:
 		for slot_button in _slots:
@@ -393,7 +395,7 @@ func _refresh_inventory() -> void:
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			Ui.set_button_icon(button, _weapon_icon(weapon))
 			var cost := game.weapon_purchase_cost(_replacement, index)
-			button.disabled = cost < 0 or cost > game.materials
+			_set_action_available(button, cost >= 0 and cost <= game.materials)
 			button.focus_entered.connect(_preview_swap.bind(index))
 			button.mouse_entered.connect(func():
 				if not button.disabled:
@@ -542,11 +544,16 @@ func _close_abilities() -> void:
 	_overlay_return = null
 
 
-func _link_resource_focus(entry: Button, continue_button: Button) -> void:
+static func _set_action_available(button: Button, available: bool) -> void:
+	button.disabled = not available
+	button.focus_mode = Control.FOCUS_ALL if available else Control.FOCUS_NONE
+
+
+func _link_resource_focus(entry: Button, leftmost: Button, continue_button: Button) -> void:
 	if _resource_sell_buttons.is_empty():
 		return
 	var buttons := _resource_sell_buttons.values()
-	entry.focus_neighbor_left = entry.get_path_to(buttons.front())
+	leftmost.focus_neighbor_left = leftmost.get_path_to(buttons.front())
 	if entry.get_parent() == _footer:
 		continue_button.focus_neighbor_left = continue_button.get_path_to(entry)
 	for index in range(buttons.size()):
@@ -578,14 +585,14 @@ func _weapon_management_row(slot: int, caption: String) -> void:
 	var upgrade_cost := game.upgrade_price(slot)
 	var upgrade_text := tr("强化 %d") % upgrade_cost if upgrade_cost >= 0 else "满级"
 	var upgrade := Ui.button(row, upgrade_text, _upgrade_weapon.bind(slot))
-	upgrade.disabled = upgrade_cost < 0 or game.materials < upgrade_cost
+	_set_action_available(upgrade, upgrade_cost >= 0 and game.materials >= upgrade_cost)
 	upgrade.custom_minimum_size.y = 32.0
 	Ui.set_button_icon(upgrade, &"upgrade")
 	_upgrade_buttons[slot] = upgrade
 	var sell_value := game.sell_value(slot)
 	var sell_text := tr("出售 +%d") % sell_value if sell_value >= 0 else "保留"
 	var sell := Ui.button(row, sell_text, _request_sell.bind(slot))
-	sell.disabled = sell_value < 0
+	_set_action_available(sell, sell_value >= 0)
 	sell.custom_minimum_size.y = 32.0
 	Ui.set_button_icon(sell, &"material")
 	if upgrade_cost >= 0:
@@ -726,7 +733,7 @@ func _show_shop() -> Button:
 	var refresh_text := tr("刷新 · %d 材料") % int(refresh_quote.price) if not refresh_quote.is_empty() else "刷新不可用"
 	var refresh := Ui.button(actions, refresh_text, _refresh_shop)
 	Ui.set_button_icon(refresh, &"reroll")
-	refresh.disabled = refresh_quote.is_empty() or game.materials < int(refresh_quote.minimum_balance)
+	_set_action_available(refresh, not refresh_quote.is_empty() and game.materials >= int(refresh_quote.minimum_balance))
 	if not refresh_quote.is_empty() and int(refresh_quote.reserved_index) >= 0:
 		var id: String = game.offers[refresh_quote.reserved_index].id
 		var weapon := tr(String(Catalog.WEAPONS[id].name))
@@ -813,8 +820,7 @@ func _show_shop() -> Button:
 		if index == companion:
 			button.accessibility_name = "%s · %s" % [tr(String(data.name)), caption]
 		Ui.set_button_icon(button, &"check" if offer["purchased"] else &"material")
-		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < required
-		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
+		_set_action_available(button, _replacement < 0 and not offer.purchased and blocked.is_empty() and game.materials >= required)
 		_offer_buttons.append(button)
 		if not button.disabled and first == null:
 			first = button
@@ -822,6 +828,11 @@ func _show_shop() -> Button:
 		var button := _offer_buttons[index]
 		if button.disabled:
 			continue
+		if index % OFFER_COLUMNS > 0:
+			var previous := _offer_buttons[index - 1]
+			if not previous.disabled:
+				previous.focus_neighbor_right = previous.get_path_to(button)
+				button.focus_neighbor_left = button.get_path_to(previous)
 		var above := _vertical_offer(index, -1)
 		var below := _vertical_offer(index, 1)
 		if above != null:

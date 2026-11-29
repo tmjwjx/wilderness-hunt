@@ -421,7 +421,8 @@ func _verify_opening_refresh_control(scene: Control) -> void:
 		var quote := model.refresh_quote()
 		var id: String = model.offers[quote.reserved_index].id
 		var caption := scene.tr("刷新会保留%s · 至少持有 %d 材料") % [scene.tr(Catalog.WEAPONS[id].name), quote.minimum_balance]
-		_check(refresh.disabled and note.text == caption and note.get_visible_line_count() == note.get_line_count(),
+		_check(refresh.disabled and refresh.focus_mode == Control.FOCUS_NONE
+			and note.text == caption and note.get_visible_line_count() == note.get_line_count(),
 			language + " displays the protected weapon and required balance at the smallest window")
 		var companion: Button = camp._offer_buttons[quote.reserved_index]
 		var purchase := scene.tr("添置副武器 · %d 材料") % Combat.CAMP_SUPPLY
@@ -432,10 +433,22 @@ func _verify_opening_refresh_control(scene: Control) -> void:
 			and guide != null and guide.text == scene.tr("添置副武器后，两把武器会各自出手。")
 			and camp._stock_scroll.get_global_rect().encloses(guide.get_global_rect()),
 			language + " a zero-pickup slinger can find the complementary weapon with the default focus")
+		var same_row: Button = camp._offer_buttons[0]
+		_press_joy(JOY_BUTTON_DPAD_LEFT)
+		_check(not same_row.disabled and same_row.has_focus(),
+			language + " pressing left from the recommended weapon reaches the other affordable offer")
+		_press_key(KEY_RIGHT)
+		_check(companion.has_focus() and model.materials == Combat.CAMP_SUPPLY,
+			language + " pressing right restores the recommendation without spending materials")
+		_press_key(KEY_LEFT)
+		_check(same_row.has_focus(), language + " keyboard left follows the same offer row")
+		_press_joy(JOY_BUTTON_DPAD_RIGHT)
+		_check(companion.has_focus(), language + " controller right follows the same offer row")
 		model.materials = Combat.CAMP_SUPPLY - 1
 		camp.present(model)
 		companion = camp._offer_buttons[quote.reserved_index]
-		_check(companion.disabled and companion.text == scene.tr("需 %d 材料") % Combat.CAMP_SUPPLY,
+		_check(companion.disabled and companion.focus_mode == Control.FOCUS_NONE
+			and companion.text == scene.tr("需 %d 材料") % Combat.CAMP_SUPPLY,
 			language + " a short balance does not promote the offhand purchase")
 		model.materials = int(quote.minimum_balance)
 		camp.present(model)
