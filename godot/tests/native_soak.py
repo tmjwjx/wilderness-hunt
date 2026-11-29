@@ -179,10 +179,15 @@ def main():
     if config.window or config.realtime:
         passed = passed and len(steady_rss) >= 2
     restart = None
-    if background and passed and child.returncode == 0:
+    if not config.probe and passed and child.returncode == 0:
         restart_path = scratch / "profile-restart.json"
         restart_log = scratch / "restart-engine.log"
         restart_command = [*command, "--verify-restart"]
+        if config.window:
+            position = restart_command.index(str(engine)) + 1
+            restart_command[position:position] = ["--headless", "--audio-driver", "Dummy"]
+        if config.realtime:
+            restart_command.remove("--realtime")
         restart_command[restart_command.index("--log-file") + 1] = str(restart_log)
         with (scratch / "restart.out").open("w", encoding="utf-8") as console:
             try:

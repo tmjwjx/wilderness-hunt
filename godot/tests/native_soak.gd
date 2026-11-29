@@ -23,7 +23,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] not in ["--probe", "--realtime"]):
+	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] not in ["--probe", "--realtime", "--verify-restart"]):
 		_fail("Pass a fresh absolute report directory and the absolute hunt_test_policy.gd path.")
 		return
 	var probe := args.size() == 3 and args[2] == "--probe"
@@ -31,6 +31,9 @@ func _run() -> void:
 	var scratch := args[0]
 	if not scratch.is_absolute_path() or not args[1].is_absolute_path() or not DirAccess.dir_exists_absolute(scratch):
 		_fail("The report directory and policy must use absolute paths, and the report directory must exist.")
+		return
+	if args.has("--verify-restart"):
+		await _verify_restart(scratch)
 		return
 	var report_path := scratch.path_join("events.jsonl")
 	var saves := scratch.path_join("saves")
@@ -44,14 +47,7 @@ func _run() -> void:
 		return
 	_policy = policy.new()
 
-	_scene = Main.instantiate()
-	_scene.score_path = saves.path_join("records.cfg")
-	_scene.preferences_path = saves.path_join("preferences.cfg")
-	_scene.hunt_path = saves.path_join("checkpoint.cfg")
-	_scene.profile_path = saves.path_join("profile.cfg")
-	_scene.tutorial_path = saves.path_join("tutorial.cfg")
-	root.add_child(_scene)
-	await process_frame
+	await _open_scene(saves)
 	if _scene.arena._atlas == null or _scene.game.phase != Combat.Phase.TITLE or _scene.progress.run_count != 0:
 		_fail("Expected an imported sprite atlas and a fresh profile on the title screen.")
 		return
@@ -103,6 +99,60 @@ func _run() -> void:
 		"clear": cleared, "attempts": profile.run_count, "persisted_clears": profile.clear_count,
 		"checkpoint_cleared": checkpoint_cleared, "draws": Engine.get_frames_drawn() - start_draws, "passed": passed,
 	})
+	quit(0 if passed else 1)
+
+
+func _open_scene(saves: String) -> void:
+	_scene = Main.instantiate()
+	_scene.score_path = saves.path_join("records.cfg")
+	_scene.preferences_path = saves.path_join("preferences.cfg")
+	_scene.hunt_path = saves.path_join("checkpoint.cfg")
+	_scene.profile_path = saves.path_join("profile.cfg")
+	_scene.tutorial_path = saves.path_join("tutorial.cfg")
+	root.add_child(_scene)
+	await process_frame
+
+
+func _verify_restart(scratch: String) -> void:
+	if DisplayServer.get_name() != "headless":
+		_fail("Use a new headless process to reopen a soak profile.")
+		return
+	var end_states: Dictionary[String, Dictionary] = {}
+	for line in FileAccess.get_file_as_string(scratch.path_join("events.jsonl")).split("\n", false):
+		var event: Variant = JSON.parse_string(line)
+		if event is Dictionary and event.get("event") == "result" and event.get("region") is String:
+			end_states[event.region] = event
+	await _open_scene(scratch.path_join("saves"))
+	var profile: Progress = _scene.progress
+	var journal := profile.recent_hunts()
+	var reopened: Array[String] = []
+	for region in range(REGION_COUNT):
+		var ground: Dictionary = Catalog.REGIONS[region]
+		var expected: Dictionary = end_states.get(ground.id, {})
+		var matching := journal.filter(func(entry: Dictionary): return entry.region == ground.id)
+		if matching.size() != 1 or not profile.has_cleared(region, 0):
+			continue
+		var entry: Dictionary = matching[0]
+		var details: Dictionary = entry.get("playtest", {})
+		if entry.won and entry.difficulty == 0 and entry.wave == ground.waves.size() and expected.get("won", false) \
+			and entry.wave == expected.get("wave", -1) and details.get("routes") == expected.get("routes") \
+			and not details.get("loadout", []).is_empty() and details.get("battle_seconds", 0.0) > 0.0:
+			reopened.append(ground.id)
+	var passed: bool = (
+		profile.run_count == REGION_COUNT and profile.clear_count == REGION_COUNT and journal.size() == REGION_COUNT
+		and end_states.size() == REGION_COUNT and reopened.size() == REGION_COUNT and _checkpoint_gone()
+		and _scene.game.phase == Combat.Phase.TITLE and not _scene.home.get_node("%Continue").visible
+	)
+	var report := FileAccess.open(scratch.path_join("profile-restart.json"), FileAccess.WRITE)
+	if report == null:
+		_fail("Unable to write the cold restart verification.")
+		return
+	report.store_line(JSON.stringify({
+		"passed": passed, "version": _version(), "pid": OS.get_process_id(),
+		"clears": profile.clear_count, "journal_runs": journal.size(), "grounds": reopened,
+		"checkpoint_cleared": _checkpoint_gone(),
+	}))
+	report.close()
 	quit(0 if passed else 1)
 
 
