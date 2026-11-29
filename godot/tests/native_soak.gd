@@ -10,11 +10,17 @@ const WINDOW_SIZE := Vector2i(1920, 1080)
 const MAX_HUNT_TICKS := 1200 * 60
 const REGION_COUNT := 3
 const FIRST_SEED := 97001
+const PIXEL_SAMPLE_TICKS := 600
 
 var _policy: RefCounted
 var _scene: Control
 var _report: FileAccess
 var _headless_realtime := false
+var _offscreen := false
+var _render_target: SubViewport
+var _offscreen_frames := 0
+var _offscreen_samples := 0
+var _last_image_hash := ""
 
 
 func _initialize() -> void:
@@ -23,11 +29,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] not in ["--probe", "--realtime", "--verify-restart"]):
+	if args.size() < 2 or args.size() > 3 or (args.size() == 3 and args[2] not in ["--probe", "--realtime", "--offscreen", "--verify-restart"]):
 		_fail("Pass a fresh absolute report directory and the absolute hunt_test_policy.gd path.")
 		return
 	var probe := args.size() == 3 and args[2] == "--probe"
 	_headless_realtime = args.size() == 3 and args[2] == "--realtime"
+	_offscreen = args.has("--offscreen")
 	var scratch := args[0]
 	if not scratch.is_absolute_path() or not args[1].is_absolute_path() or not DirAccess.dir_exists_absolute(scratch):
 		_fail("The report directory and policy must use absolute paths, and the report directory must exist.")
@@ -62,22 +69,35 @@ func _run() -> void:
 		_fail("The soak requires 1× speed and 60 physics ticks per second.")
 		return
 
-	_scene._set_volume(0 if _headless_realtime else 6)
-	_scene._set_music_volume(0 if _headless_realtime else 6)
+	_scene._set_volume(0 if _headless_realtime or _offscreen else 6)
+	_scene._set_music_volume(0 if _headless_realtime or _offscreen else 6)
 	Engine.max_fps = 60
-	root.size = WINDOW_SIZE
-	if not _headless_realtime:
-		root.title = "Wilderness Hunt · Stability Test"
-		root.move_to_center()
+	if _offscreen:
+		root.min_size = Vector2i(160, 76)
+		root.size = Vector2i(300, 115)
+		root.title = "Wilderness Hunt · GPU Stability Test"
+		root.unfocusable = true
+		RenderingServer.render_loop_enabled = false
+		process_frame.connect(_draw_offscreen)
+		RenderingServer.frame_post_draw.connect(_count_offscreen_frame)
+		await create_timer(0.45).timeout
+	else:
+		root.size = WINDOW_SIZE
+		if not _headless_realtime:
+			root.title = "Wilderness Hunt · Stability Test"
+			root.move_to_center()
 	await process_frame
-	_event("realtime_headless" if _headless_realtime else "native", {
+	var mode := "offscreen_gpu" if _offscreen else ("realtime_headless" if _headless_realtime else "native")
+	_event(mode, {
 		"version": _version(), "godot": Engine.get_version_info().string, "os": OS.get_name(),
 		"driver": DisplayServer.get_name(), "renderer": RenderingServer.get_current_rendering_driver_name(),
 		"gpu": RenderingServer.get_video_adapter_name(), "audio": AudioServer.get_driver_name(),
 		"window": str(root.size), "pads": Input.get_connected_joypads().size(), "time_scale": Engine.time_scale,
 		"physics_hz": Engine.physics_ticks_per_second, "pid": OS.get_process_id(),
+		"render_target": str(_render_target.size) if _offscreen else "",
 	})
-	var start_draws := Engine.get_frames_drawn()
+	var start_draws := _drawn_frames()
+	var start_desktop_frames := Engine.get_frames_drawn()
 	var cleared := 0
 	for region in range(REGION_COUNT):
 		if not await _hunt_live(region, FIRST_SEED + region):
@@ -95,10 +115,16 @@ func _run() -> void:
 	profile.load_from(_scene.profile_path)
 	var checkpoint_cleared := _checkpoint_gone()
 	var passed := cleared == REGION_COUNT and profile.clear_count == REGION_COUNT and profile.run_count == REGION_COUNT and checkpoint_cleared
+	var desktop_frames := Engine.get_frames_drawn() - start_desktop_frames
+	if _offscreen:
+		passed = passed and desktop_frames == 0
 	_event("terminal", {
 		"clear": cleared, "attempts": profile.run_count, "persisted_clears": profile.clear_count,
-		"checkpoint_cleared": checkpoint_cleared, "draws": Engine.get_frames_drawn() - start_draws, "passed": passed,
+		"checkpoint_cleared": checkpoint_cleared, "draws": _drawn_frames() - start_draws,
+		"sampled_images": _offscreen_samples, "desktop_frames": desktop_frames, "passed": passed,
 	})
+	_stop_offscreen()
+	await process_frame
 	quit(0 if passed else 1)
 
 
@@ -109,8 +135,66 @@ func _open_scene(saves: String) -> void:
 	_scene.hunt_path = saves.path_join("checkpoint.cfg")
 	_scene.profile_path = saves.path_join("profile.cfg")
 	_scene.tutorial_path = saves.path_join("tutorial.cfg")
-	root.add_child(_scene)
+	if _offscreen:
+		_render_target = SubViewport.new()
+		_render_target.size = WINDOW_SIZE
+		@warning_ignore("integer_division")
+		var logical_width := WINDOW_SIZE.x * root.content_scale_size.y / WINDOW_SIZE.y
+		_render_target.size_2d_override = Vector2i(logical_width, root.content_scale_size.y)
+		_render_target.size_2d_override_stretch = true
+		_render_target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(_render_target)
+		_render_target.add_child(_scene)
+	else:
+		root.add_child(_scene)
 	await process_frame
+
+
+func _draw_offscreen() -> void:
+	RenderingServer.force_draw(false)
+
+
+func _count_offscreen_frame() -> void:
+	_offscreen_frames += 1
+
+
+func _drawn_frames() -> int:
+	return _offscreen_frames if _offscreen else Engine.get_frames_drawn()
+
+
+func _sample_offscreen(region: String, ticks: int) -> bool:
+	RenderingServer.force_sync()
+	var image := _render_target.get_texture().get_image()
+	if image == null or image.get_size() != WINDOW_SIZE:
+		_event("error", {"message": "No 1080p frame was available for readback.", "region": region, "ticks": ticks})
+		return false
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(image.get_data())
+	var fingerprint := digest.finish().hex_encode()
+	if fingerprint == _last_image_hash:
+		_event("error", {"message": "The GPU target stopped changing.", "region": region, "ticks": ticks})
+		return false
+	if ticks == PIXEL_SAMPLE_TICKS:
+		var folder: String = _scene.profile_path.get_base_dir().get_base_dir()
+		if image.save_png(folder.path_join(region + "-render.png")) != OK:
+			_event("error", {"message": "Unable to save the sampled frame.", "region": region})
+			return false
+	_last_image_hash = fingerprint
+	_offscreen_samples += 1
+	_event("image_sample", {"region": region, "ticks": ticks, "draws": _offscreen_frames, "sha256": fingerprint})
+	return true
+
+
+func _stop_offscreen() -> void:
+	if not is_instance_valid(_render_target):
+		return
+	if process_frame.is_connected(_draw_offscreen):
+		process_frame.disconnect(_draw_offscreen)
+		RenderingServer.frame_post_draw.disconnect(_count_offscreen_frame)
+		RenderingServer.render_loop_enabled = true
+		RenderingServer.force_sync()
+	_render_target.free()
 
 
 func _verify_restart(scratch: String) -> void:
@@ -181,7 +265,8 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 	var routes: Array[String] = []
 	var purchases: Array[String] = []
 	var started := Time.get_ticks_msec()
-	var start_draws := Engine.get_frames_drawn()
+	var start_draws := _drawn_frames()
+	var start_samples := _offscreen_samples
 	var region_id: String = Catalog.REGIONS[region].id
 	_event("run", {"region": region_id, "seed": seed_number, "difficulty": "normal", "arena": str(combat.size)})
 	while ticks < MAX_HUNT_TICKS and combat.phase in [Combat.Phase.PAUSE, Combat.Phase.CAMP, Combat.Phase.PLAY, Combat.Phase.COLLECT]:
@@ -204,7 +289,7 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 					break
 				_event("camp", {
 					"region": region_id, "wave": camps, "hp": combat.player.hp, "materials": combat.materials,
-					"draws": Engine.get_frames_drawn() - start_draws, "elapsed_ms": Time.get_ticks_msec() - started,
+					"draws": _drawn_frames() - start_draws, "elapsed_ms": Time.get_ticks_msec() - started,
 				})
 				_scene.camp._refresh()
 				await create_timer(0.35).timeout
@@ -220,11 +305,17 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 				if combat.wave == combat.wave_count() - 1:
 					boss_ticks += 1
 				ticks += 1
+				if _offscreen and ticks % PIXEL_SAMPLE_TICKS == 0 and not _sample_offscreen(region_id, ticks):
+					break
 	_drive(Vector2.ZERO)
-	var draws := Engine.get_frames_drawn() - start_draws
+	var draws := _drawn_frames() - start_draws
 	var elapsed_ms := Time.get_ticks_msec() - started
 	var simulated_ms := ticks * 1000.0 / Engine.physics_ticks_per_second
 	var pacing_ok := float(elapsed_ms) >= simulated_ms * 0.98 if _headless_realtime else draws >= ticks * 0.5
+	var samples := _offscreen_samples - start_samples
+	if _offscreen:
+		@warning_ignore("integer_division")
+		pacing_ok = pacing_ok and float(elapsed_ms) >= simulated_ms * 0.98 and samples == ticks / PIXEL_SAMPLE_TICKS
 	var completed: bool = (
 		combat.phase == Combat.Phase.WON and combat.wave == combat.wave_count() - 1
 		and camps == combat.wave_count() - 1 and routes.size() == 3 and boss_ticks > 0 and pacing_ok
@@ -234,7 +325,7 @@ func _hunt_live(region: int, seed_number: int) -> bool:
 		"region": region_id, "won": combat.phase == Combat.Phase.WON, "complete": completed, "wave": combat.wave + 1,
 		"ticks": ticks, "boss_ticks": boss_ticks, "camps": camps, "routes": routes, "purchases": purchases,
 		"hp": combat.player.hp, "draws": draws, "focus_pauses": focus_pauses, "elapsed_ms": elapsed_ms,
-		"simulated_ms": roundi(simulated_ms), "pacing_ok": pacing_ok,
+		"simulated_ms": roundi(simulated_ms), "pacing_ok": pacing_ok, "sampled_images": samples,
 	})
 	return completed
 
@@ -286,6 +377,7 @@ func _fail(message: String) -> void:
 	if _report != null:
 		_event("error", {"message": message})
 	printerr(message)
+	_stop_offscreen()
 	quit(1)
 
 

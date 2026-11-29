@@ -8,7 +8,9 @@ Pass --source instead of --pack to test the repo after an editor import.
 The default run walks all four maps at fixed steps without opening a window.
 Pass --probe for a short headless resource and isolation check. Pass --realtime
 to run three hunts at normal speed without a window, or --window to include a
-native window and rendering. Both real-time modes typically need 45–60 minutes.
+native window and rendering. Pass --offscreen on macOS to render into a GPU
+viewport without presenting frames to the desktop. Real-time modes typically
+need 45–60 minutes.
 Each invocation creates a fresh report directory with logs, events, memory samples,
 and test saves.
 """
@@ -77,14 +79,18 @@ def main():
     mode.add_argument("--background", action="store_true", help="Play all four maps headlessly at fixed simulation steps (default)")
     mode.add_argument("--realtime", action="store_true", help="Play three hunts using the real engine clock without a window")
     mode.add_argument("--window", action="store_true", help="Open the game window for the real-time native soak")
+    mode.add_argument("--offscreen", action="store_true", help="Use a Mac GPU viewport for three real-time hunts")
     parser.add_argument("--all-difficulties", action="store_true", help="Extend the background run through all difficulty unlocks")
     parser.add_argument("--macos-arch", choices=("arm64", "x86_64"), help="Run Godot using a specific macOS architecture")
     parser.add_argument("--output", type=Path, help="Parent for a new isolated report directory (defaults to the OS temp directory)")
     parser.add_argument("--timeout-minutes", type=int, default=90, help="Native process deadline (default 90 minutes)")
     config = parser.parse_args()
-    background = not (config.probe or config.window or config.realtime)
+    native = config.window or config.offscreen
+    background = not (config.probe or native or config.realtime)
     if config.macos_arch and sys.platform != "darwin":
         parser.error("--macos-arch requires macOS.")
+    if config.offscreen and sys.platform != "darwin":
+        parser.error("--offscreen requires macOS.")
     if config.all_difficulties and not background:
         parser.error("--all-difficulties requires a background campaign")
     if config.timeout_minutes < 1:
@@ -100,8 +106,12 @@ def main():
     command = [str(engine)]
     if config.macos_arch:
         command = ["/usr/bin/arch", f"-{config.macos_arch}", *command]
-    if not config.window:
+    engine_prefix_length = len(command)
+    if not native:
         command.extend(["--headless", "--audio-driver", "Dummy"])
+    elif config.offscreen:
+        command.extend(["--windowed", "--resolution", "300x115", "--audio-driver", "Dummy"])
+    project_arg_index = len(command)
     command.extend(["--main-pack", str(pack)] if pack else ["--path", str(scripts.parent)])
     command.extend([
         "--script", str(scripts / ("background_campaign.gd" if background else "native_soak.gd")), "--log-file", str(scratch / "engine.log"),
@@ -111,6 +121,8 @@ def main():
         command.append("--probe")
     if config.realtime:
         command.append("--realtime")
+    if config.offscreen:
+        command.append("--offscreen")
     if config.all_difficulties:
         command.append("--all-difficulties")
     deadline = 60 if config.probe else config.timeout_minutes * 60
@@ -122,6 +134,7 @@ def main():
         "background": background,
         "all_difficulties": config.all_difficulties,
         "window": config.window,
+        "offscreen_gpu": config.offscreen,
         "realtime_headless": config.realtime,
     }
     if config.macos_arch:
@@ -176,18 +189,20 @@ def main():
         isinstance(last_event, dict) and last_event.get("event") == expected_event
         and last_event.get("ok" if config.probe else "passed") and not script_errors and report_error is None
     )
-    if config.window or config.realtime:
+    if native or config.realtime:
         passed = passed and len(steady_rss) >= 2
     restart = None
     if not config.probe and passed and child.returncode == 0:
         restart_path = scratch / "profile-restart.json"
         restart_log = scratch / "restart-engine.log"
-        restart_command = [*command, "--verify-restart"]
-        if config.window:
-            position = restart_command.index(str(engine)) + 1
-            restart_command[position:position] = ["--headless", "--audio-driver", "Dummy"]
+        restart_command = [
+            *command[:engine_prefix_length], "--headless", "--audio-driver", "Dummy",
+            *command[project_arg_index:], "--verify-restart",
+        ]
         if config.realtime:
             restart_command.remove("--realtime")
+        if config.offscreen:
+            restart_command.remove("--offscreen")
         restart_command[restart_command.index("--log-file") + 1] = str(restart_log)
         with (scratch / "restart.out").open("w", encoding="utf-8") as console:
             try:
