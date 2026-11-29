@@ -420,16 +420,13 @@ func _archive_incompatible_hunt(index: int, region: int, difficulty: int, expect
 
 func _start_game(index: int = 0, region: int = 0, difficulty: int = 0, expected: Variant = null) -> void:
 	_saved_hunt = RunStore.read(hunt_path) if expected == null else expected
-	var show_briefing := not _tutorial_seen and not Combat.is_valid_snapshot(_saved_hunt)
-	_remember_started_hunt()
 	hunter_select.hide()
 	arena.reset_effects()
 	_result_recorded = false
 	_result_new_hunter = -1
 	_unlocks.clear()
 	game.start(index, region, difficulty)
-	if show_briefing and game.phase == Combat.Phase.PLAY:
-		_show_hunt_guide(true)
+	_show_opening_guide()
 
 
 func _resume_hunt() -> void:
@@ -448,8 +445,8 @@ func _resume_hunt() -> void:
 		home.show_run_status("无法继续这次狩猎，可以开始新局。")
 	else:
 		_saved_hunt = saved
-		_remember_started_hunt()
 		_sync_journal()
+		_show_opening_guide()
 
 
 func _load_tutorial_progress() -> void:
@@ -459,7 +456,12 @@ func _load_tutorial_progress() -> void:
 		_tutorial_seen = _tutorial_seen or file.get_value("guide", "seen", false) == true
 
 
-func _remember_started_hunt() -> void:
+func _show_opening_guide() -> void:
+	if not _tutorial_seen and game.wave == 0:
+		_show_hunt_guide(true)
+
+
+func _remember_briefing_dismissal() -> void:
 	if _tutorial_seen:
 		return
 	_tutorial_seen = true
@@ -509,6 +511,7 @@ func _dismiss_hunt_guide() -> void:
 	if game.phase != Combat.Phase.PAUSE:
 		return
 	if resume:
+		_remember_briefing_dismissal()
 		game.toggle_pause()
 	else:
 		%Paused.show()

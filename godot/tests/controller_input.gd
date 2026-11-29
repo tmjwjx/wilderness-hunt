@@ -36,8 +36,12 @@ func verify() -> void:
 	scene.hunter_select._start.grab_focus()
 	_button(JOY_BUTTON_A)
 	_check(scene.game.phase == Combat.Phase.PAUSE and scene.get_node("%HuntGuide").visible, "A starts a new hunt with the first-wave guide")
+	_check(not FileAccess.file_exists(scene.tutorial_path), "the controller briefing has not been acknowledged yet")
 	_button(JOY_BUTTON_B)
 	_check(scene.game.phase == Combat.Phase.PLAY and not scene.get_node("%HuntGuide").visible, "B skips the first-wave guide")
+	var briefing := ConfigFile.new()
+	_check(Store.load_config(scene.tutorial_path, briefing) == OK and briefing.get_value("guide", "seen", false) == true,
+		"the deliberate controller skip is remembered")
 
 	_axis(JOY_AXIS_LEFT_X, 0.9)
 	_check(Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down").x > 0.0, "left stick drives movement")

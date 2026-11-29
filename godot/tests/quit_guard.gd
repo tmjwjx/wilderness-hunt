@@ -15,6 +15,8 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() == 3 and args[0] == "--worker":
 		_run_worker.call_deferred(args[1], args[2])
+	elif args.size() == 3 and args[0] == "--briefing":
+		_run_briefing_worker.call_deferred(args[1], args[2])
 	elif args.size() == 3 and args[0] in ["--crash-write", "--crash-resume"]:
 		_run_crash_case.call_deferred(args[0], args[1], args[2])
 	elif args.is_empty():
@@ -53,6 +55,7 @@ func _verify(pack := "") -> void:
 			_check_after_exit(fixture, scenario, receipt)
 	for scenario in ["camp", "wave"]:
 		await _verify_abrupt_recovery(folder, scenario, pack)
+	await _verify_briefing_flow(folder, pack)
 	_clear_fixture(folder)
 	print("Window quit guard: %d failure(s)." % _failures)
 	quit(0 if _failures == 0 else 1)
@@ -69,6 +72,62 @@ func _spawn_worker(mode: String, scenario: String, folder: String, pack: String)
 		"--script", ProjectSettings.globalize_path(get_script().resource_path), "--", mode, scenario, folder,
 	])
 	return OS.create_process(OS.get_executable_path(), child_args)
+
+
+func _verify_briefing_flow(folder: String, pack: String) -> void:
+	var fixture := folder.path_join("briefing")
+	if not _check(DirAccess.make_dir_absolute(fixture) == OK, "create isolated first-hunt briefing profile"):
+		return
+	for stage in ["close_unread", "accept_on_continue", "continue_without_repeating"]:
+		var worker := _spawn_worker("--briefing", stage, fixture, pack)
+		if not _check(worker > 0, "start independent briefing process " + stage):
+			break
+		var deadline := Time.get_ticks_msec() + 8000
+		while OS.is_process_running(worker) and Time.get_ticks_msec() < deadline:
+			await create_timer(0.03).timeout
+		if OS.is_process_running(worker):
+			OS.kill(worker)
+			_check(false, "briefing worker completes the real close " + stage)
+			break
+		var finished := OS.get_process_exit_code(worker) == 0
+		if not finished:
+			printerr(FileAccess.get_file_as_string(fixture.path_join("briefing.log")))
+		if not _check(finished, "first-hunt briefing and quit across a cold launch: " + stage):
+			break
+		print("First-hunt briefing verified: " + stage)
+
+
+func _run_briefing_worker(stage: String, folder: String) -> void:
+	var scene := _make_scene("briefing", folder)
+	await process_frame
+	await process_frame
+	var game: Combat = scene.game
+	var guide := scene.get_node("%HuntGuide") as Control
+	if stage == "close_unread":
+		scene.home.get_node("%Start").pressed.emit()
+		scene.hunter_select._choices[2].pressed.emit()
+		scene.hunter_select._start.pressed.emit()
+		_check(game.selected_hunter == 2 and guide.visible and game.phase == Combat.Phase.PAUSE,
+			"the first hunt displays the selected hunter's briefing before its clock starts")
+		_check(not FileAccess.file_exists(scene.tutorial_path), "showing the guide does not mark it read")
+	else:
+		var saved := Store.read(scene.hunt_path)
+		_check(Combat.is_valid_snapshot(saved) and saved.wave == 0 and scene.home.get_node("%Continue").visible,
+			"the previous close leaves the first-wave Continue action available")
+		scene.home.get_node("%Continue").pressed.emit()
+		_check(game.run_id == saved.run_id and is_equal_approx(game.seconds_left, game.wave_duration(0)),
+			"the same hunt resumes at the first-wave boundary")
+		if stage == "accept_on_continue":
+			_check(guide.visible and game.phase == Combat.Phase.PAUSE, "an unread briefing reopens on Continue")
+			_press_enter()
+		_check(not guide.visible and game.phase == Combat.Phase.PLAY,
+			"a dismissed briefing lets the same hunt play without another prompt")
+		var receipt := ConfigFile.new()
+		_check(receipt.load(scene.tutorial_path) == OK and receipt.get_value("guide", "seen", false) == true,
+			"dismissing the first-wave briefing durably acknowledges it")
+	_close_window()
+	if not _check(scene._quitting, "the normal window-close path runs from the briefing fixture") or _failures != 0:
+		quit(1)
 
 
 func _verify_abrupt_recovery(folder: String, scenario: String, pack: String) -> void:
@@ -304,7 +363,8 @@ func _make_scene(scenario: String, folder: String) -> Control:
 	_check(settings.save(scene.preferences_path) == OK, "prepare silent isolated settings")
 	root.add_child(scene)
 	scene.set_physics_process(false)
-	scene._tutorial_seen = true
+	if scenario != "briefing":
+		scene._tutorial_seen = true
 	_check(TranslationServer.get_locale() == language, "the requested language is active")
 	return scene
 

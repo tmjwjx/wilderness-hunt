@@ -13,6 +13,7 @@ func _initialize() -> void:
 	_verify_catalog()
 	_verify_checkpoint_store()
 	_verify_weapon_hits()
+	_verify_forest_opening()
 	_verify_first_camp_stock()
 	_verify_opening_refresh()
 	_verify_run()
@@ -80,6 +81,25 @@ func _verify_weapon_hits() -> void:
 		for i in range(35):
 			run.step(DT, Vector2.ZERO)
 		_check(target.hp < 500, "%s uses a working damage path" % id)
+
+
+func _verify_forest_opening() -> void:
+	for seed_number in range(27480, 27496):
+		for hunter in range(3):
+			var run := Combat.new()
+			run.set_size(Vector2(1240, 620))
+			run.rng.seed = seed_number
+			run.start(hunter, 1, 0)
+			for _tick in range(20):
+				run.step(DT, Vector2.ZERO)
+			var context := "%s, seed %d" % [Catalog.HUNTERS[hunter].id, seed_number]
+			if not _check(run.spawns.size() == 1, "the first Forest wave warns a single arrival for " + context):
+				continue
+			var marker := run.spawns[0]
+			var radius := float(Catalog.enemy(marker.kind).radius)
+			_check(not run._blocking_root(marker.position, run.player.position, radius).has_area()
+				and marker.position.distance_to(run.player.position) >= Combat.SPAWN_CLEARANCE,
+				"the first Forest beast has a clear, safe approach for " + context)
 
 
 func _verify_first_camp_stock() -> void:

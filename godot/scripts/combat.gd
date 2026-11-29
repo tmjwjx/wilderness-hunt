@@ -1539,8 +1539,14 @@ func _plan_spawn() -> void:
 	var preferred := _preferred_spawn_edges()
 	if difficulty_index == 0 and wave == 0 and _spawn_group == 0 and preferred == ALL_EDGES:
 		preferred = VERTICAL_EDGES
+		var open_edges := 0
+		var radius := float(Catalog.enemy(kind).radius)
 		for edge in [SpawnEdge.TOP, SpawnEdge.BOTTOM]:
 			candidates[edge].x = clampf(candidates[edge].x, player.position.x - 85.0, player.position.x + 85.0)
+			if not _blocking_root(candidates[edge], player.position, radius).has_area():
+				open_edges |= 1 << edge
+		if open_edges != 0:
+			preferred = open_edges
 	var first := _pick_spawn_edge(candidates, kind, preferred)
 	if first < 0:
 		return
