@@ -45,7 +45,20 @@ func _verify() -> void:
 	Engine.max_fps = 60
 	root.size = WINDOW_SIZE
 	root.move_to_center()
-	await process_frame
+	# macOS can briefly deactivate the new window while applying its first resize.
+	var focused_frames := 0
+	for _frame in range(240):
+		await process_frame
+		if root.has_focus() and _scene._application_active and DisplayServer.window_get_size() == WINDOW_SIZE:
+			focused_frames += 1
+			if focused_frames == WARMUP_FRAMES:
+				break
+		else:
+			focused_frames = 0
+	if focused_frames < WARMUP_FRAMES:
+		printerr("The test window did not settle at 1920×1080 with focus.")
+		quit(1)
+		return
 	print("Device: %s, %s %s, %s. Screen %s Hz, window %s." % [
 		RenderingServer.get_video_adapter_name(), OS.get_name(), OS.get_version(),
 		RenderingServer.get_current_rendering_driver_name(), DisplayServer.screen_get_refresh_rate(),
@@ -110,6 +123,10 @@ func _sample_region(region: int) -> void:
 	print("%s: %.2f FPS, p95 %.2f ms, %d draws, %d–%d beasts, %s." % [
 		Catalog.REGIONS[region].id, fps, p95, drawn, minimum_enemies, ENEMY_CAP, "passed" if passed else "failed",
 	])
+	if not passed:
+		print("Gate detail: %d/%d active battle frames, phase %d, window %s, focus %s." % [
+			playing_frames, SAMPLED_FRAMES, _game.phase, str(DisplayServer.window_get_size()), str(root.has_focus()),
+		])
 
 
 func _fill_field() -> void:

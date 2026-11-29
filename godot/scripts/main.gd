@@ -83,6 +83,7 @@ var _music_volume := 45
 var _screen_shake := true
 var _language := "zh_CN"
 var _fullscreen := false
+var _applying_macos_window_mode := false
 var _quitting := false
 var _application_active := true
 
@@ -855,8 +856,27 @@ func _set_fullscreen(enabled: bool) -> void:
 
 func _apply_window_mode() -> void:
 	var window := get_window()
-	if DisplayServer.get_name() != "headless" and not window.is_embedded():
+	if DisplayServer.get_name() == "headless" or window.is_embedded():
+		return
+	if OS.get_name() != "macOS":
 		window.mode = Window.MODE_FULLSCREEN if _fullscreen else Window.MODE_WINDOWED
+		return
+	if _applying_macos_window_mode:
+		return
+	_applying_macos_window_mode = true
+	# AppKit may discard a mode change while a fullscreen animation is in progress.
+	for _attempt in range(4):
+		var requested := _fullscreen
+		var expected := Window.MODE_FULLSCREEN if requested else Window.MODE_WINDOWED
+		window.mode = expected
+		await get_tree().create_timer(0.75).timeout
+		if requested == _fullscreen and window.mode == expected:
+			_applying_macos_window_mode = false
+			return
+	_applying_macos_window_mode = false
+	_fullscreen = window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	_sync_preferences()
+	_save_preferences()
 
 
 func _sync_preferences() -> void:
