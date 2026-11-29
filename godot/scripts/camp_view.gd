@@ -809,14 +809,31 @@ func _show_shop() -> Button:
 			button.accessibility_name = "%s · %s" % [tr(String(data.name)), caption]
 		Ui.set_button_icon(button, &"check" if offer["purchased"] else &"material")
 		button.disabled = _replacement >= 0 or offer["purchased"] or not blocked.is_empty() or game.materials < required
-		if index >= grid.columns:
-			var above := _offer_buttons[index - grid.columns]
-			above.focus_neighbor_bottom = above.get_path_to(button)
-			button.focus_neighbor_top = button.get_path_to(above)
+		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
 		_offer_buttons.append(button)
 		if not button.disabled and first == null:
 			first = button
+	for index in range(_offer_buttons.size()):
+		var button := _offer_buttons[index]
+		if button.disabled:
+			continue
+		var above := _vertical_offer(index, -1)
+		var below := _vertical_offer(index, 1)
+		if above != null:
+			button.focus_neighbor_top = button.get_path_to(above)
+		if below != null:
+			button.focus_neighbor_bottom = button.get_path_to(below)
 	return _offer_buttons[companion] if companion >= 0 else first
+
+
+func _vertical_offer(index: int, direction: int) -> Button:
+	var column := index % OFFER_COLUMNS
+	var step := direction * OFFER_COLUMNS
+	for row_start in range(index - column + step, _offer_buttons.size() if direction > 0 else -1, step):
+		var neighbor := _nearby_offer(mini(row_start + column, _offer_buttons.size() - 1))
+		if neighbor != null:
+			return neighbor
+	return null
 
 
 func _nearby_offer(index: int) -> Button:

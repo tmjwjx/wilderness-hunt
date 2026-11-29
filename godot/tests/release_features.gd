@@ -791,6 +791,30 @@ func _verify_shop_focus_layout(scene: Control) -> void:
 		_check(model.offers[3].purchased and model.materials == balance - 13 and camp._offer_buttons[3].disabled
 			and offer.has_focus() and stock.get_global_rect().encloses(offer.get_global_rect()),
 			context + " a mouse click buys the item once and keeps the next purchase on the same row")
+		model.materials = 30
+		model.offers[2].price = 99
+		model.offers[3] = {"id": "bone_cup", "kind": "item", "price": 13, "purchased": false}
+		camp.present(model)
+		await process_frame
+		await process_frame
+		_press_joy(JOY_BUTTON_DPAD_DOWN)
+		_check(camp._offer_buttons[3].has_focus(), context + " reaches an affordable offer across the next row")
+		await process_frame
+		var affordable: Button = camp._offer_buttons[3]
+		_check(stock.get_global_rect().encloses(affordable.get_global_rect()), context + " scrolls the focused offer into view")
+		_press_joy(JOY_BUTTON_DPAD_UP)
+		_check(camp._offer_buttons[1].has_focus(), context + " keeps the column when there is an affordable offer above")
+		_press_joy(JOY_BUTTON_DPAD_DOWN)
+		_press_joy(JOY_BUTTON_A)
+		await process_frame
+		await process_frame
+		_check(model.offers[3].purchased and model.materials == 17,
+			context + " confirms the focused purchase after skipping the unavailable offer")
+		var next: Button = camp._footer.get_child(-1)
+		_press_joy(JOY_BUTTON_DPAD_RIGHT)
+		_check(next.has_focus(), context + " reaches Continue Hunting when every offer is unavailable")
+		_press_joy(JOY_BUTTON_A)
+		_check(model.phase == Combat.Phase.PLAY, context + " begins the next wave with the controller")
 	camp.show_save_error("")
 	camp.hide()
 	scene.home.show()
