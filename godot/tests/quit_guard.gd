@@ -15,6 +15,8 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() == 3 and args[0] == "--worker":
 		_run_worker.call_deferred(args[1], args[2])
+	elif args.size() == 3 and args[0] in ["--crash-write", "--crash-resume"]:
+		_run_crash_case.call_deferred(args[0], args[1], args[2])
 	elif args.is_empty():
 		_verify.call_deferred()
 	elif args.size() == 2 and args[0] == "--verify-pack" and args[1].is_absolute_path() and "://" not in args[1] and FileAccess.file_exists(args[1]):
@@ -36,16 +38,7 @@ func _verify(pack := "") -> void:
 		var fixture := folder.path_join(scenario)
 		if not _check(DirAccess.make_dir_absolute(fixture) == OK, "create quit case folder " + scenario):
 			continue
-		var child_args := PackedStringArray(["--headless"])
-		if pack.is_empty():
-			child_args.append_array(["--path", ProjectSettings.globalize_path("res://")])
-		else:
-			child_args.append_array(["--path", fixture, "--main-pack", pack])
-		child_args.append_array([
-			"--log-file", fixture.path_join("worker.log"),
-			"--script", ProjectSettings.globalize_path(get_script().resource_path), "--", "--worker", scenario, fixture,
-		])
-		var pid := OS.create_process(OS.get_executable_path(), child_args)
+		var pid := _spawn_worker("--worker", scenario, fixture, pack)
 		if not _check(pid > 0, "spawn independent quit case " + scenario):
 			continue
 		var deadline := Time.get_ticks_msec() + 12000
@@ -58,8 +51,123 @@ func _verify(pack := "") -> void:
 		if _check(OS.get_process_exit_code(pid) == 0 and receipt.load(fixture.path_join("verified.cfg")) == OK,
 				"worker reached the intended close and exited successfully: " + scenario):
 			_check_after_exit(fixture, scenario, receipt)
+	for scenario in ["camp", "wave"]:
+		await _verify_abrupt_recovery(folder, scenario, pack)
 	_clear_fixture(folder)
 	print("Window quit guard: %d failure(s)." % _failures)
+	quit(0 if _failures == 0 else 1)
+
+
+func _spawn_worker(mode: String, scenario: String, folder: String, pack: String) -> int:
+	var child_args := PackedStringArray(["--headless", "--audio-driver", "Dummy"])
+	if pack.is_empty():
+		child_args.append_array(["--path", ProjectSettings.globalize_path("res://")])
+	else:
+		child_args.append_array(["--path", folder, "--main-pack", pack])
+	child_args.append_array([
+		"--log-file", folder.path_join(mode.trim_prefix("--") + ".log"),
+		"--script", ProjectSettings.globalize_path(get_script().resource_path), "--", mode, scenario, folder,
+	])
+	return OS.create_process(OS.get_executable_path(), child_args)
+
+
+func _verify_abrupt_recovery(folder: String, scenario: String, pack: String) -> void:
+	var fixture := folder.path_join("abrupt-" + scenario)
+	if not _check(DirAccess.make_dir_absolute(fixture) == OK, "create abrupt exit fixture " + scenario):
+		return
+	var writer := _spawn_worker("--crash-write", scenario, fixture, pack)
+	if not _check(writer > 0, "start the isolated checkpoint writer " + scenario):
+		return
+	var marker := fixture.path_join("writer-ready")
+	var deadline := Time.get_ticks_msec() + 7000
+	while OS.is_process_running(writer) and not FileAccess.file_exists(marker) and Time.get_ticks_msec() < deadline:
+		await create_timer(0.03).timeout
+	var ready := OS.is_process_running(writer) and FileAccess.file_exists(marker)
+	var killed := OS.kill(writer) == OK if OS.is_process_running(writer) else false
+	if not _check(ready and killed, "force-stop only the isolated writer after a durable save " + scenario):
+		return
+	deadline = Time.get_ticks_msec() + 2000
+	while Store._process_may_be_alive(writer) and Time.get_ticks_msec() < deadline:
+		await create_timer(0.03).timeout
+	if not _check(not Store._process_may_be_alive(writer), "the isolated writer stopped " + scenario):
+		return
+	var readback := _spawn_worker("--crash-resume", scenario, fixture, pack)
+	if not _check(readback > 0, "cold-start the isolated hunt " + scenario):
+		return
+	deadline = Time.get_ticks_msec() + 12000
+	while OS.is_process_running(readback) and Time.get_ticks_msec() < deadline:
+		await create_timer(0.03).timeout
+	if OS.is_process_running(readback):
+		OS.kill(readback)
+		_check(false, "cold recovery process should exit " + scenario)
+		return
+	if _check(OS.get_process_exit_code(readback) == 0, "cold recovery and a subsequent write succeed " + scenario):
+		print("Abrupt recovery verified: " + scenario)
+
+
+func _run_crash_case(mode: String, scenario: String, folder: String) -> void:
+	if scenario not in ["camp", "wave"]:
+		quit(1)
+		return
+	var scene := _make_scene(scenario, folder)
+	await process_frame
+	var game: Combat = scene.game
+	var receipt_path := folder.path_join("before-crash.cfg")
+	var receipt := ConfigFile.new()
+	if mode == "--crash-write":
+		scene._confirm_start(0)
+		game._enter_camp()
+		var index := game.opening_companion_offer()
+		if not _check(index >= 0 and game.buy_offer(index), "purchase the companion before an abrupt exit"):
+			quit(1)
+			return
+		if scenario == "wave":
+			if not _check(game.continue_hunt(), "save the start of the next wave"):
+				quit(1)
+				return
+			var start := game.player.position
+			for _tick in range(45):
+				game.step(1.0 / 60.0, Vector2.RIGHT)
+			_check(game.player.position != start and game.seconds_left < game.wave_duration(game.wave),
+				"advance combat past the persisted start")
+		var checkpoint := Store.read(scene.hunt_path)
+		receipt.set_value("crash", "checkpoint", checkpoint)
+		receipt.set_value("crash", "offer", index)
+		if not _check(_failures == 0 and Combat.is_valid_snapshot(checkpoint)
+				and Store.begin_update(scene.hunt_path) == OK and receipt.save(receipt_path) == OK,
+				"the writer owns the checkpoint lock after persisting the intended snapshot"):
+			quit(1)
+			return
+		var marker := FileAccess.open(folder.path_join("writer-ready"), FileAccess.WRITE)
+		if marker == null:
+			quit(1)
+			return
+		marker.close()
+		await create_timer(10.0).timeout
+		quit(1)
+		return
+
+	var restored := Store.read(scene.hunt_path)
+	if not _check(receipt.load(receipt_path) == OK and Combat.is_valid_snapshot(restored)
+			and restored == receipt.get_value("crash", "checkpoint")
+			and DirAccess.dir_exists_absolute(scene.hunt_path + ".lock")
+			and scene.home.get_node("%Continue").visible, "a cold launch sees the saved hunt and the interrupted lock"):
+		quit(1)
+		return
+	scene._resume_hunt()
+	_check(game.run_id == restored.run_id and game.wave == restored.wave and game.phase == restored.phase
+		and game.weapons == restored.weapons and game.materials == restored.materials and game.player.hp == restored.hp,
+		"cold-reopened gameplay matches the last save")
+	if scenario == "camp":
+		var purchased := int(receipt.get_value("crash", "offer"))
+		_check(game.phase == Combat.Phase.CAMP and not game.buy_offer(purchased) and game.materials == restored.materials,
+			"resumed purchases cannot charge materials a second time")
+		_check(game.continue_hunt() and game.wave == restored.wave + 1, "resume the camp and start the next wave")
+	else:
+		_check(game.phase == Combat.Phase.PLAY and is_equal_approx(game.seconds_left, game.wave_duration(game.wave)),
+			"combat restarts at its saved wave boundary")
+	_check(scene._save_checkpoint() == OK and not DirAccess.dir_exists_absolute(scene.hunt_path + ".lock"),
+		"normal saving recovers the interrupted lock")
 	quit(0 if _failures == 0 else 1)
 
 
