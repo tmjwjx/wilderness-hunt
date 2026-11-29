@@ -216,6 +216,8 @@ func _hunt(region: int, difficulty: int) -> bool:
 					var route := int(_policy.route_decision(game).index)
 					routes.append(String(game.route_options[route].id))
 					_scene.camp._choose_route(route)
+				if region == 0 and difficulty == 2 and game.metrics.sweep_kills < Progress.AXE_KILLS_REQUIRED:
+					_invest_in_axes(game, shopping)
 				_policy.shop(game, shopping, true)
 				if not _checkpoint_matches():
 					return false
@@ -265,6 +267,19 @@ func _hunt(region: int, difficulty: int) -> bool:
 		"unlocked_hunters": rewards, "challenge_metrics": game.metrics,
 	})
 	return complete
+
+
+func _invest_in_axes(game: Combat, shopping: Array[String]) -> void:
+	var axe_slot := game.weapons.find("axe")
+	if axe_slot >= 0 and game.upgrade_weapon(axe_slot):
+		shopping.append("upgrade:axe")
+		return
+	if game.weapons.find("") < 0 or game.weapons.count("axe") >= 2:
+		return
+	for index in range(game.offers.size()):
+		if game.offers[index].id == "axe" and game.buy_offer(index):
+			shopping.append("axe")
+			return
 
 
 func _checkpoint_matches() -> bool:

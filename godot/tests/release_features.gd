@@ -189,6 +189,7 @@ func _verify() -> void:
 	await _verify_opening_refresh_control(scene)
 	await _verify_wave_briefing(scene)
 	await _verify_hunter_effect_layout(scene)
+	await _verify_battlefield_fit(scene)
 	scene.sound_bank.set_volume(0)
 	scene.sound_bank.set_music_volume(0)
 	await create_timer(0.3).timeout
@@ -595,6 +596,45 @@ func _verify_hunter_effect_layout(scene: Control) -> void:
 		_check(not indicator.visible, "spending the contact guard clears the live status")
 	root.size = previous_size
 	scene._set_language(previous_language)
+
+
+func _verify_battlefield_fit(scene: Control) -> void:
+	var original_size := root.size
+	var original_language := TranslationServer.get_locale()
+	var arena: Control = scene.arena
+	var timer: Label = scene.time_label
+	var original_font_size := timer.get_theme_font_size(&"font_size")
+	var game: Combat = scene.game
+	game.start(2)
+	game.wave = game.wave_count() - 1
+	game._begin_wave(false, false)
+	scene._sync_hud()
+	await process_frame
+	await process_frame
+	var boss: Combat.Enemy = game.enemies.front()
+	var field_size := Vector2(1240.0, 620.0)
+	var old_arena_size := arena.size
+	var hunter_position := game.player.position
+	var boss_position := boss.position
+	var at := Vector2(940, 310)
+	var zone := Combat.Zone.new(at, Catalog.WEAPONS.bramble, 1, 0.0)
+	game.zones.append(zone)
+	timer.add_theme_font_size_override(&"font_size", original_font_size + 18)
+	for fixture in [[Vector2i(720, 450), "zh_CN"], [Vector2i(1440, 900), "en"]]:
+		root.size = fixture[0]
+		scene._set_language(fixture[1])
+		await process_frame
+		await process_frame
+		_check(game.size == field_size and game.player.position == hunter_position
+			and boss.position == boss_position and zone.position == at,
+			"the boss HUD and window keep world coordinates fixed in %s" % fixture[1])
+		_check(not arena.size.is_equal_approx(old_arena_size)
+			and is_equal_approx(arena.size.aspect(), field_size.aspect()),
+			"the visible arena fits the available space without stretching the hunt")
+	timer.add_theme_font_size_override(&"font_size", original_font_size)
+	root.size = original_size
+	scene._set_language(original_language)
+	game.return_to_title()
 
 
 func _verify_catalog() -> void:

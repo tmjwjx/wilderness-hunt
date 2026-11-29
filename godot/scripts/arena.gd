@@ -261,10 +261,9 @@ func tick(delta: float) -> void:
 
 
 func _sync_size() -> void:
-	if size.y < 1.0:
+	if size.x < 1.0 or size.y < 1.0:
 		return
-	_scale = size.y / HEIGHT
-	game.set_size(Vector2(size.x / _scale, HEIGHT))
+	_scale = minf(size.x / game.size.x, size.y / game.size.y)
 	queue_redraw()
 
 

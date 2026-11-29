@@ -134,6 +134,7 @@ func _ready() -> void:
 	var controllers := Input.get_connected_joypads()
 	if not controllers.is_empty():
 		_set_controller(controllers[0])
+	game.set_size(Vector2(%CourtFit.ratio * ArenaView.HEIGHT, ArenaView.HEIGHT))
 	arena.attach(game)
 	game.phase_changed.connect(_on_phase_changed)
 	game.hunt_challenge_changed.connect(_sync_challenge_hint)

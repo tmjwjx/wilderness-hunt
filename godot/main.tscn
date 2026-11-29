@@ -713,11 +713,16 @@ layout_mode = 2
 size_flags_vertical = 3
 theme_override_styles/panel = SubResource("frame")
 
-[node name="Court" type="Control" parent="Shell/Stack/Machine/Frame"]
+[node name="CourtFit" type="AspectRatioContainer" parent="Shell/Stack/Machine/Frame"]
+unique_name_in_owner = true
+layout_mode = 2
+ratio = 2.0
+
+[node name="Court" type="Control" parent="Shell/Stack/Machine/Frame/CourtFit"]
 layout_mode = 2
 clip_contents = true
 
-[node name="Terrain" type="Control" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="Terrain" type="Control" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
@@ -728,7 +733,7 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("terrain")
 
-[node name="Arena" type="Control" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="Arena" type="Control" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
@@ -739,7 +744,7 @@ grow_vertical = 2
 focus_mode = 1
 script = ExtResource("arena")
 
-[node name="BossHeader" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="BossHeader" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
@@ -750,13 +755,13 @@ offset_right = 258.0
 offset_top = 12.0
 mouse_filter = 2
 
-[node name="BossIdentity" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/BossHeader"]
+[node name="BossIdentity" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/BossHeader"]
 layout_mode = 2
 alignment = 1
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="BossMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/BossHeader/BossIdentity"]
+[node name="BossMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/BossHeader/BossIdentity"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
@@ -765,7 +770,7 @@ expand_mode = 1
 stretch_mode = 5
 mouse_filter = 2
 
-[node name="BossName" type="Label" parent="Shell/Stack/Machine/Frame/Court/BossHeader/BossIdentity"]
+[node name="BossName" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/BossHeader/BossIdentity"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("display")
@@ -777,7 +782,7 @@ text = "裂谷巨猪"
 horizontal_alignment = 1
 mouse_filter = 2
 
-[node name="BossHealth" type="ProgressBar" parent="Shell/Stack/Machine/Frame/Court/BossHeader"]
+[node name="BossHealth" type="ProgressBar" parent="Shell/Stack/Machine/Frame/CourtFit/Court/BossHeader"]
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 10)
@@ -786,7 +791,7 @@ theme_override_styles/fill = SubResource("boss_fill")
 show_percentage = false
 mouse_filter = 2
 
-[node name="CollectHint" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="CollectHint" type="CenterContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
@@ -796,17 +801,17 @@ anchor_right = 1.0
 offset_bottom = 46.0
 mouse_filter = 2
 
-[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/Court/CollectHint"]
+[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/CollectHint"]
 layout_mode = 2
 theme_override_styles/panel = SubResource("stat")
 mouse_filter = 2
 
-[node name="Row" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/CollectHint/Plate"]
+[node name="Row" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/CollectHint/Plate"]
 layout_mode = 2
 theme_override_constants/separation = 8
 mouse_filter = 2
 
-[node name="CollectMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/CollectHint/Plate/Row"]
+[node name="CollectMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/CollectHint/Plate/Row"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
@@ -815,7 +820,7 @@ expand_mode = 1
 stretch_mode = 5
 mouse_filter = 2
 
-[node name="Notice" type="Label" parent="Shell/Stack/Machine/Frame/Court/CollectHint/Plate/Row"]
+[node name="Notice" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/CollectHint/Plate/Row"]
 layout_mode = 2
 text = "安全收集 · 营地即将开放"
 theme_override_fonts/font = SubResource("display")
@@ -823,7 +828,7 @@ theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.9608, 0.9098, 0.7804, 1.000)
 mouse_filter = 2
 
-[node name="Paused" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="Paused" type="ColorRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
@@ -834,7 +839,7 @@ grow_vertical = 2
 color = Color(0.0824, 0.0588, 0.0431, 0.790)
 visible = false
 
-[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court/Paused"]
+[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -842,16 +847,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/Court/Paused/Center"]
+[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center"]
 layout_mode = 2
 custom_minimum_size = Vector2(592, 0)
 theme_override_styles/panel = SubResource("modal")
 
-[node name="Body" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate"]
+[node name="Body" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate"]
 layout_mode = 2
 theme_override_constants/separation = 11
 
-[node name="PauseSeal" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PauseSeal" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -860,7 +865,7 @@ custom_minimum_size = Vector2(35, 35)
 expand_mode = 1
 stretch_mode = 5
 
-[node name="PausedTitle" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PausedTitle" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.9765, 0.9137, 0.7843, 1.0000)
 theme_override_font_sizes/font_size = 36
@@ -868,7 +873,7 @@ text = "已暂停"
 theme_override_fonts/font = SubResource("display")
 horizontal_alignment = 1
 
-[node name="PauseChallenge" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PauseChallenge" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -877,7 +882,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.9137, 0.702, 0.4353, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="Resume" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="Resume" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -885,47 +890,47 @@ custom_minimum_size = Vector2(247, 49)
 theme_type_variation = &"PrimaryButton"
 text = "继续狩猎"
 
-[node name="PauseGuide" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PauseGuide" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 42)
 text = "操作与提示"
 
-[node name="PauseLoadout" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PauseLoadout" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 40)
 text = "查看装备"
 
-[node name="PauseSettings" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PauseSettings" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 40)
 text = "设置"
 
-[node name="SaveActions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="SaveActions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 9
 
-[node name="SaveReturn" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body/SaveActions"]
+[node name="SaveReturn" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body/SaveActions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(270, 44)
 text = "返回营地 · 保留进度"
 
-[node name="SaveQuit" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body/SaveActions"]
+[node name="SaveQuit" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body/SaveActions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(222, 44)
 text = "保存并退出"
 
-[node name="PausePersistHint" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PausePersistHint" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 layout_mode = 2
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 14
@@ -933,21 +938,21 @@ theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 autowrap_mode = 3
 text = "保存并离开后，下次继续会从本波开头恢复。"
 
-[node name="PauseStatus" type="Label" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="PauseStatus" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.97, 0.83, 0.66, 1)
 horizontal_alignment = 1
 
-[node name="EndRun" type="Button" parent="Shell/Stack/Machine/Frame/Court/Paused/Center/Plate/Body"]
+[node name="EndRun" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Paused/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 42)
 text = "结束本局并返回"
 
-[node name="Result" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="Result" type="ColorRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
@@ -958,7 +963,7 @@ grow_vertical = 2
 color = Color(0.0824, 0.0588, 0.0431, 0.790)
 visible = false
 
-[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court/Result"]
+[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -966,16 +971,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center"]
+[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center"]
 layout_mode = 2
 custom_minimum_size = Vector2(592, 0)
 theme_override_styles/panel = SubResource("modal")
 
-[node name="Body" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate"]
+[node name="Body" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate"]
 layout_mode = 2
 theme_override_constants/separation = 11
 
-[node name="ResultSeal" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultSeal" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -984,7 +989,7 @@ custom_minimum_size = Vector2(35, 35)
 expand_mode = 1
 stretch_mode = 5
 
-[node name="ResultTitle" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultTitle" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.9765, 0.9137, 0.7843, 1.0000)
@@ -993,12 +998,12 @@ text = "撑过兽潮"
 theme_override_fonts/font = SubResource("display")
 horizontal_alignment = 1
 
-[node name="ResultOverview" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultOverview" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 9
 
-[node name="ResultSummary" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+[node name="ResultSummary" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.9059, 0.8078, 0.6431, 1.0000)
@@ -1007,7 +1012,7 @@ autowrap_mode = 3
 text = ""
 horizontal_alignment = 1
 
-[node name="ResultBossHealth" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+[node name="ResultBossHealth" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1016,7 +1021,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.96, 0.67, 0.44, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultDamage" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+[node name="ResultDamage" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1025,7 +1030,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultWeaponOutput" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+[node name="ResultWeaponOutput" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
@@ -1034,7 +1039,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultTactic" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+[node name="ResultTactic" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
@@ -1043,7 +1048,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultOverview"]
+[node name="ResultUnlocks" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultOverview"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1052,7 +1057,7 @@ horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 0.84, 0.57, 1)
 theme_override_font_sizes/font_size = 15
 
-[node name="ResultDetails" type="ScrollContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultDetails" type="ScrollContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(0, 244)
@@ -1060,7 +1065,7 @@ layout_mode = 2
 focus_mode = 2
 horizontal_scroll_mode = 0
 
-[node name="ResultReport" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultDetails"]
+[node name="ResultReport" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultDetails"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -1068,7 +1073,7 @@ autowrap_mode = 3
 theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 theme_override_font_sizes/font_size = 16
 
-[node name="ResultStatus" type="Label" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultStatus" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1076,7 +1081,7 @@ autowrap_mode = 3
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 0.76, 0.58, 1)
 
-[node name="RetryResultSave" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="RetryResultSave" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -1084,12 +1089,12 @@ size_flags_horizontal = 4
 custom_minimum_size = Vector2(170, 42)
 text = "重试保存结果"
 
-[node name="ResultActions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultActions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 9
 
-[node name="Retry" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultActions"]
+[node name="Retry" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultActions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -1097,39 +1102,39 @@ custom_minimum_size = Vector2(158, 44)
 theme_type_variation = &"PrimaryButton"
 text = "再来一局"
 
-[node name="ChooseHunter" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultActions"]
+[node name="ChooseHunter" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultActions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(188, 44)
 text = "换一位猎人"
 
-[node name="ReturnHome" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultActions"]
+[node name="ReturnHome" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultActions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(158, 44)
 text = "返回营地"
 
-[node name="ResultFollowup" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body"]
+[node name="ResultFollowup" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 9
 
-[node name="ResultReportToggle" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultFollowup"]
+[node name="ResultReportToggle" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultFollowup"]
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(173, 40)
 text = "查看完整战报"
 
-[node name="NextDifficulty" type="Button" parent="Shell/Stack/Machine/Frame/Court/Result/Center/Plate/Body/ResultFollowup"]
+[node name="NextDifficulty" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/Result/Center/Plate/Body/ResultFollowup"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 visible = false
 custom_minimum_size = Vector2(210, 40)
 
-[node name="HuntGuide" type="ColorRect" parent="Shell/Stack/Machine/Frame/Court"]
+[node name="HuntGuide" type="ColorRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
@@ -1140,7 +1145,7 @@ grow_vertical = 2
 color = Color(0.0824, 0.0588, 0.0431, 0.860)
 visible = false
 
-[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide"]
+[node name="Center" type="CenterContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -1148,16 +1153,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center"]
+[node name="Plate" type="PanelContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center"]
 layout_mode = 2
 custom_minimum_size = Vector2(610, 0)
 theme_override_styles/panel = SubResource("modal")
 
-[node name="Content" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate"]
+[node name="Content" type="VBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate"]
 layout_mode = 2
 theme_override_constants/separation = 11
 
-[node name="GuideSeal" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="GuideSeal" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -1166,7 +1171,7 @@ custom_minimum_size = Vector2(35, 35)
 expand_mode = 1
 stretch_mode = 5
 
-[node name="HuntGuideTitle" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="HuntGuideTitle" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_fonts/font = SubResource("display")
@@ -1175,11 +1180,11 @@ theme_override_colors/font_color = Color(1, 0.92, 0.70, 1)
 text = "初次狩猎"
 horizontal_alignment = 1
 
-[node name="GuideMoveRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="GuideMoveRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 layout_mode = 2
 theme_override_constants/separation = 9
 
-[node name="GuideMoveMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideMoveRow"]
+[node name="GuideMoveMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideMoveRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
@@ -1188,7 +1193,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="GuideMove" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideMoveRow"]
+[node name="GuideMove" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideMoveRow"]
 size_flags_horizontal = 3
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
@@ -1196,11 +1201,11 @@ theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 autowrap_mode = 3
 text = "移动 · WASD、方向键或手柄左摇杆。"
 
-[node name="GuideAttackRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="GuideAttackRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 layout_mode = 2
 theme_override_constants/separation = 9
 
-[node name="GuideAttackMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideAttackRow"]
+[node name="GuideAttackMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideAttackRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
@@ -1209,7 +1214,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="GuideAttack" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideAttackRow"]
+[node name="GuideAttack" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideAttackRow"]
 size_flags_horizontal = 3
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
@@ -1217,11 +1222,11 @@ theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 autowrap_mode = 3
 text = "攻击 · 野兽进入武器射程后会自动出手。"
 
-[node name="GuideWarningsRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="GuideWarningsRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 layout_mode = 2
 theme_override_constants/separation = 9
 
-[node name="GuideWarningsMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideWarningsRow"]
+[node name="GuideWarningsMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideWarningsRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
@@ -1230,7 +1235,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="GuideWarnings" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideWarningsRow"]
+[node name="GuideWarnings" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideWarningsRow"]
 size_flags_horizontal = 3
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
@@ -1238,11 +1243,11 @@ theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 autowrap_mode = 3
 text = "预警 · 地面箭头、圆圈或亮纹标出危险位置，提前走开。"
 
-[node name="GuideMaterialsRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="GuideMaterialsRow" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 layout_mode = 2
 theme_override_constants/separation = 9
 
-[node name="GuideMaterialsMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideMaterialsRow"]
+[node name="GuideMaterialsMark" type="TextureRect" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideMaterialsRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
@@ -1251,7 +1256,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="GuideMaterials" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/GuideMaterialsRow"]
+[node name="GuideMaterials" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/GuideMaterialsRow"]
 size_flags_horizontal = 3
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
@@ -1259,7 +1264,7 @@ theme_override_colors/font_color = Color(0.96, 0.86, 0.70, 1)
 autowrap_mode = 3
 text = "材料 · 经过掉落处即可拾取，波间回营地买装备。"
 
-[node name="GuideTactic" type="Label" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="GuideTactic" type="Label" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 unique_name_in_owner = true
 layout_mode = 2
 visible = false
@@ -1267,19 +1272,19 @@ theme_override_font_sizes/font_size = 15
 theme_override_colors/font_color = Color(0.9137, 0.7020, 0.4353, 1)
 autowrap_mode = 3
 
-[node name="Actions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content"]
+[node name="Actions" type="HBoxContainer" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="GuideAction" type="Button" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/Actions"]
+[node name="GuideAction" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/Actions"]
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(170, 44)
 theme_type_variation = &"PrimaryButton"
 text = "继续狩猎"
 
-[node name="GuideSkip" type="Button" parent="Shell/Stack/Machine/Frame/Court/HuntGuide/Center/Plate/Content/Actions"]
+[node name="GuideSkip" type="Button" parent="Shell/Stack/Machine/Frame/CourtFit/Court/HuntGuide/Center/Plate/Content/Actions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
