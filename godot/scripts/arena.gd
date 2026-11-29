@@ -370,13 +370,7 @@ func _draw() -> void:
 		var radius: float = float(Catalog.enemy(marker.kind)["radius"]) + 7.0 + marker.left * 13.0
 		_draw_dust(marker.position, radius, 0.62 - marker.left * 0.49)
 	for enemy in game.enemies:
-		if enemy.attack_progress > 0.0:
-			_draw_warning(enemy)
-		elif enemy.attack == Combat.Attack.STRIKE and enemy.uses_locked_lane():
-			if _is_water_lane(enemy):
-				_draw_water_lane(enemy)
-			else:
-				_draw_active_lane(enemy)
+		_draw_attack_telegraph(enemy, true, enemy.tier != "boss")
 	var dusted := game.hunter_in_dust()
 	var status_marks := 0
 	for enemy in game.enemies:
@@ -405,6 +399,13 @@ func _draw() -> void:
 		_draw_projectile(game.projectiles[index], index >= trace_start)
 	for swing in _swings:
 		_draw_swing(swing)
+
+	# Keep boss and terrain boundaries legible when beast bodies cover the floor.
+	for hazard in game.hazards:
+		_draw_terrain_alert(hazard)
+	for enemy in game.enemies:
+		if enemy.tier == "boss":
+			_draw_attack_telegraph(enemy, false, true)
 
 	var hunter := game.player
 	if hunter.hp > 0:
@@ -752,10 +753,8 @@ func _draw_hazard(hazard: Dictionary) -> void:
 				]), Color("8c7655"), 3.1, true)
 		"mud":
 			draw_rect(rect, Color("425a5e66") if active else Color("63797a36"))
-			var bank := Color("e2c687") if warning else Color("435d5e9c") if active else Color("586b6390")
-			draw_rect(rect, bank, false, 1.8)
-			if warning:
-				draw_rect(rect.grow(-4.0), Color("a9d3bbbc"), false, 1.6)
+			if not warning:
+				draw_rect(rect, Color("435d5e9c") if active else Color("586b6390"), false, 1.8)
 			for offset in range(14, int(rect.size.x) - 9, 27):
 				var at := rect.position + Vector2(offset, rect.size.y * 0.55)
 				draw_line(at, at + Vector2(8, 0), Color("d4dec471"), 1.3, true)
@@ -767,10 +766,10 @@ func _draw_hazard(hazard: Dictionary) -> void:
 				var at := rect.position + Vector2(offset, rect.size.y * 0.48)
 				draw_line(at, at + Vector2(16, -3), Color("82653e99"), 1.6, true)
 		"fissure":
-			_draw_fissure(rect, active, warning, float(hazard.get("warning_progress", 0.0)))
+			_draw_fissure_ground(rect, active)
 
 
-func _draw_fissure(rect: Rect2, active: bool, warning: bool, progress: float) -> void:
+func _draw_fissure_ground(rect: Rect2, active: bool) -> void:
 	draw_rect(rect, Color("b53520bd") if active else Color("753a3361"))
 	var along := Vector2.RIGHT if rect.size.x > rect.size.y else Vector2.DOWN
 	var across := along.orthogonal()
@@ -779,7 +778,6 @@ func _draw_fissure(rect: Rect2, active: bool, warning: bool, progress: float) ->
 	var origin := rect.get_center() - along * length * 0.5
 
 	if active:
-		draw_rect(rect, Color("ff9d52"), false, 2.5)
 		var bars := PackedVector2Array()
 		var count := clampi(ceili(length / 38.0), 3, 12)
 		var depth := maxf(1.0, half_width - 5.0)
@@ -797,14 +795,37 @@ func _draw_fissure(rect: Rect2, active: bool, warning: bool, progress: float) ->
 		seam.append(origin + along * offset + across * sin(float(offset) * 0.21) * 6.0)
 	if seam.size() > 1:
 		draw_polyline(seam, Color("582d25ab"), 2.3, true)
-	if warning:
-		var edge := maxf(0.0, half_width - 3.0)
-		var rail := maxf(0.0, length - 8.0)
-		for side in [-1.0, 1.0]:
-			var start: Vector2 = origin + along * 4.0 + across * edge * side
-			draw_line(start, start + along * rail, Color("633821"), 4.4, true)
-			draw_line(start, start + along * rail * clampf(progress, 0.0, 1.0), Color("ffd18a"), 2.5, true)
-		_draw_fissure_corners(rect.grow(-2.0), Color("ffe0a4"))
+
+
+func _draw_terrain_alert(hazard: Dictionary) -> void:
+	var rect: Rect2 = hazard.rect
+	if hazard.kind == "mud" and hazard.warning:
+		_place(Vector2.ZERO)
+		draw_rect(rect, Color("243d36ca"), false, 4.0)
+		draw_rect(rect, Color("e2c687"), false, 2.0)
+		draw_rect(rect.grow(-4.0), Color("a9d3bbbc"), false, 1.6)
+	elif hazard.kind == "fissure":
+		if hazard.active:
+			_place(Vector2.ZERO)
+			draw_rect(rect, Color("633821"), false, 4.6)
+			draw_rect(rect, Color("ff9d52"), false, 2.5)
+		elif hazard.warning:
+			_place(Vector2.ZERO)
+			_draw_fissure_warning(rect, clampf(float(hazard.get("warning_progress", 0.0)), 0.0, 1.0))
+
+
+func _draw_fissure_warning(rect: Rect2, progress: float) -> void:
+	var along := Vector2.RIGHT if rect.size.x > rect.size.y else Vector2.DOWN
+	var across := along.orthogonal()
+	var length := rect.size.dot(along)
+	var edge := maxf(0.0, absf(rect.size.dot(across)) * 0.5 - 3.0)
+	var origin := rect.get_center() - along * length * 0.5
+	var rail := maxf(0.0, length - 8.0)
+	for side in [-1.0, 1.0]:
+		var start: Vector2 = origin + along * 4.0 + across * edge * side
+		draw_line(start, start + along * rail, Color("633821"), 4.4, true)
+		draw_line(start, start + along * rail * progress, Color("ffd18a"), 2.5, true)
+	_draw_fissure_corners(rect.grow(-2.0), Color("ffe0a4"))
 
 
 func _draw_fissure_corners(rect: Rect2, ink: Color) -> void:
@@ -819,12 +840,20 @@ func _draw_fissure_corners(rect: Rect2, ink: Color) -> void:
 			draw_polyline(bracket, ink, 2.3, true)
 
 
-func _draw_warning(enemy: Combat.Enemy) -> void:
-	if enemy.warns_with_fissures():
+func _draw_attack_telegraph(enemy: Combat.Enemy, with_fill: bool, with_edge: bool) -> void:
+	var winding_up := enemy.attack_progress > 0.0 and not enemy.warns_with_fissures()
+	var in_lane := enemy.attack == Combat.Attack.STRIKE and enemy.uses_locked_lane()
+	if not (winding_up or in_lane):
 		return
 	if _is_water_lane(enemy):
-		_draw_water_lane(enemy)
-		return
+		_draw_water_lane(enemy, with_fill, with_edge)
+	elif winding_up:
+		_draw_warning(enemy, with_fill, with_edge)
+	else:
+		_draw_active_lane(enemy, with_fill, with_edge)
+
+
+func _draw_warning(enemy: Combat.Enemy, with_fill: bool, with_edge: bool) -> void:
 	var angle := enemy.attack_direction.angle()
 	_place(enemy.position, 1.0, false, angle)
 	var strength := lerpf(0.14, 0.38, enemy.attack_progress)
@@ -833,7 +862,10 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 	var border := Color("b13a23e8").lerp(Color("ffbf76"), imminent * 0.77)
 	if enemy.attack_is_ground:
 		_place(enemy.attack_target)
-		draw_circle(Vector2.ZERO, enemy.attack_range, fill, true, -1.0, true)
+		if with_fill:
+			draw_circle(Vector2.ZERO, enemy.attack_range, fill, true, -1.0, true)
+		if not with_edge:
+			return
 		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 40, Color("462619cd"), 4.8, true)
 		draw_arc(Vector2.ZERO, enemy.attack_range, 0.0, TAU, 40, border, 2.5, true)
 		draw_arc(Vector2.ZERO, enemy.attack_range * 0.9, -PI * 0.5, -PI * 0.5 + TAU * enemy.attack_progress,
@@ -843,42 +875,50 @@ func _draw_warning(enemy: Combat.Enemy) -> void:
 			draw_line(Vector2(-mark, -mark * side), Vector2(mark, mark * side), border, 2.2, true)
 	elif enemy.attack_arc > 0.0:
 		var ends := _fan(enemy.attack_range, enemy.attack_arc)
-		var boundary := ends.duplicate()
 		ends.insert(0, Vector2.ZERO)
-		draw_colored_polygon(ends, fill)
-		boundary.insert(0, Vector2.ZERO)
-		boundary.append(Vector2.ZERO)
-		draw_polyline(boundary, Color("462619bf"), 4.6, true)
-		draw_polyline(boundary, border, 2.5, true)
+		if with_fill:
+			draw_colored_polygon(ends, fill)
+		if with_edge:
+			ends.append(Vector2.ZERO)
+			draw_polyline(ends, Color("462619bf"), 4.6, true)
+			draw_polyline(ends, border, 2.5, true)
 	else:
 		var frames := _lane_outline(enemy.attack_range, enemy.lane_half_width()) if enemy.uses_locked_lane() or enemy.fissure_return else PackedVector2Array([
 			Vector2(0, -enemy.radius), Vector2(enemy.attack_range - 15.0, -enemy.radius),
 			Vector2(enemy.attack_range, 0), Vector2(enemy.attack_range - 15.0, enemy.radius),
 			Vector2(0, enemy.radius),
 		])
-		draw_colored_polygon(frames, fill)
+		if with_fill:
+			draw_colored_polygon(frames, fill)
+		if not with_edge:
+			return
 		frames.append(frames[0])
 		draw_polyline(frames, Color("462619bf"), 4.4, true)
 		draw_polyline(frames, border, 2.5, true)
 		var arrows := clampi(floori(enemy.attack_range / 38.0), 1, 5)
 		for index in range(arrows):
 			var x := enemy.attack_range * (index + 1.0) / (arrows + 1.0)
-			draw_polyline(PackedVector2Array([
+			var arrow := PackedVector2Array([
 				Vector2(x - 5.0, -6.0), Vector2(x + 2.0, 0), Vector2(x - 5.0, 6.0)
-			]), border, 1.8, true)
+			])
+			if enemy.tier == "boss":
+				draw_polyline(arrow, OUTLINE, 4.4, true)
+			draw_polyline(arrow, border.lerp(BONE, 0.55) if enemy.tier == "boss" else border, 1.8, true)
 
 
 func _is_water_lane(enemy: Combat.Enemy) -> bool:
 	return enemy.attack_bite or enemy.lane_attack == "mud_lunge"
 
 
-func _draw_active_lane(enemy: Combat.Enemy) -> void:
+func _draw_active_lane(enemy: Combat.Enemy, with_fill: bool, with_edge: bool) -> void:
 	_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
 	var path := _lane_outline(enemy.attack_range, enemy.lane_half_width())
-	draw_colored_polygon(path, Color("cc562f36"))
-	path.append(path[0])
-	draw_polyline(path, Color("4f281cbf"), 4.0, true)
-	draw_polyline(path, Color("ffbb7ebd"), 2.0, true)
+	if with_fill:
+		draw_colored_polygon(path, Color("cc562f36"))
+	if with_edge:
+		path.append(path[0])
+		draw_polyline(path, Color("4f281cbf"), 4.0, true)
+		draw_polyline(path, Color("ffbb7ebd"), 2.0, true)
 
 
 static func _throw_in_flight(enemy: Combat.Enemy) -> bool:
@@ -947,7 +987,7 @@ func _draw_hurt_mark() -> void:
 	draw_string(font, Vector2.ZERO, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.83, 0.63, opacity))
 
 
-func _draw_water_lane(enemy: Combat.Enemy) -> void:
+func _draw_water_lane(enemy: Combat.Enemy, with_fill: bool, with_edge: bool) -> void:
 	var length := enemy.attack_range
 	var width := enemy.lane_half_width()
 	_place(enemy.position, 1.0, false, enemy.attack_direction.angle())
@@ -956,11 +996,16 @@ func _draw_water_lane(enemy: Combat.Enemy) -> void:
 	var urgency := smoothstep(0.58, 1.0, enemy.attack_progress)
 	var border := Color("8bd8bde8").lerp(Color("d9eed0"), urgency * 0.76)
 	if is_zero_approx(length):
-		draw_circle(Vector2.ZERO, width, fill, true, -1.0, true)
-		draw_arc(Vector2.ZERO, width, 0.0, TAU, 24, border, 2.8, true)
+		if with_fill:
+			draw_circle(Vector2.ZERO, width, fill, true, -1.0, true)
+		if with_edge:
+			draw_arc(Vector2.ZERO, width, 0.0, TAU, 24, border, 2.8, true)
 		return
 	var outline := _lane_outline(length, width)
-	draw_colored_polygon(outline, fill)
+	if with_fill:
+		draw_colored_polygon(outline, fill)
+	if not with_edge:
+		return
 	outline.append(outline[0])
 	draw_polyline(outline, Color("243d36ca"), 5.0, true)
 	draw_polyline(outline, border, 2.8, true)
@@ -970,6 +1015,10 @@ func _draw_water_lane(enemy: Combat.Enemy) -> void:
 		var y := sin(x * 0.13) * width * 0.42
 		var mark := 4.5 + fmod(x * 0.15, 6.0) + enemy.attack_progress * 4.0
 		draw_arc(Vector2(x, y), mark, 0.0, TAU, 12, Color("dcf4dbaa"), 1.6, true)
+		if enemy.attack_bite:
+			draw_polyline(PackedVector2Array([
+				Vector2(x - 3.0, y - 4.0), Vector2(x + 3.0, y), Vector2(x - 3.0, y + 4.0),
+			]), border, 1.8, true)
 
 
 func _lane_outline(length: float, radius: float) -> PackedVector2Array:
