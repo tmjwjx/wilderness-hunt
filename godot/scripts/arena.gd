@@ -7,6 +7,7 @@ const HunterPose = preload("res://scripts/hunter_pose.gd")
 const WeaponArt = preload("res://scripts/weapon_art.gd")
 const FOREST_ROOTS = preload("res://assets/forest-roots.png")
 const ROOT_ART_TILE := Vector2(768, 228)
+const TERRAIN_BED_SIZE := 64
 const HEIGHT := 620.0
 const OUTLINE := Color("38251c")
 const SHADOW := Color("794f3583")
@@ -127,6 +128,8 @@ class ArmorImpact:
 		direction = outward
 		pierced = breaks_guard
 
+
+static var _terrain_bed := _make_terrain_bed()
 
 var game: Combat
 var _sparks: Array[Spark] = []
@@ -749,21 +752,12 @@ func _draw_hazard(hazard: Dictionary, index: int) -> void:
 	_place(Vector2.ZERO)
 	match hazard["kind"]:
 		"mud":
-			draw_rect(rect, Color("425a5e66") if active else Color("63797a36"))
-			if not warning:
-				draw_rect(rect, Color("435d5e9c") if active else Color("586b6390"), false, 1.8)
-			for offset in range(14, int(rect.size.x) - 9, 27):
-				var at := rect.position + Vector2(offset, rect.size.y * 0.55)
-				draw_line(at, at + Vector2(8, 0), Color("d4dec471"), 1.3, true)
+			_draw_mud(rect, active)
 		"dust":
-			if not active and not warning:
-				return
-			draw_rect(rect, Color("efc88658") if active else Color("f8d39a37"))
-			for offset in range(12, int(rect.size.x) - 8, 33):
-				var at := rect.position + Vector2(offset, rect.size.y * 0.48)
-				draw_line(at, at + Vector2(16, -3), Color("82653e99"), 1.6, true)
+			if active or warning:
+				_draw_dust_band(rect, active)
 		"fissure":
-			_draw_fissure_ground(rect, active)
+			_draw_fissure_ground(rect, active, warning)
 
 
 func _draw_forest_root(bounds: Rect2, index: int) -> void:
@@ -775,32 +769,107 @@ func _draw_forest_root(bounds: Rect2, index: int) -> void:
 	draw_texture_rect_region(FOREST_ROOTS, Rect2(-extent * 0.5, extent), source)
 
 
-func _draw_fissure_ground(rect: Rect2, active: bool) -> void:
-	draw_rect(rect, Color("b53520bd") if active else Color("753a3361"))
+func _draw_mud(rect: Rect2, active: bool) -> void:
+	draw_texture_rect(_terrain_bed, rect, false, Color("3f6563c3") if active else Color("61736362"))
+	if active:
+		var inner := rect.grow(-9.0)
+		draw_colored_polygon(PackedVector2Array([
+			inner.position + inner.size * Vector2(0.04, 0.25), inner.position + inner.size * Vector2(0.29, 0.10),
+			inner.position + inner.size * Vector2(0.56, 0.15), inner.position + inner.size * Vector2(0.79, 0.09),
+			inner.position + inner.size * Vector2(0.94, 0.22), inner.position + inner.size * Vector2(0.77, 0.34),
+			inner.position + inner.size * Vector2(0.56, 0.29), inner.position + inner.size * Vector2(0.27, 0.43),
+			inner.position + inner.size * Vector2(0.1, 0.39),
+		]), Color("b1c2a128"))
+	var shadows := PackedVector2Array()
+	var ripples := PackedVector2Array()
+	for row in range(3):
+		for column in range(7):
+			var seed := float(column) * 1.43 + float(row) * 2.6
+			var x := (float(column) + 0.60 + sin(seed * 1.7) * 0.32) / 7.45
+			var phase := _float_clock + seed
+			var point := rect.position + rect.size * Vector2(x, (0.23 + float(row) * 0.25))
+			point.y += sin(seed * 2.1) * 8.0 + (sin(phase) * 3.7 if active else 0.0)
+			var distance := minf((16.0 + cos(phase) * 8.0) if active else 5.0 + cos(seed) * 2.0, rect.end.x - point.x - 2.0)
+			var crest := point + Vector2(distance * 0.45, -2.0 if active else -0.7)
+			var tip := point + Vector2(distance, -0.55)
+			var offset := Vector2.DOWN * 2.4
+			shadows.append_array([point + offset, crest + offset, crest + offset, tip + offset])
+			ripples.append_array([point, crest, crest, tip])
+	draw_multiline(shadows, Color("2c534c86") if active else Color("57655368"), 1.7, true)
+	draw_multiline(ripples, Color("c1ded4ab") if active else Color("c5bb8470"), 1.4, true)
+	var reeds := PackedVector2Array()
+	for index in range(4):
+		var x := 0.18 + float(index) * 0.21
+		var y := 0.84 if index % 2 == 0 else 0.20
+		var at := rect.position + rect.size * Vector2(x, y)
+		reeds.append_array([at, at + Vector2(-4.0, -6.0), at, at + Vector2(2.0, -10.0)])
+	draw_multiline(reeds, Color("354d479f") if active else Color("59614380"), 1.4, true)
+
+
+func _draw_dust_band(rect: Rect2, active: bool) -> void:
+	draw_texture_rect(_terrain_bed, rect, false, Color("f7ca819c") if active else Color("edc88a58"))
 	var along := Vector2.RIGHT if rect.size.x > rect.size.y else Vector2.DOWN
 	var across := along.orthogonal()
 	var length := rect.size.dot(along)
 	var half_width := absf(rect.size.dot(across)) * 0.5
-	var origin := rect.get_center() - along * length * 0.5
+	var origin := rect.get_center() - along * (length * 0.5 - 3.0)
+	var highlights := PackedVector2Array()
+	var shade := PackedVector2Array()
+	var usable := length - 6.0
+	var count := clampi(roundi(length / 34.0), 7, 23)
+	for index in range(count):
+		var phase := fposmod(_float_clock / TAU + float(index) * 0.618, 1.0)
+		var offset := sin(float(index) * 7.19) * half_width * 0.82
+		var sweep := minf(usable * (1.0 - phase), (36.0 if active else 19.0) * sin(PI * phase))
+		var point := origin + along * (phase * usable) + across * offset
+		highlights.append(point)
+		highlights.append(point + along * sweep - across * 3.0)
+		shade.append(point + across * 2.4)
+		shade.append(point + along * (sweep * 0.82))
+	draw_multiline(shade, Color("97633a69") if active else Color("9a78494e"), 2.4, true)
+	draw_multiline(highlights, Color("fff1b48c") if active else Color("fbe6ae69"), 1.4, true)
 
-	if active:
-		var bars := PackedVector2Array()
-		var count := clampi(ceili(length / 38.0), 3, 12)
-		var depth := maxf(1.0, half_width - 5.0)
-		var slant := minf(9.0, length / (count + 1) * 0.35)
-		for index in range(count):
-			var point := origin + along * (length * (index + 1) / (count + 1))
-			var angle := along * slant + across * depth
-			bars.append(point - angle)
-			bars.append(point + angle)
-		draw_multiline(bars, Color("ffe1a4b6"), 3.0, true)
-		return
 
+func _draw_fissure_ground(rect: Rect2, active: bool, warning: bool) -> void:
+	draw_texture_rect(_terrain_bed, rect, false,
+		Color("a8341be0") if active else Color("78534467") if warning else Color("5c4a4545"))
+	var along := Vector2.RIGHT if rect.size.x > rect.size.y else Vector2.DOWN
+	var across := along.orthogonal()
+	var length := rect.size.dot(along)
+	var half_width := absf(rect.size.dot(across)) * 0.5
+	var origin := rect.get_center() - along * (length * 0.5 - 5.0)
 	var seam := PackedVector2Array()
-	for offset in range(4, int(length), 14):
-		seam.append(origin + along * offset + across * sin(float(offset) * 0.21) * 6.0)
-	if seam.size() > 1:
-		draw_polyline(seam, Color("582d25ab"), 2.3, true)
+	var branches := PackedVector2Array()
+	var steps := maxi(3, ceili(length / 14.0))
+	for index in range(steps + 1):
+		var point := origin + along * ((length - 10.0) * float(index) / float(steps))
+		point += across * (sin(float(index) * 2.39) + 0.4 * sin(float(index) * 0.65)) * half_width * 0.28
+		seam.append(point)
+		if index > 1 and index < steps - 1 and index % 3 == 0:
+			var side := -1.0 if index % 6 == 3 else 1.0
+			branches.append(point)
+			branches.append(point + along * 5.0 + across * side * half_width * 0.49)
+	if not branches.is_empty():
+		draw_multiline(branches, Color("ffc381b4") if active else Color("3d2926ad"), 1.8, true)
+	draw_polyline(seam, Color("6f271bc9") if active else Color("372724bb"), 8.0 if active else 5.5, true)
+	draw_polyline(seam, Color("ff823bf0") if active else Color("78453a9a"), 5.8 if active else 2.1, true)
+	if active:
+		var heat := 0.79 + sin(_float_clock) * 0.13
+		draw_polyline(seam, Color(1.0, 0.83, 0.48, heat), 2.7, true)
+	elif warning:
+		draw_polyline(seam, Color("d27a45b7"), 1.6, true)
+
+
+static func _make_terrain_bed() -> ImageTexture:
+	var image := Image.create_empty(TERRAIN_BED_SIZE, TERRAIN_BED_SIZE, false, Image.FORMAT_RGBA8)
+	var last := TERRAIN_BED_SIZE - 1
+	for y in range(TERRAIN_BED_SIZE):
+		for x in range(TERRAIN_BED_SIZE):
+			var edge_distance := float(mini(mini(x, last - x), mini(y, last - y)))
+			var grain := sin(0.42 * float(x) + 0.8 * float(y)) * 1.6 + sin(0.71 * float(y)) * 1.2
+			var alpha := smoothstep(0.0, 8.0, edge_distance + grain) * smoothstep(0.0, 3.0, edge_distance)
+			image.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
+	return ImageTexture.create_from_image(image)
 
 
 func _draw_terrain_alert(hazard: Dictionary) -> void:

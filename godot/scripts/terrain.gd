@@ -1,9 +1,9 @@
 extends Control
 
-const GROUND := [Color("d4aa6d"), Color("a9a174"), Color("979d77"), Color("a98a77")]
-const RIDGE := [Color("a87a4e"), Color("676644"), Color("536a58"), Color("694c45")]
-const DUST_LIGHT := [Color("edc88b29"), Color("c2bd8b43"), Color("c0ca9b3d"), Color("dab29b37")]
-const DUST_DARK := [Color("a3754121"), Color("5d654d42"), Color("465f523b"), Color("6e535542")]
+const GROUND := [Color("d4aa6d"), Color("a9a174"), Color("8e9b80"), Color("88726a")]
+const RIDGE := [Color("a87a4e"), Color("676644"), Color("536a58"), Color("544544")]
+const DUST_LIGHT := [Color("edc88b29"), Color("c2bd8b43"), Color("b1c9a13d"), Color("c6a68d32")]
+const DUST_DARK := [Color("a3754121"), Color("5d654d42"), Color("425d523b"), Color("4c41444c")]
 const SEED := 715
 
 var _scale := 1.0
@@ -102,8 +102,10 @@ func _region_mark(at: Vector2, factor: float) -> void:
 		3:
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(-8, 1), Vector2(-5, -5), Vector2(3, -7), Vector2(7, -2), Vector2(6, 4), Vector2(-2, 5),
-			]), Color("604b5380"))
-			draw_line(Vector2(-3, -4), Vector2(3, -6), Color("cfae9a"), 1.1, true)
+			]), Color("4e4346a0"))
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-5, -5), Vector2(3, -7), Vector2(7, -2), Vector2(0, 0), Vector2(-4, -1),
+			]), Color("a28b8290"))
 
 
 func _grass(at: Vector2, factor: float, rng: RandomNumberGenerator) -> void:
