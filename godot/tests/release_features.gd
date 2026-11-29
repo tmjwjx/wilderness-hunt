@@ -909,18 +909,26 @@ func _verify_preview_attack(preview: HunterPreview, index: int) -> void:
 	var zone_flight := false
 	var landed_zone := false
 	var melee := false
+	var effects_fit := true
+	var field := Rect2(Vector2.ZERO, preview.game.size).grow(-2.0)
 	preview.set_physics_process(false)
 	for step in range(180):
 		preview._physics_process(1.0 / 60.0)
 		projectile = projectile or not preview.game.projectiles.is_empty()
 		melee = melee or not preview._swings.is_empty()
+		for swing in preview._swings:
+			for end in HunterPreview.swing_trace(swing.kind, swing.radius, swing.arc, 1.0):
+				effects_fit = effects_fit and field.has_point(swing.position + end.rotated(swing.angle))
 		for zone in preview.game.zones:
 			zone_flight = zone_flight or zone.flight_left > 0.0
 			landed_zone = landed_zone or zone.flight_left <= 0.0
+			var extent := Vector2.ONE * zone.radius
+			effects_fit = effects_fit and field.encloses(Rect2(zone.position - extent, extent * 2.0))
 	preview.set_physics_process(true)
 	var effect := projectile if mode == "projectile" else (zone_flight and landed_zone if mode == "zone" else melee)
 	_check(preview.game.selected_hunter == index and preview.game.weapons[0] == id and effect and preview.game.kills > 0,
 		id + " previews the equipped starter's actual attack and a target defeat")
+	_check(effects_fit, id + " keeps the melee trace or landed area inside the preview")
 
 
 func _verify_resource_sale(scene: Control) -> void:

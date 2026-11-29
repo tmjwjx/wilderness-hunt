@@ -1,7 +1,7 @@
 extends "res://scripts/arena.gd"
 
 const PREVIEW_SECONDS := 3.6
-const PREVIEW_MIN_FIELD := Vector2(308.0, 176.0)
+const PREVIEW_MIN_FIELD := Vector2(408.0, 252.0)
 
 var hunter_index := 0
 var _weapon_id := &"sling"
@@ -53,7 +53,7 @@ func _start_preview() -> void:
 	game.start(hunter_index)
 	game.hazards.clear()
 	game._spawn_in = PREVIEW_SECONDS + 1.0
-	game.player.position = game.size * Vector2(0.27, 0.60)
+	game.player.position = game.size * Vector2(0.24, 0.55)
 	var reach := float(game.weapon_passive_stats(0).range)
 	var ahead := minf(reach * 0.68, game.size.x * 0.45)
 	var at := game.player.position + Vector2(ahead, -7.0)
