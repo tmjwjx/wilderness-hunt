@@ -919,6 +919,20 @@ func _verify_hunter_previews(scene: Control) -> void:
 			picker._choices[index].pressed.emit()
 			await process_frame
 			await process_frame
+			var caption: Label = picker._tile_names[index]
+			var font := caption.get_theme_font(&"font")
+			var font_size := caption.get_theme_font_size(&"font_size")
+			var full_width := font.get_string_size(caption.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			var lines := caption.get_line_count()
+			var portrait: Control = picker._tile_models[index]
+			var caption_area := caption.get_parent() as Control
+			_check(lines == caption.get_visible_line_count()
+				and (full_width <= caption.size.x + 0.5 or lines > 1)
+				and caption_area.get_global_rect().encloses(caption.get_global_rect())
+				and portrait.get_global_rect().end.y <= caption.get_global_rect().position.y,
+				"%s roster caption shows the full name in %s (%d lines, %.1f px of %.1f px)" % [
+					Catalog.HUNTERS[index].id, language, lines, full_width, caption.size.x,
+				])
 			if index == 4:
 				var spear: Dictionary = Catalog.WEAPONS.spear
 				var price := "%s %d" % [TranslationServer.translate(spear.name), spear.price]

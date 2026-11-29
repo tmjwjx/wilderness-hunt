@@ -11,6 +11,8 @@ const GOLD := Color("df9c59")
 const EDGE := Color("674c3c")
 const REGION_ACCENTS := [Color("d09154"), Color("87936a"), Color("6b9b91"), Color("dc7950")]
 const ROSTER_COLUMNS := 3
+const TILE_INSET := 4.0
+const TILE_CAPTION_HEIGHT := 46.0
 const TERRAIN_TACTICS := {
 	"dust": "借石脊缺口把兽群引成一列。浮尘出现时，绕开沙带保留视野。",
 	"roots": "借树根拐角拉开距离。看到扑跃或落点标记，提前换道。",
@@ -173,26 +175,32 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 	button.add_child(portrait)
 	portrait.present_hunter(index)
 	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	portrait.offset_left = 4
-	portrait.offset_top = 4
-	portrait.offset_right = -4
-	portrait.offset_bottom = -4
+	portrait.offset_left = TILE_INSET
+	portrait.offset_top = TILE_INSET
+	portrait.offset_right = -TILE_INSET
+	portrait.offset_bottom = -TILE_CAPTION_HEIGHT - TILE_INSET
 	_tile_models.append(portrait)
 
 	var caption := ColorRect.new()
 	caption.color = Color("211814fa")
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	portrait.add_child(caption)
+	button.add_child(caption)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	caption.offset_top = -27
+	caption.offset_left = TILE_INSET
+	caption.offset_top = -TILE_CAPTION_HEIGHT - TILE_INSET
+	caption.offset_right = -TILE_INSET
+	caption.offset_bottom = -TILE_INSET
 	var title := Ui.label(caption, "", 14, LIGHT)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.add_theme_constant_override(&"line_spacing", 0)
 	title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	title.offset_left = 3
+	title.offset_top = 2
 	title.offset_right = -3
+	title.offset_bottom = -2
 	_tile_names.append(title)
 
 	var locked := _icon(&"lock")
@@ -314,9 +322,11 @@ func _sync() -> void:
 		var button := _choices[index]
 		var available := _progress.hunter_available(index)
 		var name_text := tr(String(Catalog.HUNTERS[index]["name"]))
+		var tint := Color.WHITE if available or index == selected_hunter else Color("b2a094")
 		_tile_names[index].text = name_text
+		_tile_names[index].modulate = tint
 		_tile_locks[index].visible = not available
-		_tile_models[index].modulate = Color.WHITE if available or index == selected_hunter else Color("b2a094")
+		_tile_models[index].modulate = tint
 		button.accessibility_name = name_text if available else name_text + tr(" · 锁定")
 		button.tooltip_text = name_text if available else tr(_progress.hunter_hint(index))
 		button.set_pressed_no_signal(index == selected_hunter)
