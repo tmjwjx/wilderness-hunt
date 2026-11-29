@@ -46,17 +46,17 @@ func _verify() -> void:
 	root.size = WINDOW_SIZE
 	root.move_to_center()
 	# macOS can briefly deactivate the new window while applying its first resize.
-	var focused_frames := 0
+	var drawable_frames := 0
 	for _frame in range(240):
 		await process_frame
-		if root.has_focus() and _scene._application_active and DisplayServer.window_get_size() == WINDOW_SIZE:
-			focused_frames += 1
-			if focused_frames == WARMUP_FRAMES:
+		if root.can_draw() and _scene._application_active and DisplayServer.window_get_size() == WINDOW_SIZE:
+			drawable_frames += 1
+			if drawable_frames == WARMUP_FRAMES:
 				break
 		else:
-			focused_frames = 0
-	if focused_frames < WARMUP_FRAMES:
-		printerr("The test window did not settle at 1920×1080 with focus.")
+			drawable_frames = 0
+	if drawable_frames < WARMUP_FRAMES:
+		printerr("The test window did not become drawable at 1920×1080.")
 		quit(1)
 		return
 	print("Device: %s, %s %s, %s. Screen %s Hz, window %s." % [
@@ -90,6 +90,7 @@ func _sample_region(region: int) -> void:
 	var first_draw := 0
 	var previous_tick := 0
 	var playing_frames := 0
+	var drawable_frames := 0
 	var elapsed := 0.0
 	for tick in range(WARMUP_FRAMES + SAMPLED_FRAMES + 1):
 		await process_frame
@@ -103,6 +104,8 @@ func _sample_region(region: int) -> void:
 			minimum_enemies = mini(minimum_enemies, _game.enemies.size())
 			if _game.phase == Combat.Phase.PLAY:
 				playing_frames += 1
+			if root.can_draw() and DisplayServer.window_get_size() == WINDOW_SIZE:
+				drawable_frames += 1
 		previous_tick = now
 		if tick % 9 == 0:
 			_fill_field()
@@ -117,15 +120,15 @@ func _sample_region(region: int) -> void:
 	var fps := SAMPLED_FRAMES * 1000.0 / elapsed
 	var passed := (
 		drawn >= SAMPLED_FRAMES - 2 and playing_frames == SAMPLED_FRAMES and minimum_enemies >= 60
-		and DisplayServer.window_get_size() == WINDOW_SIZE and fps >= 59.0 and p95 <= 20.0
+		and drawable_frames == SAMPLED_FRAMES and fps >= 59.0 and p95 <= 20.0
 	)
 	_passed = _passed and passed
 	print("%s: %.2f FPS, p95 %.2f ms, %d draws, %d–%d beasts, %s." % [
 		Catalog.REGIONS[region].id, fps, p95, drawn, minimum_enemies, ENEMY_CAP, "passed" if passed else "failed",
 	])
 	if not passed:
-		print("Gate detail: %d/%d active battle frames, phase %d, window %s, focus %s." % [
-			playing_frames, SAMPLED_FRAMES, _game.phase, str(DisplayServer.window_get_size()), str(root.has_focus()),
+		print("Gate detail: %d/%d active battle frames, %d drawable, phase %d, window %s." % [
+			playing_frames, SAMPLED_FRAMES, drawable_frames, _game.phase, str(DisplayServer.window_get_size()),
 		])
 
 

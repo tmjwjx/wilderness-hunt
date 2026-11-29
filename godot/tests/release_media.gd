@@ -74,17 +74,17 @@ func _run() -> void:
 
 
 func _settle_screenshot_window() -> bool:
-	var focused := 0
+	var drawable_frames := 0
 	var deadline := Time.get_ticks_msec() + 4000
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
-		if root.size == CAPTURE_SIZE and root.has_focus() and _scene._application_active:
-			focused += 1
-			if focused >= 30:
+		if root.size == CAPTURE_SIZE and root.can_draw() and _scene._application_active:
+			drawable_frames += 1
+			if drawable_frames >= 30:
 				return true
 		else:
-			focused = 0
-	return _fail("The screenshot window did not settle at 1728×1080 with focus.")
+			drawable_frames = 0
+	return _fail("The screenshot window did not become drawable at 1728×1080.")
 
 
 func _prepare() -> bool:
