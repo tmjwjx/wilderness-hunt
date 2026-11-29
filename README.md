@@ -2,7 +2,7 @@
 
 原始洪荒题材的单人俯视角生存游戏，使用 Godot 4.7 和 GDScript。
 
-- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.29 Mac 验收记录](docs/洪荒猎场-0.9.29验收记录.md)
+- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.30 Mac 验收记录](docs/洪荒猎场-0.9.30验收记录.md)
 - 开发时用 Godot 打开 [godot/project.godot](godot/project.godot)，按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
 - [0.8.0 验收记录](docs/洪荒猎场-0.8.0验收记录.md)记录四猎场开放、实时猎人名册与局内动作。
