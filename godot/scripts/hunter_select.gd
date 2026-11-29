@@ -216,6 +216,9 @@ func _build_profile(parent: HBoxContainer) -> void:
 	_hunter_preview.custom_minimum_size.y = 180
 	_hunter_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_hunter_preview)
+	var preview_caption := Ui.label(_hunter_preview, "起手武器演示", 14, Color("2b1d15"))
+	preview_caption.position = Vector2(13, 10)
+	preview_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hunter_heading := HBoxContainer.new()
 	hunter_heading.add_theme_constant_override(&"separation", 8)
 	column.add_child(hunter_heading)

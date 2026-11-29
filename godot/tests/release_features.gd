@@ -6,6 +6,7 @@ const Catalog = preload("res://scripts/hunt_catalog.gd")
 const Progress = preload("res://scripts/hunt_progress.gd")
 const Store = preload("res://scripts/run_store.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
+const HunterPreview = preload("res://scripts/hunter_preview.gd")
 
 var _failures := 0
 
@@ -890,11 +891,36 @@ func _verify_hunter_previews(scene: Control) -> void:
 					Catalog.HUNTERS[index].id, language, profile.get_visible_line_count(), profile.get_line_count(),
 					profile.get_global_rect(), picker._start.get_global_rect(), picker.get_global_rect(),
 				])
+			if language == "en":
+				_verify_preview_attack(picker._hunter_preview, index)
+	_check(scene.game.phase == Combat.Phase.TITLE and scene.game != picker._hunter_preview.game,
+		"the roster's isolated attacks do not start a hunt or change the active combat model")
 	root.size = previous_size
 	scene._set_language("en")
 	picker._choices[9].pressed.emit()
 	_press_joy(JOY_BUTTON_B)
 	_check(scene.home.visible and not picker.visible, "pad cancel returns from the locked profile to the home screen")
+
+
+func _verify_preview_attack(preview: HunterPreview, index: int) -> void:
+	var id := String(Catalog.HUNTERS[index].weapon)
+	var mode := String(Catalog.WEAPONS[id].mode)
+	var projectile := false
+	var zone_flight := false
+	var landed_zone := false
+	var melee := false
+	preview.set_physics_process(false)
+	for step in range(180):
+		preview._physics_process(1.0 / 60.0)
+		projectile = projectile or not preview.game.projectiles.is_empty()
+		melee = melee or not preview._swings.is_empty()
+		for zone in preview.game.zones:
+			zone_flight = zone_flight or zone.flight_left > 0.0
+			landed_zone = landed_zone or zone.flight_left <= 0.0
+	preview.set_physics_process(true)
+	var effect := projectile if mode == "projectile" else (zone_flight and landed_zone if mode == "zone" else melee)
+	_check(preview.game.selected_hunter == index and preview.game.weapons[0] == id and effect and preview.game.kills > 0,
+		id + " previews the equipped starter's actual attack and a target defeat")
 
 
 func _verify_resource_sale(scene: Control) -> void:
