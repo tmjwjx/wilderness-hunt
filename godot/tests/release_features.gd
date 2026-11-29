@@ -924,6 +924,14 @@ func _verify_hunter_previews(scene: Control) -> void:
 	_check("Starts with %s" % TranslationServer.translate(weapon.name) in details and "Passive · %s" % TranslationServer.translate(hunter.description) in details,
 		"locked hunter shows the localized starting weapon and passive")
 	_check("Trade-off ·" in details and scene.progress.hunter_hint(9) in details, "locked hunter shows the trade-off and actual unlock condition")
+	var last_tile: Button = picker._choices.back()
+	last_tile.grab_focus()
+	_press_joy(JOY_BUTTON_DPAD_RIGHT)
+	_check(last_tile.has_focus(), "right at the edge of the roster skips a disabled Start")
+	_press_key(KEY_DOWN)
+	_check(picker._back.has_focus(), "keyboard down from the final roster row reaches the available footer action")
+	_press_joy(JOY_BUTTON_DPAD_UP)
+	_check(picker._choices[9].has_focus(), "up from Back returns to the previewed hunter")
 	var previous_size := root.size
 	root.size = Vector2i(720, 450)
 	for language in ["en", "zh_CN"]:
@@ -964,6 +972,14 @@ func _verify_hunter_previews(scene: Control) -> void:
 		"the roster's isolated attacks do not start a hunt or change the active combat model")
 	root.size = previous_size
 	scene._set_language("en")
+	picker._choices[0].pressed.emit()
+	picker._difficulties[2].pressed.emit()
+	picker._choices[2].grab_focus()
+	_press_key(KEY_RIGHT)
+	_check(picker._start.disabled and picker._choices[2].has_focus(), "locked difficulty also keeps focus on the roster")
+	picker._difficulties[0].pressed.emit()
+	_press_key(KEY_RIGHT)
+	_check(not picker._start.disabled and picker._start.has_focus(), "selecting an available difficulty restores the Start route")
 	picker._choices[9].pressed.emit()
 	_press_joy(JOY_BUTTON_B)
 	_check(scene.home.visible and not picker.visible, "pad cancel returns from the locked profile to the home screen")

@@ -56,6 +56,7 @@ var _starting_weapon: TextureRect
 var _hunter_detail: Label
 var _difficulty_detail: Label
 var _requirements: Label
+var _back: Button
 var _start: Button
 
 
@@ -82,8 +83,8 @@ func _ready() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override(&"separation", 14)
 	layout.add_child(footer)
-	var back := Ui.button(footer, "返回营地", func(): cancel_requested.emit())
-	Ui.set_button_icon(back, &"back")
+	_back = Ui.button(footer, "返回营地", func(): cancel_requested.emit())
+	Ui.set_button_icon(_back, &"back")
 	_requirements = Ui.label(footer, "", 16, MUTED)
 	_requirements.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_requirements.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -302,6 +303,10 @@ func _sync() -> void:
 	var region: Dictionary = Catalog.REGIONS[selected_region]
 	var hunter: Dictionary = Catalog.HUNTERS[selected_hunter]
 	var weapon: Dictionary = Catalog.WEAPONS[hunter["weapon"]]
+	var hunter_ready := _progress.hunter_available(selected_hunter)
+	var difficulty_ready := _progress.difficulty_available(selected_region, selected_difficulty)
+	_start.disabled = not (hunter_ready and difficulty_ready)
+	_start.focus_mode = Control.FOCUS_NONE if _start.disabled else Control.FOCUS_ALL
 	for index in range(_regions.size()):
 		var button := _regions[index]
 		button.text = tr(String(Catalog.REGIONS[index]["name"]))
@@ -333,13 +338,12 @@ func _sync() -> void:
 		if index % ROSTER_COLUMNS == 0:
 			button.focus_neighbor_left = button.get_path_to(_regions[selected_region])
 		if index % ROSTER_COLUMNS == ROSTER_COLUMNS - 1:
-			button.focus_neighbor_right = button.get_path_to(_start)
+			button.focus_neighbor_right = button.get_path_to(button if _start.disabled else _start)
 		if index + ROSTER_COLUMNS >= _choices.size():
-			button.focus_neighbor_bottom = button.get_path_to(_start)
+			button.focus_neighbor_bottom = button.get_path_to(_back if _start.disabled else _start)
+	_back.focus_neighbor_top = _back.get_path_to(_choices[selected_hunter])
 	_start.focus_neighbor_top = _start.get_path_to(_choices[selected_hunter])
 
-	var hunter_ready := _progress.hunter_available(selected_hunter)
-	var difficulty_ready := _progress.difficulty_available(selected_region, selected_difficulty)
 	var boss := Catalog.enemy(int(region["boss"]))
 	_region_preview.show_ground(selected_region)
 	_boss_name.add_theme_color_override(&"font_color", REGION_ACCENTS[selected_region])
@@ -368,7 +372,6 @@ func _sync() -> void:
 		tr("首营武器（材料） · %s") % " / ".join(opening),
 		tr("解锁 · %s") % (tr("开局可选") if unlock_condition.is_empty() else unlock_condition),
 	])
-	_start.disabled = not (hunter_ready and difficulty_ready)
 	if not hunter_ready:
 		_requirements.text = tr(unlock_condition)
 	elif not difficulty_ready:
