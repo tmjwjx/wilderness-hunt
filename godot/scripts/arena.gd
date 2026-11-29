@@ -372,8 +372,9 @@ func _draw() -> void:
 		else:
 			_draw_material(drop.position, drop.amount)
 	for marker in game.spawns:
-		var radius: float = float(Catalog.enemy(marker.kind)["radius"]) + 7.0 + marker.left * 13.0
-		_draw_dust(marker.position, radius, 0.62 - marker.left * 0.49)
+		if marker.entrance_heading.is_zero_approx():
+			var radius: float = float(Catalog.enemy(marker.kind)["radius"]) + 7.0 + marker.left * 13.0
+			_draw_dust(marker.position, radius, 0.62 - marker.left * 0.49)
 	for enemy in game.enemies:
 		_draw_attack_telegraph(enemy, true, enemy.tier != "boss")
 	var dusted := game.hunter_in_dust()
@@ -411,6 +412,9 @@ func _draw() -> void:
 	for enemy in game.enemies:
 		if enemy.tier == "boss":
 			_draw_attack_telegraph(enemy, false, true)
+	for marker in game.spawns:
+		if not marker.entrance_heading.is_zero_approx():
+			_draw_forest_arrival(marker)
 
 	var hunter := game.player
 	if hunter.hp > 0:
@@ -1633,6 +1637,34 @@ func _draw_hornback(hit: bool, body: Color, accent: Color, stride := 0.0) -> voi
 	_shape(PackedVector2Array([Vector2(22, 4), Vector2(33, 1), Vector2(28, 9), Vector2(22, 10)]), BONE, 1.7)
 	draw_circle(Vector2(15, -3), 2.1, OUTLINE, true, -1.0, true)
 	draw_arc(Vector2(11, 1), 8.0, 1.6, 3.3, 12, Color("d3a376"), 1.4, true)
+
+
+func _draw_forest_arrival(marker: Combat.Spawn) -> void:
+	var radius := float(Catalog.enemy(marker.kind)["radius"]) + 10.0
+	var progress := 1.0 - clampf(marker.left / Combat.SPAWN_WARNING_TIME, 0.0, 1.0)
+	var angle := marker.entrance_heading.angle()
+	_place(marker.position, 1.0, false, angle)
+	var bank := PackedVector2Array([
+		Vector2(-18.0, -22.0), Vector2(-7.0, -27.0), Vector2(12.0, -19.0), Vector2(18.0, 0.0),
+		Vector2(12.0, 19.0), Vector2(-7.0, 27.0), Vector2(-18.0, 22.0),
+	])
+	draw_colored_polygon(bank, Color(0.23, 0.31, 0.19, 0.53 + progress * 0.24))
+	var rim := Color(0.94, 0.85, 0.56, 0.68 + progress * 0.30)
+	draw_arc(Vector2.ZERO, radius, -1.18, 1.18, 22, Color("303821e0"), 5.0, true)
+	draw_arc(Vector2.ZERO, radius, -1.18, 1.18, 22, rim, 2.5, true)
+	for index in range(6):
+		var side := -1.0 if index % 2 == 0 else 1.0
+		var order := floorf(index * 0.5)
+		var drift := fposmod(progress + order * 0.25, 1.0)
+		var leaf := Vector2(-14.0 + drift * 37.0, side * (8.0 + order * 5.5 + sin(drift * PI) * 4.0))
+		var stem := Vector2(7.0, side * (2.0 - drift * 5.0))
+		var flank := stem.orthogonal() * 0.33
+		draw_colored_polygon(PackedVector2Array([leaf - stem, leaf - flank, leaf + stem, leaf + flank]),
+			rim.lerp(Color("9fa257"), order * 0.25))
+	var tip := radius + 13.0 + progress * 5.0
+	var direction := PackedVector2Array([Vector2(tip - 9.0, -8.0), Vector2(tip, 0.0), Vector2(tip - 9.0, 8.0)])
+	draw_polyline(direction, Color("34351f"), 5.5, true)
+	draw_polyline(direction, rim, 3.0, true)
 
 
 func _draw_dust(at: Vector2, radius: float, opacity: float) -> void:

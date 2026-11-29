@@ -19,7 +19,7 @@ const VOICE_GROUPS := {
 }
 const REPEAT_MS := {
 	&"kill": 120, &"pickup": 95, &"beast_warning": 240, &"elite_warning": 150,
-	&"fissure_warning": 135, &"enemy_impact": 140, &"boss_warning": 120,
+	&"fissure_warning": 135, &"forest_rustle": 180, &"enemy_impact": 140, &"boss_warning": 120,
 	&"armor_impact": 145,
 }
 const DUCK_CUES := [&"damage", &"boss_warning", &"elite_warning", &"fissure_warning"]
@@ -42,6 +42,7 @@ const SOUNDS := {
 	&"pickup": [[590.0, 440.0, 0.055, 0.083, 0.58, 0.0]],
 	&"damage": [[144.0, 57.0, 0.195, 0.23, 0.28, 0.0], [533.0, 219.0, 0.049, 0.12, 0.71, 0.009]],
 	&"beast_warning": [[440.0, 209.0, 0.114, 0.105, 0.56, 0.0]],
+	&"forest_rustle": [[620.0, 430.0, 0.105, 0.10, 0.95, 0.0], [970.0, 510.0, 0.136, 0.10, 0.91, 0.052]],
 	&"elite_warning": [[285.0, 168.0, 0.133, 0.17, 0.34, 0.0], [249.0, 117.0, 0.108, 0.15, 0.38, 0.084]],
 	&"fissure_warning": [[862.0, 310.0, 0.169, 0.21, 0.77, 0.0], [155.0, 83.0, 0.16, 0.14, 0.38, 0.057]],
 	&"boar_warning": [[126.0, 63.0, 0.28, 0.27, 0.24, 0.0], [345.0, 173.0, 0.12, 0.12, 0.47, 0.08]],

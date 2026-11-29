@@ -32,6 +32,7 @@ func _verify() -> void:
 	_bank = _scene.sound_bank
 	_verify_armor_cues()
 	_verify_combat_events()
+	_verify_forest_arrival_sound()
 	_verify_priority_and_levels()
 	await _verify_peak_limit()
 	for path in [_scene.hunt_path, _scene.score_path, _scene.preferences_path, _scene.profile_path, _scene.tutorial_path]:
@@ -131,6 +132,29 @@ func _setup_target(game: Combat, weapon: String) -> void:
 	game.weapons.assign([weapon, "", "", ""])
 	game._spawn_enemy(game.player.position + Vector2(52, 0), Combat.EnemyKind.HORNBACK)
 	_bank._last_played.clear()
+
+
+func _verify_forest_arrival_sound() -> void:
+	var game: Combat = _scene.game
+	game.rng.seed = 27480
+	game.start(0, 1)
+	_bank._last_played.clear()
+	game._plan_spawn()
+	_check(game.spawns.size() == 1 and _bank._last_played.has(&"forest_rustle"),
+		"A planned Forest arrival emits a leaf rustle before the beast enters.")
+	var rustle := _bank._sounds[&"forest_rustle"]
+	_check(_bank._voices[&"forest_rustle"].stream == rustle
+		and rustle.data != _bank._sounds[&"beast_warning"].data,
+		"The bush warning has a distinct sample and voice.")
+	_bank._last_played.clear()
+	_bank._play_at(&"forest_rustle", 1000)
+	_bank._play_at(&"forest_rustle", 1075)
+	_check(_bank._last_played[&"forest_rustle"] == 1000, "Closely spaced arrivals share a bounded rustle.")
+	game.start(0, 0)
+	_bank._last_played.clear()
+	game._plan_spawn()
+	_check(game.spawns.size() == 1 and game.spawns[0].entrance_heading == Vector2.ZERO
+		and not _bank._last_played.has(&"forest_rustle"), "The Dry Valley keeps its own arrival cue.")
 
 
 func _verify_priority_and_levels() -> void:

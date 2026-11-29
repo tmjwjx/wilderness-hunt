@@ -90,6 +90,8 @@ func _verify_forest_opening() -> void:
 			run.set_size(Vector2(1240, 620))
 			run.rng.seed = seed_number
 			run.start(hunter, 1, 0)
+			var cues: Array[StringName] = []
+			run.cue_played.connect(func(cue: StringName): cues.append(cue))
 			for _tick in range(20):
 				run.step(DT, Vector2.ZERO)
 			var context := "%s, seed %d" % [Catalog.HUNTERS[hunter].id, seed_number]
@@ -100,6 +102,12 @@ func _verify_forest_opening() -> void:
 			_check(not run._blocking_terrain(marker.position, run.player.position, radius).has_area()
 				and marker.position.distance_to(run.player.position) >= Combat.SPAWN_CLEARANCE,
 				"the first Forest beast has a clear, safe approach for " + context)
+			var heading := Vector2.DOWN if marker.position.y == Combat.SPAWN_MARGIN else Vector2.UP
+			_check(marker.entrance_heading == heading and cues == [&"forest_rustle"] and run.enemies.is_empty(),
+				"the first Forest marker points inward and rustles before the beast appears for " + context)
+			run._update_spawns(marker.left + 0.001)
+			_check(run.enemies.size() == 1 and run.enemies[0].position == marker.position,
+				"the arriving beast emerges at the indicated point for " + context)
 
 
 func _verify_first_camp_stock() -> void:

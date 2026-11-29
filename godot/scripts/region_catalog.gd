@@ -370,7 +370,7 @@ const VOLCANO_ROUTES: Dictionary[int, Array] = {
 const REGIONS: Array[Dictionary] = [
 	{
 		"id": "forest", "name": "密林", "terrain": "roots",
-		"description": "在树根之间穿行，利用拐角对付跃袭与远投。",
+		"description": "场边枝叶抖动时，野兽即将入场。借树根拐角绕开跃袭与远投。",
 		"waves": FOREST_WAVES, "routes": FOREST_ROUTES, "boss": Kind.ANCIENT_APE,
 	},
 	{

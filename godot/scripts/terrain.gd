@@ -75,6 +75,45 @@ func _draw() -> void:
 		_region_mark(bounds * Vector2(0.92, 0.08), 1.4)
 	_grass(bounds * Vector2(0.055, 0.095), 2.0, rng)
 	_grass(bounds * Vector2(0.955, 0.94), 2.1, rng)
+	if _region == 1:
+		_draw_forest_brush(bounds)
+
+
+func _draw_forest_brush(bounds: Vector2) -> void:
+	var edges := [
+		[Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, bounds.x],
+		[Vector2(0.0, bounds.y), Vector2.RIGHT, Vector2.UP, bounds.x],
+		[Vector2.ZERO, Vector2.DOWN, Vector2.RIGHT, bounds.y],
+		[Vector2(bounds.x, 0.0), Vector2.DOWN, Vector2.LEFT, bounds.y],
+	]
+	for edge in edges:
+		var tangent: Vector2 = edge[1]
+		var inward: Vector2 = edge[2]
+		var length := float(edge[3])
+		var columns := maxi(2, ceili(length / 53.0))
+		var stride := length / columns
+		for column in range(columns):
+			var variation := float(column) * 1.71 + inward.x * 2.13 + inward.y * 0.76
+			var offset := (column + 0.5 + sin(variation * 1.23) * 0.17) * stride
+			var base: Vector2 = edge[0] + tangent * offset + inward * (7.0 + cos(variation * 0.83) * 3.0)
+			var height := 27.0 + cos(variation) * 9.0
+			var width := stride / 53.0 * (1.14 + sin(variation * 0.62) * 0.13)
+			_place(base, inward.angle(), Vector2(1.0, width))
+			var silhouette := PackedVector2Array([
+				Vector2(-12, -28), Vector2(9, -24), Vector2(13, -16), Vector2(height - 4.0, -12),
+				Vector2(height * 0.62, -5), Vector2(height, 2 + sin(variation) * 7.0), Vector2(height * 0.60, 12),
+				Vector2(9, 22), Vector2(-12, 28),
+			])
+			draw_colored_polygon(silhouette, Color("51543b").lerp(Color("69704a"), (sin(variation) + 1.0) * 0.35))
+			for side in [-1.0, 1.0]:
+				var stem := Vector2(-3.0, side * 8.0)
+				var fork := Vector2(10.0, side * 12.0)
+				var tip := Vector2(height - 4.0, side * 10.0)
+				draw_polyline(PackedVector2Array([stem, fork, tip]), Color("343b29"), 2.1, true)
+				draw_line(fork, fork + Vector2(6.0, side * 6.0), Color("343b29"), 1.6, true)
+				draw_colored_polygon(PackedVector2Array([
+					fork, fork + Vector2(5.0, -side * 6.0), tip, fork + Vector2(4.0, side * 3.0),
+				]), Color("87905b"))
 
 
 func _place(at: Vector2, angle := 0.0, stretch := Vector2.ONE) -> void:

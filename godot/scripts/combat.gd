@@ -52,6 +52,8 @@ const COLLECT_TIME := 2.0
 const SPAWN_MARGIN := 33.0
 const SPAWN_CLEARANCE := 190.0
 const SPAWN_WARNING_TIME := 0.58
+const FOREST_RUSTLE_RANGE := 470.0
+const ENTRY_HEADINGS := [Vector2.DOWN, Vector2.UP, Vector2.RIGHT, Vector2.LEFT]
 const BOSS_REINFORCEMENT_RESUME_WARNING := SPAWN_WARNING_TIME * 0.5
 const HORIZONTAL_EDGES := (1 << SpawnEdge.LEFT) | (1 << SpawnEdge.RIGHT)
 const VERTICAL_EDGES := (1 << SpawnEdge.TOP) | (1 << SpawnEdge.BOTTOM)
@@ -225,10 +227,12 @@ class Spawn:
 	var position: Vector2
 	var kind: int
 	var left := SPAWN_WARNING_TIME
+	var entrance_heading: Vector2
 
-	func _init(at: Vector2, type: int) -> void:
+	func _init(at: Vector2, type: int, heading := Vector2.ZERO) -> void:
 		position = at
 		kind = type
+		entrance_heading = heading
 
 
 class Projectile:
@@ -1566,7 +1570,7 @@ func _plan_spawn() -> void:
 	var spawn_at := candidates[first]
 	if kind == EnemyKind.MOUSE and not _is_boss_wave() and not mixed_spawn_due:
 		spawn_at = _mouse_pack_spawn(spawn_at, first, preferred)
-	spawns.append(Spawn.new(spawn_at, kind))
+	_queue_spawn(spawn_at, kind, first)
 	slots -= _spawn_footprint(kind)
 	_spawn_group += 1
 	if not mixed_spawn_due or _is_boss_wave() or slots <= 0:
@@ -1583,7 +1587,15 @@ func _plan_spawn() -> void:
 		pairing = VERTICAL_EDGES if first >= SpawnEdge.LEFT else HORIZONTAL_EDGES
 	var second := _pick_spawn_edge(candidates, second_kind, pairing, first)
 	if second >= 0:
-		spawns.append(Spawn.new(candidates[second], second_kind))
+		_queue_spawn(candidates[second], second_kind, second)
+
+
+func _queue_spawn(at: Vector2, kind: int, edge: int) -> void:
+	var forest: bool = region().terrain == "roots"
+	var heading: Vector2 = ENTRY_HEADINGS[edge] if forest else Vector2.ZERO
+	spawns.append(Spawn.new(at, kind, heading))
+	if forest and at.distance_squared_to(player.position) <= FOREST_RUSTLE_RANGE * FOREST_RUSTLE_RANGE:
+		cue_played.emit(&"forest_rustle")
 
 
 func _mouse_pack_spawn(original: Vector2, selected_edge: int, preferred_edges: int) -> Vector2:
