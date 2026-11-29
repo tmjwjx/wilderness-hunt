@@ -281,6 +281,7 @@ func _verify_follow_ups() -> void:
 func _verify_battle_feedback() -> void:
 	_verify_steps_and_recoil()
 	_verify_projectile_feedback()
+	_verify_thorn_release_points()
 	_verify_beast_feedback_and_budget()
 	_verify_armor_feedback()
 	_verify_enemy_strikes()
@@ -402,6 +403,32 @@ func _verify_steps_and_recoil() -> void:
 	_check(game.player.position.is_equal_approx(expected),
 		"An outward impact keeps the attacking beast's momentum and the matching hurt pose.")
 	arena.free()
+
+
+func _verify_thorn_release_points() -> void:
+	for id: String in ["bramble", "bramble_root", "bramble_berry", "bramble_pod"]:
+		var arena := _new_arena(id)
+		var game := arena.game
+		if id == "bramble":
+			game.start(2)
+		game._spawn_enemy(game.player.position + Vector2.RIGHT * 135.0, Combat.EnemyKind.ELITE_HORNBACK)
+		game._fire(0.2)
+		_check(game.zones.size() == 1, "A real thorn weapon casts its zone: " + id)
+		if game.zones.size() != 1:
+			arena.free()
+			continue
+		var zone := game.zones[0]
+		var released := zone.cast_origin * game.size
+		var landed := zone.position
+		_check(zone.visual_weapon == StringName(id) and zone.flight_left > 0.0 and is_inf(zone.pulse_age)
+			and (released.x > game.player.position.x if id == "bramble" else released.x < game.player.position.x),
+			"The payload matches the real equipped item and leaves its hand or floating slot: " + id)
+		var midair := Arena.thorn_flight_point(released, landed, 0.5)
+		_check(Arena.thorn_flight_point(released, landed, 0.0).is_equal_approx(released)
+			and Arena.thorn_flight_point(released, landed, 1.0).is_equal_approx(landed)
+			and midair.y < released.lerp(landed, 0.5).y,
+			"The short arc starts at the release and ends at the actual impact: " + id)
+		arena.free()
 
 
 func _verify_projectile_feedback() -> void:

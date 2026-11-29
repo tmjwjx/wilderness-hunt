@@ -91,6 +91,19 @@ func _verify_combat_events() -> void:
 		game._update_zones(travel * 0.30)
 		_check(_bank._last_played.has(&"bramble_land"), "The seed gets a separate real landing sound.")
 
+	_setup_target(game, "bramble_pod")
+	game._fire(0.2)
+	if _check(game.zones.size() == 1, "The pouch fixture fires a real seed."):
+		var pod := game.zones[0]
+		game._update_zones(pod.flight_left + 0.05)
+		_check(_bank._last_played.has(&"bramble_land") and not _bank._last_played.has(&"bramble_trigger"),
+			"The seed lands while the separate trigger remains silent during arming.")
+		game._update_zones(pod.arming + 0.01)
+		var trigger := _bank._voices[&"bramble_trigger"].stream as AudioStreamWAV
+		var landing := _bank._sounds[&"bramble_land"]
+		_check(trigger == _bank._sounds[&"bramble_trigger"] and trigger.data != landing.data,
+			"The real activation plays a different clip from landing.")
+
 	_setup_target(game, "hammer_ripple")
 	game._fire(0.2)
 	_check(not _bank._last_played.has(&"aftershock"), "Queuing a hammer echo does not play it early.")

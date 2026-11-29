@@ -30,6 +30,12 @@ const EMBER_TRAIL := Color("e18f536e")
 const SHAKE_LIFETIME := 0.16
 const THORN_BURST_TIME := 0.22
 const THORN_FLIGHT_MARGIN := 11.0
+const THORN_INKS := {
+	&"bramble": [Color("526540"), Color("a6b66d")],
+	&"bramble_root": [Color("465839"), Color("b5b972")],
+	&"bramble_berry": [Color("71504c"), Color("e4a38c")],
+	&"bramble_pod": [Color("5b633a"), Color("d8c476")],
+}
 const HUNTER_SCALE := 1.05
 const WEAPON_RECOIL_TIME := 0.19
 const WEAPON_FLOAT_OFFSETS := [Vector2(-53, 11), Vector2(52, 9), Vector2(-40, -33), Vector2(36, -40)]
@@ -352,6 +358,8 @@ func _draw() -> void:
 	for zone in game.zones:
 		if zone.flight_left <= 0.0:
 			_draw_thorn_patch(zone)
+		else:
+			_draw_thorn_landing_marker(zone)
 	for strike in _enemy_strikes:
 		_draw_enemy_strike(strike)
 	for drop in game.drops:
@@ -530,30 +538,52 @@ func _draw_beast_status(enemy: Combat.Enemy, mark: StringName) -> void:
 			draw_line(Vector2(2, floor_y + 2), Vector2(half_width + 2, floor_y), ink, 1.6, true)
 
 
+func _draw_thorn_landing_marker(zone: Combat.Zone) -> void:
+	_place(zone.position)
+	var ink := Color("ead7a782")
+	for index in range(4):
+		var direction := Vector2.from_angle(TAU * index / 4.0 + PI * 0.25)
+		draw_line(direction * 9.0, direction * 5.0, ink, 1.6, true)
+
+
+static func thorn_arm_fill(zone: Combat.Zone) -> float:
+	return clampf(1.0 - zone.arming / zone.arm_duration, 0.0, 1.0) if zone.arm_duration > 0.0 else 1.0
+
+
 func _draw_thorn_patch(zone: Combat.Zone) -> void:
 	_place(zone.position)
 	var radius := zone.radius
 	if zone.dormant:
 		draw_circle(Vector2.ZERO, radius, Color("513f331e"), true, -1.0, true)
+		var fill := thorn_arm_fill(zone)
+		var boundary := Color("756348c4") if fill < 1.0 else Color("d8bc738d")
 		for index in range(8):
 			var angle := TAU * index / 8.0
-			draw_arc(Vector2.ZERO, radius, angle, angle + 0.42, 8, Color("756348cc"), 2.2, true)
-		draw_circle(Vector2.ZERO, 6.0, Color("503628"), true, -1.0, true)
-		draw_circle(Vector2(0, -1), 3.8, Color("c59d58"), true, -1.0, true)
+			draw_arc(Vector2.ZERO, radius, angle, angle + 0.42, 6, boundary, 2.0, true)
+		draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 24, Color("503628"), 2.8, true)
+		if fill > 0.0:
+			draw_arc(Vector2.ZERO, 12.0, -PI * 0.5, -PI * 0.5 + TAU * fill, 24, Color("eac779"), 2.0, true)
+		_place(zone.position, 0.56)
+		_draw_thorn_seed(zone.visual_weapon)
 		return
 
-	var pulse_time := maxf(0.0, zone.interval - zone.cooldown)
-	var flash := clampf(1.0 - pulse_time / THORN_PULSE_TIME, 0.0, 1.0)
+	var colors: Array = THORN_INKS.get(zone.visual_weapon, THORN_INKS[&"bramble"])
+	var bed: Color = colors[0]
+	var accents: Color = colors[1]
+	var flash := clampf(1.0 - zone.pulse_age / THORN_PULSE_TIME, 0.0, 1.0)
 	var bloom := clampf((zone.duration - zone.left) / THORN_BURST_TIME, 0.0, 1.0)
-	draw_circle(Vector2.ZERO, radius, Color("4654365c").lerp(Color("86985689"), flash), true, -1.0, true)
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 56, Color("3f4d30bd"), 2.0, true)
+	draw_circle(Vector2.ZERO, radius, Color(bed.lerp(accents, 0.22 * flash), 0.19 + flash * 0.16), true, -1.0, true)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, Color(bed.darkened(0.20), 0.86), 2.0, true)
+	var tip := accents.lightened(flash * 0.40)
 	for index in range(9):
 		var direction := Vector2.from_angle(TAU * index / 9.0 + sin(index * 4.2) * 0.16)
 		var stem := direction * radius * (0.55 + 0.20 * sin(index * 5.6))
 		var leaf := direction.rotated(0.6)
-		draw_line(stem, stem + direction * 7.0, Color("4b5437bc"), 1.5, true)
-		draw_colored_polygon(PackedVector2Array([stem, stem + leaf * 8.0, stem + direction * 7.0]),
-			Color("859451").lerp(Color("ccd888"), flash))
+		draw_line(stem, stem + direction * 7.0, Color(bed.darkened(0.17), 0.83), 1.5, true)
+		if zone.visual_weapon == &"bramble_berry":
+			draw_circle(stem + leaf * 5.0, 2.4, tip, true, -1.0, true)
+		else:
+			draw_colored_polygon(PackedVector2Array([stem, stem + leaf * 8.0, stem + direction * 7.0]), tip)
 	if bloom < 1.0:
 		var spread := ease(bloom, 0.42)
 		for index in range(7):
@@ -563,7 +593,7 @@ func _draw_thorn_patch(zone: Combat.Zone) -> void:
 			draw_line(chip, chip - direction * (6.0 - bloom * 4.0), Color(0.40, 0.22, 0.12, 1.0 - bloom), 3.6, true)
 			draw_circle(chip, 2.5, Color(0.91, 0.46, 0.25, 1.0 - bloom), true, -1.0, true)
 	if flash > 0.0:
-		draw_arc(Vector2.ZERO, radius * lerpf(0.98, 0.22, flash), 0.0, TAU, 48, Color(0.92, 0.96, 0.64, 0.82 * flash), 2.7, true)
+		draw_arc(Vector2.ZERO, radius * lerpf(0.98, 0.22, flash), 0.0, TAU, 48, Color(accents.lightened(0.36), 0.86 * flash), 2.7, true)
 
 
 func _on_zone_cast(zone: Combat.Zone, direction: Vector2) -> void:
@@ -580,19 +610,30 @@ func _on_zone_cast(zone: Combat.Zone, direction: Vector2) -> void:
 	zone.cast_origin = (body * (grip + aim * 7.0)).clamp(margin, game.size - margin) / game.size
 
 
+static func thorn_flight_point(start: Vector2, landing: Vector2, progress: float) -> Vector2:
+	var reach := start.distance_to(landing)
+	var clearance := maxf(0.0, minf(start.y, landing.y) - THORN_FLIGHT_MARGIN)
+	var apex := minf(clampf(reach * 0.19, 12.0, 37.0), clearance)
+	return start.lerp(landing, progress) + Vector2.UP * (4.0 * apex * progress * (1.0 - progress))
+
+
 func _draw_thorn_flight(zone: Combat.Zone) -> void:
 	var start := zone.cast_origin * game.size
 	var progress := clampf(1.0 - zone.flight_left / zone.flight_time, 0.0, 1.0)
 	var ground := start.lerp(zone.position, progress)
-	var reach := start.distance_to(zone.position)
-	var clearance := maxf(0.0, minf(start.y, zone.position.y) - THORN_FLIGHT_MARGIN)
-	var apex := minf(clampf(reach * 0.19, 12.0, 37.0), clearance)
-	var rise := 4.0 * apex * progress * (1.0 - progress)
+	var air_point := thorn_flight_point(start, zone.position, progress)
+	var rise := ground.y - air_point.y
 	_place(ground)
 	_oval(Vector2(0, 8.0 * (1.0 - progress)), Vector2(5.6, 2.3), Color(0.28, 0.18, 0.11, 0.39 - rise * 0.006))
 
 	var angle := (zone.position - start).angle() + progress * TAU
-	_place(ground + Vector2.UP * rise, 1.0, false, angle)
+	_place(air_point, 0.65 if zone.visual_weapon != &"bramble" else 1.0, false, angle)
+	_draw_thorn_seed(zone.visual_weapon)
+
+
+func _draw_thorn_seed(id: StringName) -> void:
+	if WeaponArt.paint(self, id, Vector2(-10.0, 0.0)):
+		return
 	_shape(PackedVector2Array([Vector2(-6, -3), Vector2(-3, -6), Vector2(3, -6), Vector2(7, -2),
 		Vector2(6, 3), Vector2(2, 6), Vector2(-5, 5), Vector2(-7, 1)]), Color("a34434"), 1.8)
 	_shape(PackedVector2Array([Vector2(-1, -5), Vector2(-3, -10), Vector2(4, -8), Vector2(3, -5)]), Color("929954"), 1.15)

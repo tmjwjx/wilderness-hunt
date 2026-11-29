@@ -173,6 +173,7 @@ func _verify_thornfruit_flight() -> void:
 	hunt._update_zones(zone.flight_time * 0.5)
 	check(zone.flight_left > 0.0 and zone.left == zone.duration and target.hp == target.max_hp,
 		"An airborne fruit does not use up ground lifetime or damage beasts.")
+	check(is_inf(zone.pulse_age), "An airborne fruit has no damage pulse to draw.")
 	target.position += Vector2.RIGHT * (zone.radius + 12.0)
 	hunt.set_size(hunt.size * Vector2(1.2, 1.0))
 	check(zone.position.is_equal_approx(landing * Vector2(1.2, 1.0))
@@ -182,10 +183,12 @@ func _verify_thornfruit_flight() -> void:
 	check(is_zero_approx(zone.flight_left) and target.hp == target.max_hp and outside.hp == outside.max_hp
 		and inside.hp == inside.max_hp - zone.damage and is_equal_approx(inside.slowed, zone.slow),
 		"The first pulse happens on landing and uses the beasts' current positions.")
+	check(is_zero_approx(zone.pulse_age), "The ground flash starts when the impact resolves.")
 	hunt._update_zones(zone.interval - 0.01)
-	check(inside.hp == inside.max_hp - zone.damage, "The repeat interval starts at landing.")
+	check(inside.hp == inside.max_hp - zone.damage and zone.pulse_age > 0.0, "The repeat interval starts at landing.")
 	hunt._update_zones(0.02)
-	check(inside.hp == inside.max_hp - 2 * zone.damage, "The next pulse uses the same damage and interval.")
+	check(inside.hp == inside.max_hp - 2 * zone.damage and is_zero_approx(zone.pulse_age),
+		"The next real damage pulse restarts the visual timing.")
 
 
 func _verify_barb_pouch() -> void:
@@ -196,23 +199,30 @@ func _verify_barb_pouch() -> void:
 	if hunt.zones.is_empty():
 		return
 	var zone := hunt.zones[0]
+	var cues: Array[StringName] = []
+	hunt.cue_played.connect(func(cue: StringName): cues.append(cue))
 	check(is_equal_approx(hunt.weapon_passive_stats(0).arming, zone.arming), "Barb Pouch previews the actual arming time.")
 	hunt._update_zones(zone.flight_time * 0.5)
 	check(is_equal_approx(zone.arming, float(Catalog.WEAPONS.bramble_pod.arm_delay)), "Barb Pouch only starts arming on landing.")
 	hunt._update_zones(zone.flight_left + 0.16)
-	check(bait.hp == bait.max_hp and bait.slowed == 0.0, "A beast at the center cannot trigger an unarmed pouch.")
+	check(bait.hp == bait.max_hp and bait.slowed == 0.0 and is_equal_approx(zone.arming, zone.arm_duration - 0.16)
+		and cues == [&"bramble_land"] and is_inf(zone.pulse_age), "A beast at the center cannot trigger an unarmed pouch.")
 	bait.position = zone.position + Vector2(100, 0)
 	hunt._update_zones(0.32)
-	check(zone.dormant, "An armed pouch waits while its trigger area is empty.")
+	check(zone.dormant and zone.arming <= 0.0 and is_inf(zone.pulse_age),
+		"An armed pouch waits while its trigger area is empty.")
 	bait.position = zone.position
 	hunt._update_zones(0.02)
 	check(not zone.dormant and bait.hp < bait.max_hp and bait.slowed > 0.0 and is_equal_approx(zone.left, zone.duration),
 		"Entry activates damage, slow, and the full zone duration.")
+	check(cues == [&"bramble_land", &"bramble_trigger"] and is_zero_approx(zone.pulse_age),
+		"Landing and the actual trap trigger have separate cues.")
 	var after_trigger := bait.hp
 	hunt._update_zones(0.37)
 	check(bait.hp == after_trigger, "Time spent dormant does not advance the damage pulse clock.")
 	hunt._update_zones(0.02)
 	check(bait.hp < after_trigger, "The next damage pulse follows the normal interval.")
+	check(cues.size() == 2, "The trigger cue does not repeat for periodic damage.")
 
 	hunt = _hunt("bramble_pod")
 	bait = _beast(hunt, Vector2(88, 0))

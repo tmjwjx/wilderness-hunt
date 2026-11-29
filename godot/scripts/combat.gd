@@ -309,8 +309,11 @@ class Zone:
 	var interval: float
 	var cooldown := 0.0
 	var dormant: bool
+	var arm_duration: float
 	var arming: float
 	var weapon_slot := -1
+	var visual_weapon := &"bramble"
+	var pulse_age := INF
 	var cast_origin := Vector2.ZERO
 	var flight_time := 0.0
 	var flight_left := 0.0
@@ -323,7 +326,8 @@ class Zone:
 		damage = power
 		slow = float(spec.slow) + slow_bonus
 		interval = float(spec.get("tick", 0.4))
-		arming = float(spec.get("arm_delay", 0.0))
+		arm_duration = float(spec.get("arm_delay", 0.0))
+		arming = arm_duration
 		dormant = arming > 0.0
 		if dormant:
 			left = 2.2
@@ -2144,6 +2148,7 @@ func _fire(delta: float) -> void:
 				var zone := Zone.new(target.position, spec, power, slow_bonus)
 				zone.radius = area
 				zone.weapon_slot = slot
+				zone.visual_weapon = StringName(id)
 				zone.cast_origin = player.position / size
 				zone.flight_time = clampf(player.position.distance_to(target.position) / 1150.0, 0.11, 0.25)
 				zone.flight_left = zone.flight_time
@@ -2420,6 +2425,7 @@ func _update_zones(delta: float) -> void:
 			if zone.flight_left > 0.0:
 				continue
 			cue_played.emit(&"bramble_land")
+		zone.pulse_age += ground_time
 		zone.left -= ground_time
 		if zone.left <= 0.0:
 			zones.remove_at(index)
@@ -2432,6 +2438,7 @@ func _update_zones(delta: float) -> void:
 				if enemy.hp > 0 and enemy.position.distance_squared_to(zone.position) <= zone.radius * zone.radius:
 					zone.dormant = false
 					zone.left = zone.duration
+					cue_played.emit(&"bramble_trigger")
 					break
 			if zone.dormant:
 				continue
@@ -2440,6 +2447,7 @@ func _update_zones(delta: float) -> void:
 		if zone.cooldown > 0.0:
 			continue
 		zone.cooldown += zone.interval
+		zone.pulse_age = 0.0
 		for enemy in enemies:
 			if enemy.hp > 0 and enemy.position.distance_squared_to(zone.position) <= zone.radius * zone.radius:
 				_hit_enemy(enemy, zone.damage, zone.position, false, false, zone.weapon_slot)

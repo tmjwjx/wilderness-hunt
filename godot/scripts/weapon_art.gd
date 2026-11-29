@@ -25,7 +25,7 @@ static func frame(id: StringName) -> Rect2i:
 	return Rect2i(tile * FRAME * SCALE, FRAME * SCALE)
 
 
-static func paint(canvas: CanvasItem, id: StringName) -> bool:
+static func paint(canvas: CanvasItem, id: StringName, offset := Vector2.ZERO) -> bool:
 	var source := frame(id)
 	if not source.has_area():
 		return false
@@ -34,5 +34,5 @@ static func paint(canvas: CanvasItem, id: StringName) -> bool:
 	if _sheet == null:
 		return false
 	var size := Vector2(FRAME)
-	canvas.draw_texture_rect_region(_sheet, Rect2(-size * 0.5, size), Rect2(source))
+	canvas.draw_texture_rect_region(_sheet, Rect2(offset - size * 0.5, size), Rect2(source))
 	return true
