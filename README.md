@@ -62,6 +62,8 @@ macOS 若从官网下载 Godot，可用应用包里的 `Contents/MacOS/Godot` �
 
 在原生窗口运行 `godot --path godot --audio-driver Dummy --script res://tests/peak_render.gd` 可复测 1080p 窗口下的四猎场帧时间。战斗精灵的几何绘制改动后，可用原生 Godot 运行 `res://tests/bake_arena_atlas.gd` 重新生成并导入图集。
 
+Mac 上可用 `godot --windowed --resolution 300x115 --audio-driver Dummy --path godot --script res://tests/telegraph_visibility.gd -- <绝对路径的空测试目录>` 检查首领攻击和地形预警能否穿过兽群遮挡。测试读取独立 GPU 画布的像素，并写出六张对照画面中的预警画面。
+
 使用 `python3 godot/tests/native_soak.py --godot <编辑器可执行文件> --pack <已编号的候选载荷>` 可全程无窗口跑完四个普通猎场。载荷为 Mac 应用内的 PCK 或 Windows 解压后的 EXE，验收在目标系统运行。历史载荷使用构建清单对应提交的验收脚本。也可显式传入 `--background`。
 
 脚本按固定步长驱动游戏场景，校验各波和营地的存档，并在每局第四个营地重新载入进度。配合 `--all-difficulties`，每图会通过结算页依次挑战苛猎和洪荒。结束后会启动独立的无窗口进程复查记录与解锁，并从名册逐个用九位新解锁的猎人开局。脚本将事件、内存采样和存档写到独立目录。
