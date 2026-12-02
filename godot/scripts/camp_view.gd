@@ -7,8 +7,8 @@ const HuntProgress = preload("res://scripts/hunt_progress.gd")
 const Readout = preload("res://scripts/weapon_readout.gd")
 const Ui = preload("res://scripts/hunt_ui.gd")
 const MUTED := Color("d7bda1")
-const SURFACE := Color("2b211b")
-const OFFER := Color("382a21")
+const SURFACE := Color("292e29")
+const OFFER := Color("40342b")
 const EDGE := Color("755846")
 const LIGHT := Color("f4e4cc")
 const COPPER := Color("df9c59")
@@ -67,7 +67,7 @@ var _swap_price: Label
 
 
 func _ready() -> void:
-	color = Color("211814")
+	color = Color("1f231f")
 	var margins := MarginContainer.new()
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
@@ -763,14 +763,20 @@ func _show_shop() -> Button:
 		var is_weapon: bool = offer["kind"] == "weapon"
 		var id := String(offer["id"])
 		var data: Dictionary = Catalog.WEAPONS[id] if is_weapon else Catalog.item_data(id)
-		var card := _panel(OFFER, EDGE, 10)
+		var accent := COPPER if is_weapon else Ui.LIFE
+		var surface := OFFER if is_weapon else Color("303b30")
+		if offer.purchased:
+			surface = SURFACE
+		var card := _panel(surface, accent, 10)
+		var card_style := card.get_theme_stylebox(&"panel") as StyleBoxFlat
+		card_style.border_width_top = 3 if not offer.purchased else 1
 		card.custom_minimum_size = Vector2(0, 152)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(card)
 		var group := Ui.column(card, 4)
 		var consumable := not is_weapon and Combat.is_consumable_item(id)
 		var icon := _weapon_icon(id) if is_weapon else _item_icon(id)
-		var item_title := _label_with_icon(group, tr(String(data["name"])), icon, 19, LIGHT, 22)
+		var item_title := _label_with_icon(group, tr(String(data["name"])), icon, 20, LIGHT, 25)
 		item_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var detail := Ui.label(group, tr(String(data["description"])), 14, MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

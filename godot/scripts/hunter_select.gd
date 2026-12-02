@@ -61,7 +61,7 @@ var _start: Button
 
 
 func _ready() -> void:
-	color = Color("211814")
+	color = Color("1f231f")
 	var margins := MarginContainer.new()
 	add_child(margins)
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -96,7 +96,7 @@ func _ready() -> void:
 
 
 func _build_grounds(parent: HBoxContainer) -> void:
-	var panel := Ui.panel(Color("30241c"), EDGE, 13)
+	var panel := Ui.panel(Color("32352e"), EDGE, 13)
 	panel.custom_minimum_size.x = 336.0
 	parent.add_child(panel)
 	var column := Ui.column(panel, 6)
@@ -130,7 +130,7 @@ func _build_grounds(parent: HBoxContainer) -> void:
 
 
 func _build_gallery(parent: HBoxContainer) -> void:
-	var panel := Ui.panel(Color("291f19"), EDGE, 12)
+	var panel := Ui.panel(Color("282d28"), EDGE, 12)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(panel)
 	var column := Ui.column(panel, 8)
@@ -165,7 +165,7 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 	button.toggle_mode = true
 	button.add_theme_stylebox_override(&"normal", _tile_style(Color("5e4737"), Color("251a13"), 1))
 	button.add_theme_stylebox_override(&"hover", _tile_style(Color("b47e51"), Color("382619"), 2))
-	button.add_theme_stylebox_override(&"pressed", _tile_style(GOLD, Color("543821"), 3))
+	button.add_theme_stylebox_override(&"pressed", _tile_style(GOLD, Color("4d5139"), 3))
 	var focus := _tile_style(Color("ffe0a4"), Color.TRANSPARENT, 2)
 	focus.draw_center = false
 	button.add_theme_stylebox_override(&"focus", focus)
@@ -183,7 +183,7 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 	_tile_models.append(portrait)
 
 	var caption := ColorRect.new()
-	caption.color = Color("211814fa")
+	caption.color = Color("20271ffa")
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(caption)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -216,7 +216,7 @@ func _add_hunter_tile(grid: GridContainer, index: int) -> void:
 
 
 func _build_profile(parent: HBoxContainer) -> void:
-	var panel := Ui.panel(Color("30241c"), EDGE, 14)
+	var panel := Ui.panel(Color("32352e"), EDGE, 14)
 	panel.custom_minimum_size.x = 386
 	parent.add_child(panel)
 	var column := Ui.column(panel, 8)
@@ -327,7 +327,7 @@ func _sync() -> void:
 		var button := _choices[index]
 		var available := _progress.hunter_available(index)
 		var name_text := tr(String(Catalog.HUNTERS[index]["name"]))
-		var tint := Color.WHITE if available or index == selected_hunter else Color("b2a094")
+		var tint := Color.WHITE if available or index == selected_hunter else Color("c6b9a5")
 		_tile_names[index].text = name_text
 		_tile_names[index].modulate = tint
 		_tile_locks[index].visible = not available

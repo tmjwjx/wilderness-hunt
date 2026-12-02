@@ -86,8 +86,9 @@ func show_menu(best_score: int, can_continue: bool, progress: HuntProgress) -> v
 	_continue.visible = can_continue
 	_start.theme_type_variation = &"" if can_continue else &"HomePrimary"
 	Ui.set_button_icon(_start, &"play")
-	_start.focus_neighbor_top = NodePath("../Continue") if can_continue else NodePath("../Quit")
-	%Quit.focus_neighbor_bottom = NodePath("../Continue") if can_continue else NodePath("../Start")
+	_start.focus_neighbor_top = NodePath("../Continue") if can_continue else _start.get_path_to(%Quit)
+	for bottom_button: Button in [_open_settings, %Quit]:
+		bottom_button.focus_neighbor_bottom = bottom_button.get_path_to(_continue if can_continue else _start)
 	show_run_status("")
 	_show_panel(_menu, _continue if can_continue else _start)
 	_refresh_language()
@@ -174,7 +175,7 @@ func _refresh_language() -> void:
 	Ui.set_button_icon(_screen_shake, &"check" if _screen_shake.button_pressed else &"wave")
 	_volume.accessibility_name = tr("音效音量")
 	_music_volume.accessibility_name = tr("音乐音量")
-	$Menu/Navigation.text = tr("方向键或左摇杆  选择     A  确认" if _controller_hints else "↑ ↓  选择     Enter  确认")
+	$Menu/Navigation.text = tr("方向键或左摇杆  选择     A  确认" if _controller_hints else "方向键  选择     Enter  确认")
 	$Settings/SettingsKeys.text = tr("B  返回" if _controller_hints else "Esc  返回")
 	_refresh_settings_back_text()
 	$Guide/Rule1/Detail.text = tr("用左摇杆或方向键移动，绕开兽群。" if _controller_hints else "WASD 或方向键移动，绕开兽群。")

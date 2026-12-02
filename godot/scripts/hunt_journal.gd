@@ -58,7 +58,7 @@ func _ready() -> void:
 	body.add_theme_constant_override(&"separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(body)
-	var list_frame := _panel(Color("271d17fa"), 9)
+	var list_frame := _panel(Color("242b25fa"), 9)
 	list_frame.custom_minimum_size.x = 286
 	body.add_child(list_frame)
 	_list = ItemList.new()
@@ -69,7 +69,7 @@ func _ready() -> void:
 	_list.add_theme_color_override(&"font_selected_color", PAPER)
 	_list.add_theme_stylebox_override(&"panel", StyleBoxEmpty.new())
 	var selected := StyleBoxFlat.new()
-	selected.bg_color = Color("503827")
+	selected.bg_color = Color("4e5039")
 	selected.border_color = GOLD
 	selected.border_width_left = 2
 	selected.content_margin_left = 8
@@ -78,7 +78,7 @@ func _ready() -> void:
 	_list.add_theme_stylebox_override(&"selected_focus", selected)
 	_list.item_selected.connect(_show_entry)
 	list_frame.add_child(_list)
-	var details_frame := _panel(Color("33261efa"), 22)
+	var details_frame := _panel(Color("34332bfa"), 22)
 	details_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(details_frame)
 	_details_scroll = ScrollContainer.new()

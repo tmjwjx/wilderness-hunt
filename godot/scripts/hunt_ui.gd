@@ -9,7 +9,7 @@ const COPPER := Color("e9b36f")
 const DANGER := Color("e47e60")
 const LIFE := Color("a6bd73")
 const EDGE := Color("755846")
-const FOCUS := Color("ffe0a4")
+const FOCUS := Color("fff0bb")
 
 const BUTTON_STATES := [&"normal", &"hover", &"pressed", &"hover_pressed"]
 const BUTTON_SURFACES := {
@@ -100,10 +100,10 @@ static func style_button(button: Button, kind: StringName = &"standard") -> void
 	for color_name in ICON_TINTS.values():
 		button.add_theme_color_override(color_name, text_color)
 	button.add_theme_stylebox_override(&"disabled", _button_box(CHARCOAL, Color("594639")))
-	button.add_theme_color_override(&"font_disabled_color", Color("a89480"))
+	button.add_theme_color_override(&"font_disabled_color", Color("b3a38e"))
 	var focus := _button_box(Color.TRANSPARENT, FOCUS, 2)
 	focus.draw_center = false
-	focus.set_expand_margin_all(2.0)
+	focus.set_expand_margin_all(3.0)
 	button.add_theme_stylebox_override(&"focus", focus)
 	if button.icon != null:
 		_sync_icon_tints(button)

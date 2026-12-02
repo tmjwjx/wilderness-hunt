@@ -157,7 +157,7 @@ corner_radius_bottom_right = 5
 border_color = Color(0.9137, 0.7020, 0.4353, 1.000)
 
 [sub_resource type="StyleBoxFlat" id="frame"]
-bg_color = Color(0.1294, 0.0980, 0.0784, 1.000)
+bg_color = Color(0.1098, 0.1255, 0.1098, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
@@ -187,10 +187,10 @@ PrimaryButton/font_sizes/font_size = 18
 PrimaryButton/styles/normal = SubResource("primary")
 PrimaryButton/styles/hover = SubResource("primary_hover")
 PrimaryButton/styles/pressed = SubResource("primary_down")
-PrimaryButton/colors/font_color = Color(0.1294, 0.0980, 0.0784, 1.000)
-PrimaryButton/colors/font_hover_color = Color(0.1294, 0.0980, 0.0784, 1.000)
-PrimaryButton/colors/font_pressed_color = Color(0.1294, 0.0980, 0.0784, 1.000)
-PrimaryButton/colors/font_focus_color = Color(0.1294, 0.0980, 0.0784, 1.000)
+PrimaryButton/colors/font_color = Color(0.1098, 0.1255, 0.1098, 1)
+PrimaryButton/colors/font_hover_color = Color(0.1098, 0.1255, 0.1098, 1)
+PrimaryButton/colors/font_pressed_color = Color(0.1098, 0.1255, 0.1098, 1)
+PrimaryButton/colors/font_focus_color = Color(0.1098, 0.1255, 0.1098, 1)
 Button/styles/hover_pressed = SubResource("active")
 Button/constants/h_separation = 7
 
@@ -214,12 +214,12 @@ corner_radius_bottom_left = 3
 corner_radius_bottom_right = 3
 
 [sub_resource type="StyleBoxFlat" id="stat"]
-bg_color = Color(0.1882, 0.1412, 0.1098, 1.000)
-border_width_left = 1
+bg_color = Color(0.1569, 0.1647, 0.1412, 1)
+border_width_left = 3
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.3490, 0.2549, 0.2000, 1.000)
+border_color = Color(0.4, 0.3686, 0.2941, 1)
 content_margin_left = 12.0
 content_margin_top = 4.0
 content_margin_right = 12.0
@@ -230,12 +230,12 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [sub_resource type="StyleBoxFlat" id="stat_life"]
-bg_color = Color(0.1882, 0.1412, 0.1098, 1.000)
-border_width_left = 1
+bg_color = Color(0.149, 0.2039, 0.1765, 1)
+border_width_left = 3
 border_width_top = 1
 border_width_right = 1
-border_width_bottom = 2
-border_color = Color(0.4588, 0.3451, 0.2745, 1.000)
+border_width_bottom = 1
+border_color = Color(0.5804, 0.7373, 0.5412, 1)
 content_margin_left = 12.0
 content_margin_top = 4.0
 content_margin_right = 12.0
@@ -246,12 +246,12 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [sub_resource type="StyleBoxFlat" id="stat_timer"]
-bg_color = Color(0.1569, 0.1059, 0.0902, 1.000)
-border_width_left = 1
+bg_color = Color(0.2353, 0.1882, 0.1451, 1)
+border_width_left = 3
 border_width_top = 1
 border_width_right = 1
-border_width_bottom = 2
-border_color = Color(0.4588, 0.3451, 0.2745, 1.000)
+border_width_bottom = 1
+border_color = Color(0.8824, 0.6784, 0.4039, 1)
 content_margin_left = 12.0
 content_margin_top = 4.0
 content_margin_right = 12.0
@@ -262,12 +262,12 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [sub_resource type="StyleBoxFlat" id="modal"]
-bg_color = Color(0.1882, 0.1412, 0.1098, 1.000)
-border_width_left = 1
+bg_color = Color(0.1569, 0.1804, 0.1608, 1)
+border_width_left = 3
 border_width_top = 1
 border_width_right = 1
-border_width_bottom = 3
-border_color = Color(0.4588, 0.3451, 0.2745, 1.000)
+border_width_bottom = 1
+border_color = Color(0.6314, 0.549, 0.4078, 1)
 content_margin_left = 26.0
 content_margin_top = 20.0
 content_margin_right = 26.0
@@ -278,12 +278,12 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [sub_resource type="StyleBoxFlat" id="slot"]
-bg_color = Color(0.1569, 0.1059, 0.0902, 1.000)
-border_width_left = 1
+bg_color = Color(0.1451, 0.1608, 0.1373, 1)
+border_width_left = 3
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.3490, 0.2549, 0.2000, 1.000)
+border_color = Color(0.4471, 0.4039, 0.3098, 1)
 content_margin_left = 5.0
 content_margin_top = 3.0
 content_margin_right = 5.0
@@ -311,7 +311,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.1294, 0.0980, 0.0784, 1.000)
+color = Color(0.1098, 0.1255, 0.1098, 1)
 
 [node name="SoundBank" type="Node" parent="."]
 script = ExtResource("sound_bank")
@@ -374,7 +374,7 @@ stretch_mode = 5
 [node name="RecordLabel" type="Label" parent="Shell/Stack/Header"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "最高击倒"
 
 [node name="Best" type="Label" parent="Shell/Stack/Header"]
@@ -450,7 +450,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/HealthCard/Readout/Caption"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "生命"
 
 [node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/HealthCard/Readout"]
@@ -526,7 +526,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/WaveCard/Readout/Caption"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "波次"
 
 [node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/WaveCard/Readout"]
@@ -542,10 +542,17 @@ theme_override_font_sizes/font_size = 24
 text = "01/16"
 theme_override_fonts/font = SubResource("mono")
 
-[node name="Baseline" type="Control" parent="Shell/Stack/Machine/HUD/WaveCard/Readout"]
+[node name="HuntProgressTrack" type="ColorRect" parent="Shell/Stack/Machine/HUD/WaveCard/Readout"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 2)
+custom_minimum_size = Vector2(0, 3)
 mouse_filter = 2
+color = Color(0.24, 0.26, 0.21, 1)
+
+[node name="HuntProgressFill" type="ColorRect" parent="Shell/Stack/Machine/HUD/WaveCard/Readout/HuntProgressTrack"]
+unique_name_in_owner = true
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.81, 0.72, 0.49, 1)
 
 [node name="TimerCard" type="PanelContainer" parent="Shell/Stack/Machine/HUD"]
 layout_mode = 2
@@ -576,7 +583,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/TimerCard/Readout/Caption"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "本波剩余"
 
 [node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/TimerCard/Readout"]
@@ -637,7 +644,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/KillsCard/Readout/Caption"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "击倒"
 
 [node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/KillsCard/Readout"]
@@ -687,7 +694,7 @@ stretch_mode = 5
 [node name="Label" type="Label" parent="Shell/Stack/Machine/HUD/MaterialsCard/Readout/Caption"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "材料"
 
 [node name="ValueRow" type="HBoxContainer" parent="Shell/Stack/Machine/HUD/MaterialsCard/Readout"]
@@ -1299,7 +1306,7 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "WASD / 方向键  移动      Esc  暂停"
 size_flags_horizontal = 3
 
@@ -1407,13 +1414,13 @@ mouse_filter = 2
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.996, 0.843, 0.600, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 
 [node name="AutoFire" type="Label" parent="Shell/Stack/Footer"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7843, 0.6667, 0.5059, 1.000)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "武器自动出手 · 经过即可拾取材料"
 size_flags_horizontal = 3
 horizontal_alignment = 2

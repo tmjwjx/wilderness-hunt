@@ -1060,6 +1060,7 @@ func _sync_hud() -> void:
 	_sync_life_meter()
 	%HuntContext.text = "%s · %s" % [tr(String(Catalog.REGIONS[game.region_index]["name"])), tr(HuntProgress.DIFFICULTIES[game.difficulty_index])]
 	wave_label.text = "%02d/%02d" % [game.wave + 1, game.wave_count()]
+	%HuntProgressFill.anchor_right = float(game.wave + 1) / game.wave_count()
 	var boss := game.wave == game.wave_count() - 1
 	var phase := game._resume_phase if game.phase == Combat.Phase.PAUSE else game.phase
 	var collecting := phase == Combat.Phase.COLLECT
