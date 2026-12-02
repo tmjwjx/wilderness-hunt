@@ -117,6 +117,8 @@ class Player:
 
 
 class Enemy:
+	var detour := PackedVector2Array()
+	var detour_goal := Vector2.INF
 	var position: Vector2
 	var kind: int
 	var hp: int
@@ -541,6 +543,7 @@ func set_size(new_size: Vector2) -> void:
 		if drop.route_cache:
 			drop.position = _field_cache_position(drop.position)
 	for enemy in enemies:
+		enemy.detour.clear()
 		enemy.attack_target *= scale
 		if enemy.lane_is_locked():
 			var margin := (Vector2.ONE * maxf(EDGE, enemy.radius)).min(new_size * 0.5)
@@ -1493,20 +1496,42 @@ func _blocking_terrain(from: Vector2, to: Vector2, padding: float = 0.0) -> Rect
 	return Rect2()
 
 
-func _steer_enemy(enemy: Enemy) -> Vector2:
-	var blocked := _blocking_terrain(enemy.position, player.position, enemy.radius)
-	if not blocked.has_area():
-		return enemy.position.direction_to(player.position)
-	var best := INF
-	var step_target := player.position
-	var corners := [blocked.position, Vector2(blocked.end.x, blocked.position.y), blocked.end, Vector2(blocked.position.x, blocked.end.y)]
-	for corner in corners:
-		var target: Vector2 = corner + blocked.get_center().direction_to(corner) * 12.0
-		var score := enemy.position.distance_to(target) + target.distance_to(player.position)
-		if score < best and not _blocking_terrain(enemy.position, target, enemy.radius).has_area():
-			step_target = target
-			best = score
-	return enemy.position.direction_to(step_target)
+func _steer_enemy(enemy: Enemy, target: Vector2) -> Vector2:
+	if not _blocking_terrain(enemy.position, target, enemy.radius).has_area():
+		enemy.detour.clear()
+		return enemy.position.direction_to(target)
+	while enemy.detour.size() > 1 and enemy.position.distance_to(enemy.detour[0]) <= 4.0:
+		enemy.detour.remove_at(0)
+	var replan_distance := 4.0 if enemy.detour.size() == 1 else 32.0
+	if enemy.detour.is_empty() or enemy.detour_goal.distance_squared_to(target) > replan_distance * replan_distance \
+		or _blocking_terrain(enemy.position, enemy.detour[0], enemy.radius).has_area():
+		enemy.detour_goal = target
+		enemy.detour = _terrain_detour(enemy, target)
+	if enemy.detour.is_empty() or enemy.position.distance_squared_to(enemy.detour[0]) < 4.0:
+		return Vector2.ZERO
+	return enemy.position.direction_to(enemy.detour[0])
+
+
+func _terrain_detour(enemy: Enemy, target: Vector2) -> PackedVector2Array:
+	var margin := Vector2.ONE * maxf(EDGE, enemy.radius)
+	var goal := target.clamp(margin, size - margin)
+	if _inside_solid_terrain(goal, enemy.radius):
+		goal = _nearest_open_landing(goal, enemy.radius, margin)
+	var graph := AStar2D.new()
+	graph.add_point(0, enemy.position)
+	graph.add_point(1, goal)
+	for hazard in hazards:
+		if not hazard.active or hazard.kind not in SOLID_TERRAIN:
+			continue
+		var bounds: Rect2 = hazard.rect.grow(enemy.radius + 6.0)
+		for corner: Vector2 in [bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)]:
+			if corner == corner.clamp(margin, size - margin) and not _inside_solid_terrain(corner, enemy.radius):
+				graph.add_point(graph.get_point_count(), corner)
+	for i in range(graph.get_point_count()):
+		for j in range(i):
+			if not _blocking_terrain(graph.get_point_position(i), graph.get_point_position(j), enemy.radius).has_area():
+				graph.connect_points(i, j)
+	return graph.get_point_path(0, 1).slice(1)
 
 
 func _collect_drops() -> void:
@@ -2698,7 +2723,7 @@ func _move_enemy(enemy: Enemy, delta: float) -> void:
 			if trigger > 0.0 and enemy.attack_time <= 0.0 and distance <= trigger and _can_wind_up(enemy, toward_player):
 				_start_windup(enemy, toward_player)
 				return
-			var direction := _steer_enemy(enemy)
+			var direction := _steer_enemy(enemy, player.position)
 			if enemy.group_style == "turnback" and enemy.group_slots > 0:
 				if is_zero_approx(enemy.group_return_until) and distance <= BADGER_TURN_DISTANCE and not toward_player.is_zero_approx():
 					enemy.group_return_until = _wave_elapsed + BADGER_RETREAT_TIME
@@ -2776,7 +2801,7 @@ func _follow_ordinary_group(member: Enemy, delta: float, slow_factor: float) -> 
 			var side := -1.0 if member.group_slot == 0 else 1.0
 			var spacing := 17.0 if member.group_style == "edge_pack" else 25.0
 			target = leader.position - forward * (spacing - 1.0) + forward.orthogonal() * side * spacing
-		direction = member.position.direction_to(target)
+		direction = _steer_enemy(member, target)
 		var blocked := _fissure_in_path(member, direction) if member.group_style == "flock" else Rect2()
 		distance *= 1.18
 		if blocked.has_area():
@@ -2834,7 +2859,7 @@ func _follow_formation(escort: Enemy, delta: float, slow_factor: float) -> bool:
 	if leader.attack == Attack.SEEK:
 		var forward := Vector2.from_angle(leader.angle)
 		var position := leader.position - forward * 19.0 + forward.orthogonal() * escort.formation_side * 36.0
-		var motion := (position - escort.position).limit_length(escort.speed * 1.25 * slow_factor * delta)
+		var motion := _steer_enemy(escort, position) * minf(escort.position.distance_to(position), escort.speed * 1.25 * slow_factor * delta)
 		escort.position = _move_around_terrain(escort.position, motion, escort.radius)
 		escort.angle = leader.angle
 		return true

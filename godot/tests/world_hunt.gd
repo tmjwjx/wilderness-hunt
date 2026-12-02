@@ -92,6 +92,7 @@ func verify() -> void:
 	terrain._wave_elapsed = 8.0
 	terrain._update_hazards()
 	check(terrain.metrics.fissures_avoided == 0, "touched fissure not credited")
+	verify_terrain_pursuit()
 	verify_dry_ridge()
 	verify_dust_sight()
 	verify_route_approaches()
@@ -132,6 +133,31 @@ func verify_dust_sight() -> void:
 		and Arena.dust_beast_tint(270.0, false).a > Arena.dust_beast_tint(500.0, false).a
 		and Arena.dust_beast_tint(500.0, false).a >= 0.5,
 		"The arena keeps nearby beasts and the boss clear while reducing distant silhouettes.")
+
+
+func verify_terrain_pursuit() -> void:
+	for region in [0,1]:
+		var game := Combat.new()
+		game.start(0,region,0)
+		game.wave = 3
+		game._begin_wave(false,false)
+		for hazard in game.hazards:
+			if hazard.kind not in Combat.SOLID_TERRAIN:
+				continue
+			var rect: Rect2 = hazard.rect
+			for dir: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				for radius: float in [10.0, 24.0, 35.0]:
+					var offset := dir * (absf(dir.dot(rect.size))*0.5 + radius + 12.0)
+					var enemy := Combat.Enemy.new(rect.get_center()-offset,Catalog.EnemyKind.BOAR,Catalog.enemy(Catalog.EnemyKind.BOAR))
+					enemy.radius = radius
+					game.player.position = rect.get_center()+offset
+					if game._inside_solid_terrain(enemy.position,radius) or game._inside_solid_terrain(game.player.position,radius):
+						continue
+					for i in range(1200):
+						game._move_enemy(enemy,1.0/60.0)
+						if enemy.position.distance_to(game.player.position)<8.0:
+							break
+					check(enemy.position.distance_to(game.player.position) < 8.0, "Pursuit around %s from %s at radius %s" % [hazard.kind, dir, radius])
 
 
 func verify_dry_ridge() -> void:
