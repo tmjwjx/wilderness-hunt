@@ -56,6 +56,9 @@ var profile_path := "user://hunt_progress.cfg"
 var tutorial_path := "user://tutorial_seen.cfg"
 var _confirmation := Ui.confirmation_dialog()
 var _confirmed_action: Callable
+var _updater_ready := false
+var _update_button: Button
+var _update_notice: Button
 var _checkpoint_error := ""
 var _saved_hunt: Dictionary = {}
 var _controller := -1
@@ -191,6 +194,57 @@ func _ready() -> void:
 	_on_phase_changed()
 	if not launch_check.is_empty():
 		_report_launch_verification(launch_check)
+	else:
+		_setup_updater()
+
+
+func _setup_updater() -> void:
+	if OS.get_name() != "macOS" or OS.has_feature("editor") or DisplayServer.get_name() == "headless":
+		return
+	var extension := OS.get_executable_path().get_base_dir().path_join("../Resources/HuntUpdates.gdextension").simplify_path()
+	if not FileAccess.file_exists(extension):
+		return
+	GDExtensionManager.load_extension(extension)
+	if not ClassDB.class_exists(&"WildernessUpdater"):
+		push_error("The Mac update extension could not be loaded.")
+		return
+	_updater_ready = ClassDB.class_call_static(&"WildernessUpdater", &"start")
+	if not _updater_ready:
+		return
+	var settings: Control = home.get_node("%Settings")
+	_update_button = Ui.button(settings, "检查更新", _check_update)
+	settings.move_child(_update_button, home.get_node("%SettingsBack").get_index())
+	_update_button.tooltip_text = str(ProjectSettings.get_setting("application/config/version"))
+	var menu: Control = home.get_node("%Menu")
+	_update_notice = Ui.button(menu, "有新版本 · 查看更新", _check_update)
+	menu.move_child(_update_notice, home.get_node("%Continue").get_index())
+	_update_notice.hide()
+	var timer := Timer.new()
+	timer.wait_time = 2.0
+	add_child(timer)
+	timer.timeout.connect(_sync_update_controls)
+	timer.start()
+	_sync_update_controls()
+	ClassDB.class_call_static(&"WildernessUpdater", &"probe")
+
+
+func _sync_update_controls() -> void:
+	if not _updater_ready:
+		return
+	var safe := game.phase == Combat.Phase.TITLE and _checkpoint_error.is_empty() and progress.last_save_error == OK
+	ClassDB.class_call_static(&"WildernessUpdater", &"allow_install" if safe else &"defer_install")
+	_update_button.visible = game.phase == Combat.Phase.TITLE
+	_update_button.disabled = not safe
+	var available: bool = ClassDB.class_call_static(&"WildernessUpdater", &"available")
+	_update_notice.visible = safe and available
+	home.sync_update_navigation(_update_notice)
+	camp.set_update_available(available)
+
+
+func _check_update() -> void:
+	_sync_update_controls()
+	if _update_button.visible and not _update_button.disabled:
+		ClassDB.class_call_static(&"WildernessUpdater", &"check")
 
 
 func _setup_battle_ui() -> void:
@@ -895,6 +949,7 @@ func _sync_preferences() -> void:
 
 
 func _on_phase_changed() -> void:
+	_sync_update_controls()
 	var phase := game.phase
 	if phase != Combat.Phase.PAUSE and home.pause_settings_open():
 		_close_pause_settings()

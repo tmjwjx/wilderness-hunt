@@ -26,6 +26,7 @@ var game: Combat
 var _hunt_progress: HuntProgress
 var _replacement := -1
 var _message := ""
+var _update_available := false
 var _heading: Label
 var _summary: Label
 var _boss_briefing: Label
@@ -225,6 +226,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cancel_replacement()
 
 
+func set_update_available(available: bool) -> void:
+	if available != _update_available:
+		_update_available = available
+		_sync_status_text()
+
+
+func _sync_status_text() -> void:
+	_status.text = tr("有新版本。保存并返回主页后可更新。") if _update_available and _message.is_empty() else tr(_message)
+
+
 func _refresh(preferred_slot: int = -1, preferred_resource: String = "", preferred_offer: int = -1) -> void:
 	_heading.text = tr("%s营地 · 第 %d 波结束") % [tr(String(Catalog.REGIONS[game.region_index]["name"])), game.wave + 1]
 	_summary.text = game.next_wave_summary()
@@ -258,7 +269,7 @@ func _refresh(preferred_slot: int = -1, preferred_resource: String = "", preferr
 	_route_reward.text = tr("路标石 +%d") % game.camp_route_reward
 	_ember_balance.visible = game.ember_bank > 0
 	_ember_balance.text = tr("火种袋储备 %d/%d") % [game.ember_bank, Combat.EMBER_BANK_LIMIT]
-	_status.text = tr(_message)
+	_sync_status_text()
 	_refresh_inventory()
 	Ui.clear(_stock)
 	Ui.clear(_footer)

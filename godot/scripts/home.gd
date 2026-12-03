@@ -94,6 +94,16 @@ func show_menu(best_score: int, can_continue: bool, progress: HuntProgress) -> v
 	_refresh_language()
 
 
+func sync_update_navigation(notice: Button) -> void:
+	var first := _continue if _continue.visible else _start
+	var entry := notice if notice.visible else first
+	for bottom_button: Button in [_open_settings, %Quit]:
+		bottom_button.focus_neighbor_bottom = bottom_button.get_path_to(entry)
+	first.focus_neighbor_top = first.get_path_to(notice if notice.visible else %Quit)
+	notice.focus_neighbor_top = notice.get_path_to(%Quit)
+	notice.focus_neighbor_bottom = notice.get_path_to(first)
+
+
 func show_pause_settings() -> void:
 	_set_pause_settings_mode(true)
 	show()

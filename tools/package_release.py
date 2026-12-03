@@ -14,6 +14,8 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 import zipfile
 
+import macos_updates
+
 from verify_desktop_launch import (
     release_member, sha256, unpack_macos_archive, verify_launch, verify_macos_archive, verify_macos_bundle,
 )
@@ -179,7 +181,7 @@ def archive_existing_macos(path):
     return portable_manifest
 
 
-def package(engine, output):
+def package(engine, output, sign_update_feed=False):
     version = project_version()
     basename = f"Wilderness Hunt {version}"
     windows_archive = f"{basename} Windows x64.zip"
@@ -209,6 +211,7 @@ def package(engine, output):
         run([*godot, "--export-release", "macOS", str(mac), "--log-file", str(stage / "mac-engine.log")], stage / "mac.out")
         resources = mac / "Contents" / "Resources"
         shutil.copy2(notices, resources / notices.name)
+        sparkle = macos_updates.embed(engine, mac, stage / "sparkle-sdk")
         run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(mac)])
         run(["codesign", "--verify", "--deep", "--strict", str(mac)])
         with (mac / "Contents" / "Info.plist").open("rb") as plist:
@@ -265,8 +268,12 @@ def package(engine, output):
             },
         }
         make_macos_archive(mac, stage / macos_archive, manifest)
+        files = [windows_archive, macos_archive, manifest_name]
+        if sign_update_feed:
+            macos_updates.sign_feed(sparkle, stage / macos_archive, version, stage / "appcast.xml")
+            files.append("appcast.xml")
         write_manifest(stage / manifest_name, manifest)
-        if not publish_macos_candidate(stage, output, (windows_archive, macos_archive, manifest_name)):
+        if not publish_macos_candidate(stage, output, files):
             print("The app is running. The verified archives and manifest are ready for later installation.", file=sys.stderr)
     return output / manifest_name
 
@@ -277,6 +284,7 @@ def main():
     source.add_argument("--godot", type=Path, help="Export with this Godot editor executable")
     source.add_argument("--archive-existing-macos", type=Path, help="Add a portable Mac ZIP next to this candidate manifest")
     source.add_argument("--install-macos", type=Path, help="Install the verified Mac ZIP named by this manifest")
+    parser.add_argument("--sign-update-feed", action="store_true", help="Generate the signed Sparkle feed alongside release archives")
     parser.add_argument("--output", type=Path, help="Directory for the exported or installed app (default: build)")
     args = parser.parse_args()
     if sys.platform != "darwin":
@@ -294,7 +302,7 @@ def main():
         engine = args.godot.expanduser().resolve()
         if not engine.is_file():
             parser.error(f"Godot executable does not exist: {engine}")
-        print(package(engine, output))
+        print(package(engine, output, args.sign_update_feed))
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Packaging failed: {error}\n")
 

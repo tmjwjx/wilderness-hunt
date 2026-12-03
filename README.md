@@ -96,3 +96,16 @@ python3 tools/capture_release_media.py --godot "<编辑器可执行文件>" \
 通过 `--check` 可以无窗口复跑取景场景和实际游戏流程，输出场景检查记录。
 
 音乐的原始音轨随源码提交。需要重制时运行 `python3 tools/generate_music.py`，然后在 Godot 重新导入。
+
+## Mac 游戏内更新
+
+0.9.45 起，主页设置提供「检查更新」。游戏启动时静默查询稳定版，主页提示可用更新，战斗中的提示推迟到营地。营地保存并返回主页后可以下载、安装并重启。Sparkle 2 使用已嵌入的 Ed25519 公钥核对版本清单和更新包，沿用原 App 的安装位置与游戏存档。0.9.44 及更早版本需要手动安装一次支持更新的版本。
+
+Mac 打包会下载并校验固定版本的 Sparkle SDK。离线构建可用环境变量 `SPARKLE_ARCHIVE` 指定该版本的官方 tar.xz。普通本地构建只用公钥。准备发布时，用发布机上的游戏专用钥匙串账户 `com.tmjwjx.wildernesshunt.updates` 签名。
+
+```sh
+HUNT_RELEASE_NOTES='本版更新说明' python3 tools/package_release.py \
+  --godot /path/to/Godot.app/Contents/MacOS/Godot --sign-update-feed --output /path/to/candidate
+```
+
+在 GitHub 建立与清单版本相符的 `v版本号` 稳定 Release，上传 `appcast.xml` 和 Mac ZIP。ZIP 资产名将空格换成点，须与清单中的下载地址一致。检查归档可下载后再将此版本设为 latest。客户端从 `https://github.com/tmjwjx/wilderness-hunt/releases/latest/download/appcast.xml` 查询。更新签名私钥应由发布方备份保管，公开分发时另行验证 Developer ID 签名及公证。
