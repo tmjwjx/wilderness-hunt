@@ -2,7 +2,7 @@
 
 原始洪荒题材的单人俯视角生存游戏，使用 Godot 4.7 和 GDScript。
 
-- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.44 Mac 验收记录](docs/洪荒猎场-0.9.44验收记录.md)
+- Mac 本地试玩时，在 Finder 打开项目的 `build` 文件夹，双击 `Wilderness Hunt.app`。[0.9.45 Mac 验收记录](docs/洪荒猎场-0.9.45验收记录.md)
 - 开发时用 Godot 打开 [godot/project.godot](godot/project.godot)，按 F5 运行。
 - [游戏设计](docs/洪荒猎场-游戏设计.md)记录玩法、首发范围和验收标准。[制作计划](docs/洪荒猎场-24周制作计划.md)记录各阶段交付。
 - [0.8.0 验收记录](docs/洪荒猎场-0.8.0验收记录.md)记录四猎场开放、实时猎人名册与局内动作。
@@ -107,5 +107,7 @@ Mac 打包会下载并校验固定版本的 Sparkle SDK。离线构建可用环�
 HUNT_RELEASE_NOTES='本版更新说明' python3 tools/package_release.py \
   --godot /path/to/Godot.app/Contents/MacOS/Godot --sign-update-feed --output /path/to/candidate
 ```
+
+若候选包已经打好，可用 `python3 tools/package_release.py --sign-existing-feed "<构建清单>"` 对已核对指纹的原 ZIP 单独生成签名清单。
 
 在 GitHub 建立与清单版本相符的 `v版本号` 稳定 Release，上传 `appcast.xml` 和 Mac ZIP。ZIP 资产名将空格换成点，须与清单中的下载地址一致。检查归档可下载后再将此版本设为 latest。客户端从 `https://github.com/tmjwjx/wilderness-hunt/releases/latest/download/appcast.xml` 查询。更新签名私钥应由发布方备份保管，公开分发时另行验证 Developer ID 签名及公证。

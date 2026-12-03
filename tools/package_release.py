@@ -283,6 +283,7 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--godot", type=Path, help="Export with this Godot editor executable")
     source.add_argument("--archive-existing-macos", type=Path, help="Add a portable Mac ZIP next to this candidate manifest")
+    source.add_argument("--sign-existing-feed", type=Path, help="Sign a feed for the exact Mac ZIP in an existing candidate manifest")
     source.add_argument("--install-macos", type=Path, help="Install the verified Mac ZIP named by this manifest")
     parser.add_argument("--sign-update-feed", action="store_true", help="Generate the signed Sparkle feed alongside release archives")
     parser.add_argument("--output", type=Path, help="Directory for the exported or installed app (default: build)")
@@ -290,6 +291,25 @@ def main():
     if sys.platform != "darwin":
         parser.error("This command signs the macOS bundle, so it needs a Mac.")
     try:
+        if args.sign_update_feed and not args.godot:
+            parser.error("--sign-update-feed accompanies --godot; use --sign-existing-feed for an existing archive")
+        if args.sign_existing_feed:
+            path = args.sign_existing_feed.expanduser().resolve()
+            data = json.loads(path.read_text(encoding="utf-8"))
+            fields = data["macos"]
+            archive = release_member(path.parent, fields["archive"])
+            if sha256(archive) != fields["archive_sha256"]:
+                raise ValueError("Mac ZIP checksum does not match the release manifest")
+            destination = (args.output or path.parent).expanduser().resolve()
+            destination.mkdir(parents=True, exist_ok=True)
+            with candidate_output_lock(destination), TemporaryDirectory(dir=destination) as directory:
+                stage = Path(directory)
+                sdk = stage / "sdk"
+                macos_updates.unpack_sdk(sdk)
+                macos_updates.sign_feed(sdk / "bin", archive, data["version"], stage / "appcast.xml")
+                (stage / "appcast.xml").replace(destination / "appcast.xml")
+            print(destination / "appcast.xml")
+            return
         if args.archive_existing_macos:
             if args.output:
                 parser.error("The portable files are written next to the existing manifest.")

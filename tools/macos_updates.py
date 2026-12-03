@@ -17,7 +17,7 @@ RELEASES = "https://github.com/tmjwjx/wilderness-hunt/releases"
 NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 
 
-def embed(engine, app, work):
+def unpack_sdk(work):
     work.mkdir()
     archive = work / "Sparkle.tar.xz"
     local = os.environ.get("SPARKLE_ARCHIVE")
@@ -30,6 +30,10 @@ def embed(engine, app, work):
     if hashlib.sha256(archive.read_bytes()).hexdigest() != SDK_SHA256:
         raise ValueError("Sparkle SDK checksum mismatch")
     subprocess.run(["tar", "-xf", archive, "-C", work], check=True)
+
+
+def embed(engine, app, work):
+    unpack_sdk(work)
     frameworks = app / "Contents/Frameworks"
     frameworks.mkdir(exist_ok=True)
     framework = frameworks / "Sparkle.framework"
